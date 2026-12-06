@@ -224,7 +224,11 @@ NOT "full Prism Launcher + custom layer". See `docs/DECISIONS.md` DECISION-001.
   `docs/WORK_STATE.md` and `docs/CHANGELOG.md`.
 - Untracked by design: `reference/` (DECISION-002) and local tooling state
 - Architecture documentation includes `docs/PRISM_MINIMAL_CORE.md` and
-  `docs/PRISM_ARCHITECTURE_REVIEW.md` (DECISION-003/004/005)
+  `docs/PRISM_ARCHITECTURE_REVIEW.md` (DECISION-003/004/005). The supporting
+  source inventory of the read-only `reference/prism-launcher` tree lives in
+  `docs/PRISM_REFERENCE_INVENTORY.md`; it is evidence, not a decision document.
+  The two were accidentally stored in one file behind leftover merge-conflict
+  markers until 2026-12-06 and were split apart then.
 - Backend source exists under `server/` (Go module `minecraftserverluncher/server`)
 - Launcher core exists under `launcher/` (C++ / Qt6, builds and tests green **on a Windows machine with the verified Qt 6.6.3 + MSVC or MinGW GCC toolchain**). Latest local verification: 2026-12-06, Qt 6.6.3 `mingw_64` + MinGW g++ + CMake + Ninja, `ctest` 33/33 on branch `fix/launch-command-reconstruction` (31/31 on `master` before it). The CMake configure and Release build are portable, but `ctest` requires the Qt 6.6.3 binaries and platform plugins staged next to the executables (the `stage_qt_runtime` target does this).
 - Comprehensive Code Wiki: `docs/CODE_WIKI.md` covers architecture, modules,
