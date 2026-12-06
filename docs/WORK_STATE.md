@@ -1,3 +1,40 @@
+## 2026-12-06 - Velocity authorization lifecycle fixed (fix/velocity-plugin-hardening)
+
+Status: GREEN. Measured, not asserted: `./gradlew clean build` in `velocity/`
+on JDK 25 ends in `BUILD SUCCESSFUL`, and the 11 new unit tests pass.
+
+The defect: the plugin stored authorized players in `Set<UUID> authorized` and
+never removed them. There was no `DisconnectEvent` subscriber, so the set grew
+one entry per player per session for the process lifetime, and an entry that was
+authorized once stayed authorized after that connection was gone.
+
+The fix:
+- `auth/JoinAuthorization` (new, plain Java) maps player UUID to the exact
+  connection object that passed the backend check. `isAuthorized(uuid, conn)`
+  is true only for that object, so a later connection under the same UUID
+  starts unauthorized.
+- The plugin subscribes to `DisconnectEvent` and revokes the entry for that
+  connection; `revoke` only removes when the stored connection is the same
+  object, so a late disconnect from an old session cannot revoke a live one.
+- The map is capped (4096). A grant that would exceed the cap is refused and
+  the player is disconnected, so a missed disconnect fails closed.
+- `onProxyInitialization` runs once and clears the map; `ServerPreConnectEvent`
+  denies when `authClient == null`; login revokes the entry if the connection
+  went inactive while the backend call was in flight.
+
+Tests: `velocity/src/test/java/.../auth/JoinAuthorizationTest.java`, 11 cases
+(grant, revoke, reconnect, stale disconnect, capacity, null inputs). The plugin
+class itself is not unit tested: it needs a Velocity proxy, and no proxy test
+harness exists in this repository. Its wiring was verified by compiling against
+velocity-api 4.2.0 and reading the event flow.
+
+Not done here (still in the task brief): mid-session ban re-check, one-timeout
+collapse, and the distinct "Proxy not configured" message.
+
+Next step: the remaining items in `docs/tasks/TASK-velocity-plugin-hardening.md`,
+or DECISION-010 token transport (the property channel this plugin reads is
+scheduled for replacement).
+
 ## 2026-12-06 - DECISION-010 and DECISION-011 recorded (docs/decision-010-token-transport)
 
 Status: docs only. No product code changed. Go and Java checks were run anyway

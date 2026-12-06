@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Velocity plugin authorization lifecycle fix (2026-12-06, branch `fix/velocity-plugin-hardening`)
+
+- Security and leak fix: the plugin kept `Set<UUID> authorized` and never removed
+  entries. It now records the live connection on login and removes it in a new
+  `DisconnectEvent` subscriber, so the set means "this connection is currently
+  authorized" and cannot grow for the process lifetime.
+- Authorization is bound to the connection object, not just the UUID. A new
+  connection under the same account does not inherit a previous entry; a late or
+  duplicate disconnect for an old connection cannot revoke the live one.
+- The state machine moved to `auth/JoinAuthorization` (plain Java, no Velocity
+  types), with a hard capacity (4096 default). A full map refuses the grant and
+  the player is disconnected, so a missed disconnect fails closed rather than
+  growing without bound.
+- `onProxyInitialization` refuses a second run and clears stale authorization.
+  `ServerPreConnectEvent` now denies when the auth client is not configured.
+- Added JUnit 5 to the module's test scope and 11 unit tests covering grant,
+  revoke, reconnect, stale disconnect, capacity and null inputs.
+- Checks: `./gradlew clean build` on JDK 25, `BUILD SUCCESSFUL`, 11/11 tests
+  passed.
+- Open: the mid-session ban re-check and the double-timeout collapse from
+  `docs/tasks/TASK-velocity-plugin-hardening.md` are not part of this change.
+
 ### DECISION-010 and DECISION-011 recorded (2026-12-06, branch `docs/decision-010-token-transport`)
 
 - DECISION-010: token transport moves to a Fabric client mod carrying a backend-issued single-use join ticket; the proxy decides in `LoginEvent`; the backend stays the only authority. The GameProfile property channel is abandoned.

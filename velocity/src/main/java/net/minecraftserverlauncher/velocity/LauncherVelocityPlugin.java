@@ -2,6 +2,7 @@ package net.minecraftserverlauncher.velocity;
 
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.player.PlayerChooseInitialServerEvent;
@@ -13,12 +14,10 @@ import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.util.GameProfile;
 import net.kyori.adventure.text.Component;
 import net.minecraftserverlauncher.velocity.auth.BackendAuthClient;
+import net.minecraftserverlauncher.velocity.auth.JoinAuthorization;
 import net.minecraftserverlauncher.velocity.config.PluginConfig;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 
@@ -31,6 +30,11 @@ import org.slf4j.Logger;
  * any backend server is additionally gated on the player having passed that
  * check, so a player can never reach a backend before authorization. The
  * admin token and backend URL come from the local velocity.toml config.
+ *
+ * <p>The authorization record is bound to the live connection that passed the
+ * check and is removed when that connection disconnects. Authorization is
+ * therefore never inherited by a later connection that reuses the account
+ * name or UUID, and the record does not grow for the process lifetime.
  */
 @Plugin(
         id = "minecraftserverlauncher",
@@ -47,9 +51,14 @@ public final class LauncherVelocityPlugin {
     private final Path dataDirectory;
     private BackendAuthClient authClient;
 
-    // Players that have passed backend authorization. Guarded by a concurrent
-    // set so the login thread and the connection thread never race.
-    private final Set<UUID> authorized = ConcurrentHashMap.newKeySet();
+    // Live connections that have passed backend authorization. The state
+    // machine is plain Java so it can be unit tested; it is internally
+    // synchronized so the login thread and the connection thread never race.
+    private final JoinAuthorization authorized = new JoinAuthorization();
+
+    // Guards against a second ProxyInitializeEvent configuring the plugin
+    // twice and re-subscribing the same instance over stale state.
+    private boolean initialized;
 
     @Inject
     public LauncherVelocityPlugin(ProxyServer server, Logger logger,
@@ -61,6 +70,15 @@ public final class LauncherVelocityPlugin {
 
     @Subscribe
     public void onProxyInitialization(ProxyInitializeEvent event) {
+        synchronized (this) {
+            if (initialized) {
+                logger.debug("LauncherVelocityPlugin: duplicate initialization ignored");
+                return;
+            }
+            initialized = true;
+            // Defensive: no authorization may survive into a fresh init.
+            authorized.clear();
+        }
         PluginConfig cfg = PluginConfig.load(dataDirectory.resolve("velocity.toml"));
         if (cfg == null) {
             logger.error("LauncherVelocityPlugin: missing/invalid velocity.toml; refusing to authorize players");
@@ -103,15 +121,44 @@ public final class LauncherVelocityPlugin {
                     reason != null && !reason.isBlank() ? "Banned: " + reason : "Session not authorized"));
             return;
         }
-        authorized.add(player.getUniqueId());
+        JoinAuthorization.GrantResult grant = authorized.grant(player.getUniqueId(), player);
+        if (grant != JoinAuthorization.GrantResult.GRANTED) {
+            // Fail closed: an unrecordable authorization must not admit a player.
+            logger.warn("Player {} not authorized: unable to record authorization ({})",
+                    player.getUsername(), grant);
+            player.disconnect(Component.text("Session not authorized"));
+            return;
+        }
+        if (!player.isActive()) {
+            // The connection ended while the backend call was in flight; do
+            // not leave an entry behind for a connection that is already gone.
+            authorized.revoke(player.getUniqueId(), player);
+            logger.debug("Player {} disconnected during authorization", player.getUsername());
+            return;
+        }
         logger.debug("Player {} authorized", player.getUsername());
+    }
+
+    /**
+     * Drops the authorization record when the connection ends, so a later
+     * connection under the same identity starts unauthorized and the record
+     * stays bounded.
+     */
+    @Subscribe
+    public void onDisconnect(DisconnectEvent event) {
+        Player player = event.getPlayer();
+        if (authorized.revoke(player.getUniqueId(), player)) {
+            logger.debug("Player {} authorization removed on disconnect", player.getUsername());
+        }
     }
 
     @Subscribe
     public void onServerPreConnect(ServerPreConnectEvent event) {
         // Reject any join attempt by a player that has not passed backend
-        // authorization, regardless of how the connection was initiated.
-        if (!authorized.contains(event.getPlayer().getUniqueId())) {
+        // authorization on this exact connection, regardless of how the
+        // connection was initiated.
+        Player player = event.getPlayer();
+        if (authClient == null || !authorized.isAuthorized(player.getUniqueId(), player)) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
         }
     }

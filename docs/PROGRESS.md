@@ -1622,3 +1622,13 @@ Manual user action: None.
 - Third-party skills excluded via .git/info/exclude; provenance recorded in docs/THIRD_PARTY_COMPONENTS.md.
 - Checks: go build passes; all four scripts parse; live-window capture verified; approval gate, credential filter and length cap each verified to refuse.
 - Branch: chore/agent-skills-install.
+
+## 2026-12-06 - Velocity authorization lifecycle fixed (fix/velocity-plugin-hardening)
+
+- Defect: `Set<UUID> authorized` in `LauncherVelocityPlugin` was never cleaned; no `DisconnectEvent` listener, so it grew for the proxy lifetime and an entry outlived its connection.
+- Fix: new plain-Java `auth/JoinAuthorization` binds authorization to the exact connection object (UUID-keyed, identity-compared), caps the map at 4096, revokes on `DisconnectEvent`, and fails closed when a grant cannot be recorded.
+- Also: `onProxyInitialization` runs once and clears the map; `ServerPreConnectEvent` denies when the auth client is not configured; login revokes if the connection went inactive mid-call.
+- Tests: JUnit 5 added to the module; 11 `JoinAuthorizationTest` cases pass. The plugin class itself has no unit test (needs a proxy harness); verified by compiling against velocity-api 4.2.0 and inspecting the event wiring.
+- Checks: `./gradlew clean build` in `velocity/`, JDK 25, `BUILD SUCCESSFUL`, 11/11 tests PASSED.
+- Not done: mid-session ban re-check, double-timeout collapse, distinct "Proxy not configured" message (still in the task brief).
+- Branch: fix/velocity-plugin-hardening.

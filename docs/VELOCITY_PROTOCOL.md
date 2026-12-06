@@ -72,3 +72,25 @@ If verification fails:
 ## Logging
 
 Record security-relevant outcomes without logging raw credentials/tokens.
+
+## Current plugin enforcement (as implemented, 2026-12-06)
+
+The `velocity/` plugin currently enforces a property-based flow:
+
+1. `PostLoginEvent`: read the `minecraftserverlauncher-token` GameProfile
+   property, ask the backend (`POST /api/v1/proxy/auth`) to validate it for the
+   joining username, disconnect on denial.
+2. On success, record the authorization in `auth/JoinAuthorization`, keyed by
+   player UUID but compared by the exact `Player` connection object.
+3. `DisconnectEvent`: remove that entry. A later connection under the same
+   account starts unauthorized; a late disconnect from an older connection
+   cannot revoke the live one.
+4. `ServerPreConnectEvent`: deny unless this exact connection is authorized and
+   the plugin has a configured backend client.
+
+The record is capped (4096). When the cap is reached a new grant is refused and
+the player is disconnected, so a missed disconnect cannot grow the map without
+limit. This does not yet re-check a mid-session ban; that, and the
+single-timeout cleanup, remain open in
+`docs/tasks/TASK-velocity-plugin-hardening.md`. DECISION-010 moves the check to
+`LoginEvent` with a client-mod join ticket.
