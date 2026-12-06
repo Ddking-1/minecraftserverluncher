@@ -340,6 +340,13 @@ target_include_directories(MinecraftLauncher PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/ui
 )
 
+# The launcher is a GUI application: starting it must not open a console window.
+# Without this the binary was built for the console subsystem, so every start
+# left an empty cmd window on screen next to the real window. --version still
+# prints, because main.cpp attaches to the console of the process that started
+# it instead of relying on one being allocated.
+set_target_properties(MinecraftLauncher PROPERTIES WIN32_EXECUTABLE TRUE)
+
 target_link_libraries(MinecraftLauncher PRIVATE
     launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network Qt6::Widgets
 )

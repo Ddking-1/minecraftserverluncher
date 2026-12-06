@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Launcher window no longer leaves a stray console; the old build folder was broken (2026-12-07, branch `fix/launcher-windows-subsystem`)
+
+- Every start of `MinecraftLauncher.exe` opened an empty black cmd window next
+  to the real window. The executable was built for the console subsystem, so
+  Windows allocated a console for a GUI program that never writes to it. The
+  target now sets `WIN32_EXECUTABLE`, and the built binary reports PE subsystem
+  2 (GUI) instead of 3 (CONSOLE).
+- `--version` would have stopped printing once the console was gone, so the flag
+  now runs before `QApplication` is constructed and writes through the stdout
+  handle: it uses an inherited redirect when there is one (a pipe or a file) and
+  otherwise attaches to the console of the process that started it. Measured in
+  all three modes: `--version > file` writes 44 bytes,
+  `cmd /c ... --version > file` writes 44 bytes, and a PowerShell pipe captures
+  the line. A first attempt used `freopen("CONOUT$")`, which replaced an
+  inherited redirect and broke `--version > file`; the test caught it before the
+  commit.
+- `launcher/build/Release` in the local working copy is a stale 2026-10-07 MSVC
+  build that is missing `Qt6Gui.dll`, so starting it failed immediately. That
+  folder is not produced by the current build and is not in version control; a
+  fresh build stages every Qt DLL next to the executable. No code change was
+  needed for it, but the diagnosis is recorded here because the symptom
+  ("error about a path, plus an empty cmd") came from the two problems together.
+
+Tests: `ctest` 36/36 unchanged. Behaviour: the binary starts, the window has the
+title `MinecraftLauncher`, the log receives the three startup lines, no new
+`conhost.exe` is created as its child, and `--version` prints in all three modes.
+
 ### Launcher application shell: logging, update check, one launch path (2026-12-06, branch `feat/launcher-app-shell`)
 
 - The repository had well-tested modules and no application that used them.

@@ -9,6 +9,10 @@
 #include <QDir>
 #include <QStringList>
 
+#ifdef Q_OS_WIN
+#  include <windows.h>
+#endif
+
 #include "app/AppStartup.h"
 #include "app/UpdateManagerSource.h"
 #include "core/InstancePersistence.h"
@@ -81,30 +85,63 @@ void applyFilter(InstanceList &list, const QString &filter)
 
 int main(int argc, char *argv[])
 {
+    // The CLI check runs before QApplication exists. --version must work even
+    // when Qt cannot initialise (a broken Qt install is exactly when someone
+    // runs it), and it must not pay for constructing a GUI application.
+    QStringList rawArgs;
+    rawArgs.reserve(argc > 1 ? argc - 1 : 0);
+    for (int i = 1; i < argc; ++i)
+        rawArgs.append(QString::fromLocal8Bit(argv[i]));
+
+    const CliOptions options = parseArgs(rawArgs);
+
+    // --version must stay a pure CLI call: no log file, no network, no window.
+    if (options.showVersion) {
+        // Written to stdout directly instead of through qInfo. Qt's default
+        // message handler does not reach the console of this Windows build, and
+        // a CLI flag whose only job is to print one line must not depend on the
+        // logging backend.
+        const QByteArray line = QStringLiteral("%1 %2 (%3)\n")
+                                    .arg(QLatin1String(LauncherVersion::kName),
+                                         QLatin1String(LauncherVersion::kVersion),
+                                         QLatin1String(LauncherVersion::kBuildInfo))
+                                    .toUtf8();
+#ifdef Q_OS_WIN
+        // The binary is a GUI-subsystem executable, so starting the launcher
+        // never opens a stray console window. That also means it usually has no
+        // stdout of its own: it inherits one only when the caller redirected it,
+        // and otherwise has to borrow the console it was started from.
+        //
+        // Written through the handle rather than through freopen: freopen would
+        // replace an inherited redirect and print to the console instead of the
+        // caller's file, which silently broke "--version > file".
+        HANDLE handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (handle == nullptr || handle == INVALID_HANDLE_VALUE) {
+            if (AttachConsole(ATTACH_PARENT_PROCESS))
+                handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        }
+        if (handle != nullptr && handle != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(handle, line.constData(), static_cast<DWORD>(line.size()), &written, nullptr);
+        } else {
+            // No console and no redirect (started from Explorer): there is
+            // nowhere for this line to go, and that is not an error.
+            std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
+            std::fflush(stdout);
+        }
+#else
+        std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
+        std::fflush(stdout);
+#endif
+        return 0;
+    }
+
     QApplication app(argc, argv);
     // Stable identity for QStandardPaths: launcher.json (AppConfigLocation) and
     // the DPAPI-protected token store (AppDataLocation) live under these.
     QCoreApplication::setOrganizationName(QStringLiteral("MinecraftServerLauncher"));
     QCoreApplication::setApplicationName(QStringLiteral("MinecraftLauncher"));
     QCoreApplication::setApplicationVersion(LauncherVersion::kVersion);
-
-    const CliOptions options = parseArgs(app.arguments().mid(1));
-
-    // --version must stay a pure CLI call: no log file, no network, no window.
-    if (options.showVersion) {
-        // Written to stdout directly instead of through qInfo. Qt's default
-        // message handler does not reach the console of this Windows build (the
-        // output was silently empty), and a CLI flag whose only job is to print
-        // one line must not depend on the logging backend.
-        const QByteArray line = QStringLiteral("%1 %2 (%3)\n")
-                                    .arg(QLatin1String(LauncherVersion::kName),
-                                         QLatin1String(LauncherVersion::kVersion),
-                                         QLatin1String(LauncherVersion::kBuildInfo))
-                                    .toUtf8();
-        std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
-        std::fflush(stdout);
-        return 0;
-    }
 
     // From here on the launcher is a GUI application, so every qInfo/qWarning
     // in every module goes to a rotating log file the player can send in a crash
