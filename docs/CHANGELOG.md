@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Native classifier reads the file name, not the whole path (2026-12-06, branch `fix/native-classifier-scope`)
+
+- `classifyNativesPath` used `QString::contains` on the full metadata path. A
+  directory segment containing the classifier token therefore decided the
+  platform of the file inside it: `junk-natives-windows/repack/lwjgl.jar`
+  classified as a Windows native jar, although the artefact is platform
+  independent, and it would have been unpacked into `natives/` on a machine
+  that does not need it.
+- A comment in `NativePlatform.h` claimed the opposite ("looks at the whole
+  path, so a directory segment cannot smuggle a suffix in"). The comment was
+  wrong and the code had the hole; the code is fixed rather than the comment.
+- The classifier now compares the file name only, for both separators. The
+  arm64-before-x64 ordering is unchanged, so `-natives-windows-arm64` still
+  wins over the `-natives-windows` prefix.
+- Tests: two new assertions in `extract_natives`. Both were written first and
+  failed on the old code with `FAIL: a directory segment must not classify the
+  file`; after the fix `ctest` is 35/35 and the suite prints
+  `all checks passed`.
+
 ### Prism minimal-core conflict markers removed (2026-12-06, branch `docs/fix-prism-minimal-core-conflict`)
 
 - `docs/PRISM_MINIMAL_CORE.md` had been committed with literal merge-conflict

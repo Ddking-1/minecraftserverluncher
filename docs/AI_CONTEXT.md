@@ -474,8 +474,11 @@ them.
 
 - `launch/NativePlatform.{h,cpp}`: `classifyNativesPath()` maps a library path to
   `Windows`, `WindowsArm64`, `Linux`, `MacOS` or `Other` from the standard
-  `-natives-*` suffixes; arm64 is matched before x64. `hostNativePlatform()` and
-  `hostNativeFileSuffix()` (`.dll` / `.so` / `.dylib`) describe the build host.
+  `-natives-*` suffixes; arm64 is matched before x64. It reads the **file name
+  only** (`/` and `\` both count as separators), because a directory segment
+  containing a classifier token must not decide the platform of the file inside
+  it. `hostNativePlatform()` and `hostNativeFileSuffix()` (`.dll` / `.so` /
+  `.dylib`) describe the build host.
 - `launch/PathGuards.{h,cpp}`: the former `ResolveLibraries.cpp` anonymous-namespace
   guards `isSafeRelativePath()` and `pathInside()` moved here unchanged. They are
   the single implementation; do not add a second predicate for a new caller.

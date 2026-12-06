@@ -281,6 +281,18 @@ int main(int argc, char **argv)
     check(classifyNativesPath(QStringLiteral("a/lwjgl-natives-windows-x86.jar"))
               == NativePlatform::Windows,
           "x86 windows artefact still classifies as Windows");
+    // The classifier must read the FILE NAME, not the whole path. A directory
+    // segment that happens to contain the classifier token would otherwise make
+    // an ordinary host-independent library look like a host native jar, and it
+    // would then be unpacked into natives/ on a machine that never needed it.
+    check(classifyNativesPath(
+              QStringLiteral("junk-natives-windows/repack/lwjgl.jar"))
+              == NativePlatform::Other,
+          "a directory segment must not classify the file");
+    check(classifyNativesPath(
+              QStringLiteral("x-natives-linux/lwjgl-natives-windows.jar"))
+              == NativePlatform::Windows,
+          "the file name wins over a misleading directory segment");
 
     std::fprintf(stderr, "host native platform = %d\n", static_cast<int>(hostNativePlatform()));
 
