@@ -14,6 +14,17 @@ repositories {
 dependencies {
     compileOnly("com.velocitypowered:velocity-api:4.2.0")
     annotationProcessor("com.velocitypowered:velocity-api:4.2.0")
+
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    testLogging {
+        events("passed", "failed", "skipped")
+    }
 }
 
 java {

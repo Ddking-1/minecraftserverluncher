@@ -144,6 +144,12 @@ authenticated account (only delete/activate are owner-scoped).
 
 The Velocity plugin builds against `velocity-api:4.2.0` with JDK 25
 (`./gradlew build` produces `build/libs/minecraftserverlauncher-velocity-0.1.0.jar`).
+Authorization state lives in `auth/JoinAuthorization` (plain Java, JUnit 5 tested):
+an entry is bound to the exact `Player` connection object that passed the check,
+is removed in `DisconnectEvent`, and the map is capped at 4096 with a fail-closed
+refusal when full, so a later connection under the same UUID starts unauthorized.
+Mid-session ban re-check and the single-timeout cleanup are still open from
+`docs/tasks/TASK-velocity-plugin-hardening.md`.
 Its join-time authorization reads a `minecraftserverlauncher-token` GameProfile
 property and sends the joining player's username, which the backend compares
 against the token's account (`POST /api/v1/proxy/auth`, `cdf10cb`). That closes
@@ -290,6 +296,12 @@ the job instead of skipping Configure/Build/Test.
 
 The Velocity plugin builds against `velocity-api:4.2.0` with JDK 25
 (`./gradlew build` produces `build/libs/minecraftserverlauncher-velocity-0.1.0.jar`).
+Authorization state lives in `auth/JoinAuthorization` (plain Java, JUnit 5 tested):
+an entry is bound to the exact `Player` connection object that passed the check,
+is removed in `DisconnectEvent`, and the map is capped at 4096 with a fail-closed
+refusal when full, so a later connection under the same UUID starts unauthorized.
+Mid-session ban re-check and the single-timeout cleanup are still open from
+`docs/tasks/TASK-velocity-plugin-hardening.md`.
 Its join-time authorization reads a `minecraftserverlauncher-token` GameProfile
 property and sends the joining player's username, which the backend compares
 against the token's account (`POST /api/v1/proxy/auth`, `cdf10cb`). That closes
