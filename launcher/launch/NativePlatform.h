@@ -20,7 +20,8 @@ enum class NativePlatform {
 // Classify a library path by its standard classifier suffix:
 // -natives-windows, -natives-windows-arm64, -natives-linux, -natives-macos.
 // The longer arm64 suffix is tested first. Matching is case-insensitive and
-// looks at the whole path, so a directory segment cannot smuggle a suffix in.
+// looks at the file name only: a directory segment that happens to contain a
+// classifier token must not decide the platform of the file inside it.
 NativePlatform classifyNativesPath(const QString &relPath);
 
 // The platform this build is running on. The classifier itself is host

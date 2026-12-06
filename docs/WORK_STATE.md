@@ -1,3 +1,28 @@
+## 2026-12-06 - Native classifier scope (fix/native-classifier-scope)
+
+Status: GREEN. Measured: `ctest` 35/35 on the merged master, and the
+`extract_natives` suite prints `all checks passed`. The two new assertions were
+written before the fix and failed on it:
+`FAIL: a directory segment must not classify the file`.
+
+`classifyNativesPath` matched the classifier token anywhere in the metadata
+path. Since a library path looks like
+`org/lwjgl/lwjgl-natives-windows/3.3.3/lwjgl-3.3.3.jar` in some layouts, and
+more importantly since nothing stopped an arbitrary directory from containing
+`-natives-windows`, the directory segment decided the platform of the file
+inside it. A platform-independent jar under such a directory would be unpacked
+into `natives/` as if it were a host native artefact.
+
+`NativePlatform.h` documented the opposite behaviour, so the comment was not
+just stale, it asserted a guarantee the code did not provide. Fixed the code,
+not the comment: the classifier now compares the file name only (`/` and `\`
+both treated as separators), and the header says that.
+
+Not changed: the arm64-before-x64 ordering, the call sites in
+`ResolveLibraries`/`ExtractNatives`, and `hostNativePlatform()`.
+
+Next step: none for this branch.
+
 ## 2026-12-06 - Prism minimal-core conflict markers (docs/fix-prism-minimal-core-conflict)
 
 Status: GREEN. Docs-only change. Measured: 0 conflict markers in `docs/**/*.md`,

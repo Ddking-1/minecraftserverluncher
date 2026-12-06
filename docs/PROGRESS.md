@@ -1,5 +1,34 @@
 ﻿# PROGRESS
 
+## 2026-12-06 — NATIVE CLASSIFIER SCOPE
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: fix/native-classifier-scope
+Task: Stop `classifyNativesPath` from letting a directory segment decide the
+platform of the file inside it, and make the header tell the truth.
+Started: 2026-12-06
+Completed: 2026-12-06
+Files:
+- launcher/launch/NativePlatform.cpp (classify the file name only, both separators)
+- launcher/launch/NativePlatform.h (comment corrected to the real behaviour)
+- launcher/tests/test_extract_natives.cpp (two new assertions)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md
+Tests: TDD, and the order matters here. The two assertions were added first and
+run against the unchanged implementation: `FAIL: a directory segment must not
+classify the file` (exit 1). After the fix the same binary reports
+`extract_natives: all checks passed` (exit 0) and `ctest` reports 35/35 passed.
+Problem: `classifyNativesPath` called `QString::contains` on the whole metadata
+path. A directory named `junk-natives-windows` made any jar inside it classify
+as a Windows native artefact, so a platform-independent library could be
+unpacked into `natives/`. `NativePlatform.h` claimed the opposite ("looks at the
+whole path, so a directory segment cannot smuggle a suffix in"), so the
+documentation asserted a guarantee the code did not provide.
+Fix: compare the file name only. Both separators are handled, and the
+arm64-before-x64 ordering is untouched.
+Current status: complete and pushed.
+Manual user actions: none.
+Next: the composition root (`feat/launcher-app-shell`).
+
 ## 2026-12-06 — PRISM MINIMAL CORE CONFLICT MARKERS REMOVED
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
