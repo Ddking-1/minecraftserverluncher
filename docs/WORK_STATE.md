@@ -1,3 +1,49 @@
+## 2026-12-06 - Account identity collation fixed (fix/account-identity-collation)
+
+Status: GREEN. Measured: `go build -buildvcs=false ./...` and `go vet ./...`
+exit 0, `go test -count=1 ./...` reports 10 packages `ok`.
+
+The bug: `accounts.username` was `TEXT NOT NULL UNIQUE`, which compares bytes,
+so `Alice` and `alice` could both exist. Minecraft treats player names
+case-insensitively, so those were the same player with two accounts. The proxy
+compared with `strings.EqualFold`, so an attacker who registered `ALICE` could
+sign in and the proxy admitted the join as `Alice`. A throwaway program against
+`modernc.org/sqlite` inserted both spellings into the real table shape and got
+two rows.
+
+The fix, in three parts:
+- Registration refuses a case-insensitive duplicate. `CreateAccount` runs
+  `INSERT ... SELECT ... WHERE NOT EXISTS (username = ? OR lower(username) =
+  lower(?))`, so the check and the insert are one atomic statement and a
+  concurrent race cannot create a pair. Exact duplicates return `ErrConflict`, a
+  case-only variant returns `ErrUsernameCaseConflict` (which wraps `ErrConflict`);
+  the handler answers `409` with a message naming the case-insensitivity.
+- The proxy resolves the joining name the way the game does.
+  `AccountsByUsernameFold` returns every row matching case-insensitively; the
+  join is admitted only when that is exactly one account and it owns the token.
+  A legacy pair returns two rows, so both spellings are denied (fail closed).
+  `strings.EqualFold` is gone from `server/api/proxy.go`.
+- `Server.WarnAmbiguousUsernames` runs at startup and logs
+  `event=ambiguous_usernames` with the colliding names, or
+  `event=ambiguous_username_check_failed` if the lookup errors, so an existing
+  installation sees the state instead of carrying it silently.
+
+Regression tests, written first: `TestRegisterRejectsCaseInsensitiveDuplicate`
+and `TestProxyAuthDeniesAmbiguousCaseVariantAccounts` failed before the change
+(the first returned `201` for `alice` after `Alice`; the second answered `ok` for
+an ambiguous pair). `TestProxyAuthAcceptsCaseVariantOfSingleAccount` is the
+over-tight-fix guard and passed before and after. Database coverage:
+`TestCreateAccountRejectsCaseInsensitiveDuplicate`, `TestAccountsByUsernameFold`,
+`TestAmbiguousUsernames`. Startup warning:
+`TestWarnAmbiguousUsernamesReportsLegacyCollisions`.
+
+Limit, stated plainly: existing collisions are not migrated. They are denied at
+the proxy and reported at startup, so an operator must delete one of the two
+accounts. No schema change, no UUID column, no launcher change.
+
+Next step: `fix/admin-permission-enforcement` (`docs/tasks/TASK-admin-permission-enforcement.md`),
+which also touches `server/api/`.
+
 ## 2026-12-06 - DECISION-010 and DECISION-011 recorded (docs/decision-010-token-transport)
 
 Status: docs only. No product code changed. Go and Java checks were run anyway

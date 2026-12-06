@@ -50,8 +50,15 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 	// Identity binding: the token must belong to the account whose name the
 	// player is joining as. Without this check any valid token authorized any
 	// username, which let one account join as another. Fail closed.
-	acc, err := s.db.AccountByID(accountID)
-	if err != nil || !strings.EqualFold(acc.Username, username) {
+	//
+	// Minecraft player names are case-insensitive, so the joining name is
+	// resolved the way the game resolves it: case-insensitively, to exactly one
+	// account. That account must own the token. A pre-fix database holding both
+	// `Alice` and `ALICE` resolves to two rows; that is ambiguous, so the join
+	// is denied instead of guessed. The exact-spelling match is part of the
+	// same lookup, so it cannot be used to bypass the ambiguity check.
+	matches, err := s.db.AccountsByUsernameFold(username)
+	if err != nil || len(matches) != 1 || matches[0].ID != accountID {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
 		return
 	}

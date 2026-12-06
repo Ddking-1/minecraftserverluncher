@@ -149,6 +149,10 @@ property and sends the joining player's username, which the backend compares
 against the token's account (`POST /api/v1/proxy/auth`, `cdf10cb`). That closes
 impersonation, but not the channel: the launcher cannot write a GameProfile
 property, and the proxy can, so the property proves nothing about the client.
+The name comparison resolves case-insensitively only when it maps to exactly one
+account, and registration refuses a case-variant duplicate
+(`fix/account-identity-collation`), because Minecraft player names are
+case-insensitive.
 DECISION-010 replaces it with a client mod carrying a single-use join ticket and
 moves the check to `LoginEvent`. DECISION-011 records the ordering blocker: the
 launcher does not start a game yet, so the transport cannot be verified

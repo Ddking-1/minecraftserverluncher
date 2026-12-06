@@ -23,6 +23,12 @@ var ErrNotFound = errors.New("not found")
 // ErrConflict is returned when a uniqueness constraint is violated.
 var ErrConflict = errors.New("conflict")
 
+// ErrUsernameCaseConflict is returned when a username differs only in case from
+// an existing account. Minecraft player names are case-insensitive, so such a
+// pair would be the same player and must never exist. It wraps ErrConflict so
+// existing callers that treat every duplicate as a conflict keep working.
+var ErrUsernameCaseConflict = fmt.Errorf("%w: username differs only in case", ErrConflict)
+
 // ErrForbidden is returned when an operation is not permitted for the
 // current caller (for example, deleting your own admin account).
 var ErrForbidden = errors.New("forbidden")
@@ -418,12 +424,21 @@ func parseTime(s string) (time.Time, error) {
 // ---------------------------------------------------------------------------
 
 // CreateAccount inserts a new account. It returns ErrConflict if the
-// username is already taken.
+// username is already taken, and ErrUsernameCaseConflict if a different
+// account already uses a case-insensitive variant of the name.
+//
+// The insert is a single conditional statement so two concurrent case-variant
+// registrations cannot both succeed; SQLite evaluates it atomically.
 func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
 	now := nowText()
 	res, err := db.sql.Exec(
-		`INSERT INTO accounts (username, password_hash, created_at) VALUES (?, ?, ?)`,
-		username, passwordHash, now,
+		`INSERT INTO accounts (username, password_hash, created_at)
+		 SELECT ?, ?, ?
+		 WHERE NOT EXISTS (
+		   SELECT 1 FROM accounts
+		   WHERE username = ? OR lower(username) = lower(?)
+		 )`,
+		username, passwordHash, now, username, username,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -431,11 +446,93 @@ func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
 		}
 		return nil, fmt.Errorf("database: create account: %w", err)
 	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("database: create account rows: %w", err)
+	}
+	if n == 0 {
+		// Distinguish an exact duplicate from a case-only variant so callers
+		// can explain the rejection. Both are conflicts.
+		var exists int
+		if err := db.sql.QueryRow(
+			`SELECT COUNT(*) FROM accounts WHERE username = ?`, username,
+		).Scan(&exists); err != nil {
+			return nil, fmt.Errorf("database: create account duplicate check: %w", err)
+		}
+		if exists > 0 {
+			return nil, ErrConflict
+		}
+		return nil, ErrUsernameCaseConflict
+	}
 	id, err := res.LastInsertId()
 	if err != nil {
 		return nil, fmt.Errorf("database: create account id: %w", err)
 	}
 	return &Account{ID: id, Username: username, PasswordHash: passwordHash, CreatedAt: mustParse(now)}, nil
+}
+
+// AccountsByUsernameFold returns every account whose username equals name when
+// case is ignored. Minecraft player names are case-insensitive, so this is the
+// lookup that matches what the game considers the same player. A legacy
+// installation may hold more than one row here; callers must treat len > 1 as
+// ambiguous and deny.
+func (db *DB) AccountsByUsernameFold(name string) ([]Account, error) {
+	rows, err := db.sql.Query(
+		`SELECT id, username, password_hash, created_at FROM accounts
+		 WHERE lower(username) = lower(?) ORDER BY id`,
+		name,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("database: accounts by username fold: %w", err)
+	}
+	defer rows.Close()
+
+	var out []Account
+	for rows.Next() {
+		var a Account
+		var created string
+		if err := rows.Scan(&a.ID, &a.Username, &a.PasswordHash, &created); err != nil {
+			return nil, fmt.Errorf("database: scan folded account: %w", err)
+		}
+		a.CreatedAt = mustParse(created)
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("database: iterate folded accounts: %w", err)
+	}
+	return out, nil
+}
+
+// AmbiguousUsernames returns the usernames that share a case-insensitive form
+// with another account, ordered by name. A non-empty result means the
+// installation predates the registration guard and the proxy must fail closed
+// for those names.
+func (db *DB) AmbiguousUsernames() ([]string, error) {
+	rows, err := db.sql.Query(
+		`SELECT username FROM accounts
+		 WHERE lower(username) IN (
+		   SELECT lower(username) FROM accounts
+		   GROUP BY lower(username) HAVING COUNT(*) > 1
+		 )
+		 ORDER BY username`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("database: ambiguous usernames: %w", err)
+	}
+	defer rows.Close()
+
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("database: scan ambiguous username: %w", err)
+		}
+		out = append(out, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("database: iterate ambiguous usernames: %w", err)
+	}
+	return out, nil
 }
 
 // UpdatePassword replaces the stored password hash for an account. It returns

@@ -1622,3 +1622,14 @@ Manual user action: None.
 - Third-party skills excluded via .git/info/exclude; provenance recorded in docs/THIRD_PARTY_COMPONENTS.md.
 - Checks: go build passes; all four scripts parse; live-window capture verified; approval gate, credential filter and length cap each verified to refuse.
 - Branch: chore/agent-skills-install.
+
+## 2026-12-06 - Account identity collation fix (fix/account-identity-collation)
+
+- Security fix: player names are now compared the way Minecraft compares them. Before, `accounts.username` was byte-unique, so `Alice` and `alice` were two accounts for one player and the proxy admitted both via `strings.EqualFold`.
+- Registration refuses a case-insensitive duplicate. The guard is inside the insert (`INSERT ... SELECT ... WHERE NOT EXISTS (username = ? OR lower(username) = lower(?))`), so a concurrent race cannot create a pair. Exact duplicate -> `ErrConflict`; case-only variant -> `ErrUsernameCaseConflict`, which wraps `ErrConflict`. Handler answers 409 with a message naming the case-insensitivity.
+- `POST /api/v1/proxy/auth` resolves the joining name with `AccountsByUsernameFold`; admits only when it maps to exactly one account that owns the token, denies when two spellings exist (fail closed).
+- Startup check `Server.WarnAmbiguousUsernames` logs `event=ambiguous_usernames` for pre-fix collisions, `event=ambiguous_username_check_failed` on lookup error.
+- New tests, written first: `TestRegisterRejectsCaseInsensitiveDuplicate` and `TestProxyAuthDeniesAmbiguousCaseVariantAccounts` failed before the fix; `TestProxyAuthAcceptsCaseVariantOfSingleAccount` is the over-tight-fix guard and passed both ways. Database: `TestCreateAccountRejectsCaseInsensitiveDuplicate`, `TestAccountsByUsernameFold`, `TestAmbiguousUsernames`. Startup: `TestWarnAmbiguousUsernamesReportsLegacyCollisions`.
+- Checks: `go build -buildvcs=false ./...` and `go vet ./...` exit 0; `go test -count=1 ./...` 10 packages ok.
+- Open: existing collisions are reported and denied, not migrated; an operator must remove one spelling.
+- Branch: fix/account-identity-collation.
