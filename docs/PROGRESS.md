@@ -1,5 +1,35 @@
 ﻿# PROGRESS
 
+## 2026-12-07 — LAUNCHER WINDOW, SUBSYSTEM AND THE STALE BUILD FOLDER
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: fix/launcher-windows-subsystem
+Task: Stop the launcher from opening an empty console window on every start, and
+diagnose the "error about a path" the user saw when opening a build folder.
+Started: 2026-12-07
+Completed: 2026-12-07
+Files:
+- launcher/main.cpp (CLI parsing and --version moved before QApplication; stdout handle write)
+- launcher/CMakeLists.txt (WIN32_EXECUTABLE TRUE)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md
+Tests: `ctest` 36/36. Measured behaviour: PE subsystem 2 (GUI) instead of 3;
+window starts with title `MinecraftLauncher`; log gets the three startup lines;
+no `conhost.exe` child is created; `--version` prints in all three modes
+(Start-Process redirect, `cmd /c` redirect, PowerShell pipe).
+Problem: the reported symptom was two independent faults. The launcher was a
+console-subsystem binary, so Windows opened a console for a GUI program. The
+folder the user opened, `launcher/build/Release`, is a 2026-10-07 MSVC build
+missing `Qt6Gui.dll`, so the loader killed it before project code ran; that
+folder is not produced by the current build and is not in Git.
+Fix: `WIN32_EXECUTABLE TRUE`, and `--version` writes through the stdout handle so
+it survives the loss of an automatically allocated console. `freopen` was tried
+first and silently broke `--version > file`; caught before commit.
+Security notes: none. No credential, token or path trust changed.
+Current status: complete and pushed.
+Manual user actions: delete or rebuild `launcher\build` (and the other old build
+folders). Build fresh from the repository root instead of reusing them.
+Next: crash-report wiring from a fatal path, then an actual update download.
+
 ## 2026-12-06 — LAUNCHER APPLICATION SHELL
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)

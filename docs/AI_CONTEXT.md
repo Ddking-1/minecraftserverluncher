@@ -75,6 +75,15 @@ stdout directly. CTest is 36/36. Still open: crash reporting is not wired from a
 fatal path, there is no automatic update download, nothing downloads or creates
 an instance, and the DECISION-010 client mod does not exist.
 
+**Update 2026-12-07 (`fix/launcher-windows-subsystem`):** the launcher is now a
+GUI-subsystem binary (`WIN32_EXECUTABLE`), so starting it no longer opens an
+empty console window next to the real one. `--version` had to move ahead of
+`QApplication` and now writes to the stdout handle, so it still works with a
+redirect, a `cmd /c` redirect and a pipe. A `freopen("CONOUT$")` version broke
+`--version > file` and was replaced. Separately: the old `launcher/build`
+folders are stale MSVC builds missing `Qt6Gui.dll` and cannot be started; build
+fresh instead of reusing them. CTest is still 36/36.
+
 ## Web frontend foundation (task branch, 2026-11-18)
 
 An alpha web UI now lives in `server/web/static` and is embedded by
