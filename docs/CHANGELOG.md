@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Agent skill tooling (2026-12-06, branch `chore/agent-skills-install`)
+
+- Installed five upstream agent skills under `.agents/skills/`: `systematic-debugging`, `brainstorming`, `writing-plans`, `verification-before-completion` (all from `obra/superpowers` @ `22f0b46`, MIT) and `frontend-design` (from `anthropics/skills` @ `c82f95b`, Apache-2.0).
+- Verified the already-present `ponytail` skill is byte-identical to upstream v5.3.3 (`DietrichGebert/ponytail` @ `ebd8654`, MIT); left untouched.
+- Added `windows-window-inspect`, a project-owned skill for inspecting a single Windows window: list top-level windows, capture one window to PNG, read its UI Automation text tree, and send keystrokes only with explicit approval plus an audit log.
+- Third-party skills stay out of version control via `.git/info/exclude`; the project-owned skill is committed. Provenance, commits and licences recorded in `docs/THIRD_PARTY_COMPONENTS.md`.
+- Checks: `go build ./...` pass; all four new PowerShell scripts parse cleanly; capture verified against a real window (117 KB PNG, 64 distinct colours); the approval gate, credential filter and length cap were each verified to refuse.
+
 ### Admin overflow guard completion (2026-12-06, branch `fix/admin-panel-overflow`)
 
 - Committed the uncommitted overflow guards left on the second development machine, so the work is no longer at risk of being lost.

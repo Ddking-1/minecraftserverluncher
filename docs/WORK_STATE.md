@@ -1080,3 +1080,25 @@ Status: GREEN for build and automated checks; visual verification on the second 
 - Checks: go build -buildvcs=false ./..., go vet, go test ./web/ pass.
 
 Next step: load the admin dashboard and player detail at a narrow width on the second machine and confirm the long values wrap instead of clipping.
+## 2026-12-06 - Agent skill tooling (chore/agent-skills-install)
+
+Status: GREEN for installation and script checks. Nothing in the product runtime changed.
+
+Installed under `.agents/skills/` (development tooling only):
+- systematic-debugging, brainstorming, writing-plans, verification-before-completion - obra/superpowers @ 22f0b46, MIT, excluded from git.
+- frontend-design - anthropics/skills @ c82f95b, Apache-2.0, excluded from git.
+- ponytail - already present, byte-identical to v5.3.3, not overwritten.
+- windows-window-inspect - project-owned, committed. Four PowerShell scripts: list-windows, capture-window, read-window-text, send-keys.
+
+Verified:
+- go build ./... passes.
+- All four scripts parse cleanly under the PowerShell parser.
+- capture-window.ps1 produced a real 117 KB PNG of a live window with 64 distinct sampled colours.
+- send-keys.ps1 refused without -Approved, refused credential-looking text, refused input over 200 characters.
+
+Known limits:
+- The brainstorming skill's optional visual companion server is Bash-only (start-server.sh / stop-server.sh) and is not used on Windows.
+- Upstream superpowers cross-references (`superpowers:...`) are advisory text only; the plugin namespace is not installed.
+- Headless worker startup (`opencode run --model freecode/free`) still fails on this machine with `Database is not empty and has no session table`. Workers therefore start in a separate interactive `freecode` window. The opencode.db was not touched.
+
+Next step: none for this task. If headless workers are wanted later, that is a separate task and should first determine whether the opencode database is corrupt or on an older schema.
