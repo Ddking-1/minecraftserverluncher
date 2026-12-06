@@ -1,3 +1,38 @@
+## 2026-12-06 - Prism minimal-core conflict markers (docs/fix-prism-minimal-core-conflict)
+
+Status: GREEN. Docs-only change. Measured: 0 conflict markers in `docs/**/*.md`,
+0 missing lines against both original sides, 0 mojibake runs in every `docs/*.md`
+after the repair (was 9 + 54), 0 files containing U+FFFD.
+
+`docs/PRISM_MINIMAL_CORE.md` had carried literal conflict markers since
+`161b355` (2026-09-05). The markers wrapped two different documents. Side A
+(595 lines) was a source inventory of the read-only `reference/prism-launcher`
+tree. Side B (287 lines) was the decision document linked by DECISION-001,
+DECISION-003 and `docs/PRISM_ARCHITECTURE_REVIEW.md`.
+
+Fixed by splitting, not by choosing a side:
+- `docs/PRISM_MINIMAL_CORE.md` is the decision document again: 287 lines, no BOM,
+  no markers.
+- `docs/PRISM_REFERENCE_INVENTORY.md` is new and holds the inventory, with a
+  header stating it is evidence, not a second decision.
+
+The same branch line also carried UTF-8 corruption introduced by an earlier merge
+(`76f91ba`, already in `master`): UTF-8 was decoded as CP852 and written back as
+UTF-8, so every em dash became three garbled characters. Repaired byte-exactly
+with a CP852 reverse mapping and a guard that only rewrites runs whose decoded
+form contains a real typographic character (U+2000 and above). Genuine Hungarian
+accented text cannot be matched by that guard.
+
+Lesson recorded for future agents: on this machine, never round-trip repository
+text through PowerShell `Get-Content`/`Set-Content`, and never capture `git show`
+with PowerShell `>`. Both re-encode. Use `cmd /c "git show ... > file"` for
+byte-exact captures and Node or Go for byte-exact edits.
+
+Not done here: nothing code-related. `DECISION-001`, `DECISION-003` and
+`DECISION-004` are unchanged; this was a documentation-integrity fix.
+
+Next step: none for this branch.
+
 ## 2026-12-06 - Admin permission enforcement (fix/admin-permission-enforcement)
 
 Status: GREEN. Measured: `go build -buildvcs=false ./...` and `go vet ./...`

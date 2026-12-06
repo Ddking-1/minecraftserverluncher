@@ -1,5 +1,55 @@
 ﻿# PROGRESS
 
+## 2026-12-06 — PRISM MINIMAL CORE CONFLICT MARKERS REMOVED
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: docs/fix-prism-minimal-core-conflict
+Task: Remove the merge-conflict markers that had been committed into
+`docs/PRISM_MINIMAL_CORE.md`, and repair the documentation encoding corruption
+introduced by an earlier merge on this branch line.
+Started: 2026-12-06
+Completed: 2026-12-06
+Files:
+- docs/PRISM_MINIMAL_CORE.md (restored to the decision document, 287 lines, no BOM, no markers)
+- docs/PRISM_REFERENCE_INVENTORY.md (new: the source inventory, split out, 604 lines)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md, AI_CONTEXT.md
+Tests: docs-only change. The checks that matter were run and are quoted here.
+1. Marker scan across `docs/**/*.md`: 0 hits for `^<<<<<<<`, `^=======`, `^>>>>>>>`.
+2. Content preservation: every non-blank line of both original sides is present
+   in one of the two files (0 missing of 287 and of 596, checked programmatically).
+3. Encoding: byte-level scan of every `docs/*.md` reports 0 mojibake runs after
+   the repair (was 9 in CHANGELOG.md and 54 in PROGRESS.md). Both files are valid
+   UTF-8 and contain the correct 9 and 52 em dashes again, matching the state
+   before the corrupting merge.
+No build or test run applies; none is claimed.
+
+Problem: `docs/PRISM_MINIMAL_CORE.md` carried literal conflict markers since
+`161b355` ("fix: resolve merge conflicts", 2026-09-05): `<<<<<<< HEAD` at line 1,
+`=======` at 598, `>>>>>>> 7755c6a` at 886. The two sides were not two versions
+of one document but two different documents that had been merged into one file.
+Side A (595 lines) was a source inventory of the read-only `reference/prism-launcher`
+tree. Side B (287 lines) was the decision document that DECISION-001,
+DECISION-003 and `docs/PRISM_ARCHITECTURE_REVIEW.md` link to.
+
+Fix: split, do not choose. The decision document is back in
+`docs/PRISM_MINIMAL_CORE.md`; the inventory moved to
+`docs/PRISM_REFERENCE_INVENTORY.md` with a header explaining it is supporting
+evidence, not a second decision. No reference in any other document needed to
+change, because the already-linked filename now holds the content those links
+meant.
+
+Separately, an earlier merge on this branch line had decoded UTF-8 as CP852 and
+written it back as UTF-8, turning every em dash (U+2014) into three garbled
+characters (U+00D4 U+00C7 U+00F6). That damage was already in `master`
+(`76f91ba`). It was repaired
+byte-exactly with a CP852 reverse mapping and a guard that only rewrites runs
+whose decoded form contains a real typographic character (U+2000 and above), so
+genuine Hungarian accented text cannot be touched. Verified as described above.
+
+Current status: complete and pushed.
+Manual user actions: none. This is a documentation-integrity fix; DECISION-001,
+DECISION-003 and DECISION-004 are unchanged.
+
 ## 2026-12-06 23:00 - ADMIN PERMISSION ENFORCEMENT
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
@@ -28,7 +78,7 @@ displayed role from permissions.js (presentation only, backend now re-checks).
 Manual user actions: none.
 
 
-## 2026-12-06 ÔÇö LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
+## 2026-12-06 — LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
 
 Agent/model: delegated implementation agent
 Branch: fix/launch-command-reconstruction
@@ -94,7 +144,7 @@ Each agent must append meaningful progress here.
 
 Format:
 
-## YYYY-MM-DD HH:MM ÔÇö TASK
+## YYYY-MM-DD HH:MM — TASK
 
 Agent/model:
 Branch:
@@ -107,7 +157,7 @@ Current status:
 Next:
 Manual user action:
 
-## 2026-09-05 ÔÇö REPOSITORY / PROJECT-STATE SYNCHRONIZATION
+## 2026-09-05 — REPOSITORY / PROJECT-STATE SYNCHRONIZATION
 
 Agent/model: project governance agent
 Branch: architecture/project-state
@@ -116,8 +166,8 @@ Started: 2026-09-05
 Completed: 2026-09-05
 
 Files:
-- .gitignore (new ÔÇö excludes reference/ and local tooling state)
-- AGENTS.md (permanent agent rules 21ÔÇô26 + Git/GitHub ownership rule, master/main clarification, reference/ scanning ban)
+- .gitignore (new — excludes reference/ and local tooling state)
+- AGENTS.md (permanent agent rules 21–26 + Git/GitHub ownership rule, master/main clarification, reference/ scanning ban)
 - docs/AI_CONTEXT.md (approved direction + repository state)
 - docs/ARCHITECTURE.md (approved direction and component ownership table)
 - docs/DECISIONS.md (DECISION-001, DECISION-002)
@@ -134,14 +184,14 @@ Governance baseline committed and pushed on branch architecture/project-state.
 Phase 0 continues. No production implementation exists or is approved.
 
 Next:
-Architecture/licensing checkpoint ÔÇö resolve the Prism Launcher GPL analysis,
+Architecture/licensing checkpoint — resolve the Prism Launcher GPL analysis,
 inventory the Prism functionality to retain, define the launcher core boundary.
 
 Manual user action:
 Review and merge branch architecture/project-state into master (agents must not
 work directly on the default branch).
 
-## 2026-09-05 ÔÇö PRISM MINIMAL-CORE ARCHITECTURE / LICENSING CHECKPOINT
+## 2026-09-05 — PRISM MINIMAL-CORE ARCHITECTURE / LICENSING CHECKPOINT
 
 Agent/model: Prism minimal-core architecture agent
 Branch: architecture/prism-minimal-core
@@ -150,8 +200,8 @@ Started: 2026-09-05
 Completed: 2026-09-05
 
 Files:
-- docs/PRISM_MINIMAL_CORE.md (new ÔÇö subsystem inventory with KEEP / KEEP BUT ADAPT / REPLACE / NOT NEEDED classifications)
-- docs/PRISM_ARCHITECTURE_REVIEW.md (new ÔÇö architectural decisions combined with dependency and licensing risks)
+- docs/PRISM_MINIMAL_CORE.md (new — subsystem inventory with KEEP / KEEP BUT ADAPT / REPLACE / NOT NEEDED classifications)
+- docs/PRISM_ARCHITECTURE_REVIEW.md (new — architectural decisions combined with dependency and licensing risks)
 - docs/DECISIONS.md (DECISION-003, DECISION-004, DECISION-005)
 - docs/ARCHITECTURE.md (minimal-core boundary note, checkpoint status, architecture status)
 - docs/LICENSE_AUDIT.md (Prism entry: analysis complete at architecture level, open audit items)
@@ -183,7 +233,7 @@ Manual user action:
    source repository model).
 2. Review and merge branch architecture/prism-minimal-core into master.
 
-## 2026-09-05 17:02 ÔÇö BACKEND SCAFFOLD / AUTH API
+## 2026-09-05 17:02 — BACKEND SCAFFOLD / AUTH API
 
 Agent/model: local backend implementation agent
 Branch: backend/scaffold-and-auth
@@ -232,7 +282,7 @@ Manual user action:
 2. Legal sign-off on DECISION-004 (GPLv3 distribution / public launcher
    source repository model) remains outstanding.
 
-## 2026-09-05 ÔÇö LAUNCHER CORE SCAFFOLD (C++ / Qt)
+## 2026-09-05 — LAUNCHER CORE SCAFFOLD (C++ / Qt)
 
 Agent/model: local launcher core implementation agent
 Branch: launcher/core-scaffold
@@ -289,7 +339,7 @@ Manual user action:
 2. Review and merge branch launcher/core-scaffold into master.
 3. Legal sign-off on DECISION-004 remains outstanding.
 
-## 2026-10-04 ÔÇö LAUNCHER CMake / Qt6 BUILD FIX
+## 2026-10-04 — LAUNCHER CMake / Qt6 BUILD FIX
 
 Agent/model: launcher build agent (worker model lm-studio/deepseek-coder-v2-lite-instruct)
 Branch: fix/launcher-cmake-qt6
@@ -475,7 +525,7 @@ None for the test run. The changes from this task are uncommitted on
 `feature/go-backend-hardening-and-fuzz`; committing/pushing was not requested
 for this task.
 
-## 2026-10-09 ÔÇö SkinPreviewWidget embedding into MainWindow
+## 2026-10-09 — SkinPreviewWidget embedding into MainWindow
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: feature/go-backend-hardening-and-fuzz
@@ -502,7 +552,7 @@ Compile the launcher with the new MainWindow and wire it into main.cpp when the 
 Manual user action:
 None required for the source embedding. Compilation and integration are future steps.
 
-## 2026-10-09 ÔÇö Go native Fuzz tests + CMake hardening + Qt6 MainWindow wiring + docs finalization
+## 2026-10-09 — Go native Fuzz tests + CMake hardening + Qt6 MainWindow wiring + docs finalization
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: feature/go-backend-hardening-and-fuzz
@@ -602,7 +652,7 @@ None. Git management (task branch, commit, push, and merging
 `fix/skins-processor-linebreak` into `master`) is performed by the agent per
 AGENTS.md rule 26.
 
-## 2026-10-11 ÔÇö COMPREHENSIVE CODE WIKI DOCUMENTATION
+## 2026-10-11 — COMPREHENSIVE CODE WIKI DOCUMENTATION
 
 Agent/model: project analysis / documentation agent
 Branch: docs/code-wiki
@@ -616,7 +666,7 @@ Started: 2026-10-11
 Completed: 2026-10-11
 
 Files:
-- docs/CODE_WIKI.md (new ÔÇö comprehensive Code Wiki, 11 sections)
+- docs/CODE_WIKI.md (new — comprehensive Code Wiki, 11 sections)
 - docs/AI_CONTEXT.md (repository-state line references the Code Wiki)
 - docs/WORK_STATE.md (new dated update entry)
 - docs/PROGRESS.md (this entry)
@@ -638,7 +688,7 @@ Review and merge branch docs/code-wiki into master.
 Manual user action:
 1. Review and merge branch docs/code-wiki into master.
 
-## 2026-10-14 ÔÇö CI launcher.yml Qt action failure fix
+## 2026-10-14 — CI launcher.yml Qt action failure fix
 
 Agent/model: autonomous CI fix agent
 Branch: fix/launcher-yml-qt-action
@@ -679,7 +729,7 @@ Manual user action:
 Review and merge branch `fix/launcher-yml-qt-action` into `master` (agents
 must not work directly on the default branch per AGENTS.md rule 1).
 
-## 2026-11-15 ÔÇö SKIN API WIRING, AUTHORIZATION, LAUNCHER INTEGRATION
+## 2026-11-15 — SKIN API WIRING, AUTHORIZATION, LAUNCHER INTEGRATION
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: fix/skin-api-routing-launcher-integration
@@ -736,7 +786,7 @@ None for Git: the agent creates the branch, commits, pushes and merges it into
 `master`. A Qt 6 (6.6.3+, MSVC 2022) machine is required to compile/CTest the
 launcher changes.
 
-## 2026-11-15 ÔÇö LAUNCHER GUI LOGIN + BACKEND URL WIRING
+## 2026-11-15 — LAUNCHER GUI LOGIN + BACKEND URL WIRING
 
 Agent/model: Buffy (Codebuff)
 Branch: feat/launcher-gui-login-backend-url
@@ -786,7 +836,7 @@ Manual user action:
 A Windows machine with Qt 6.6.3 and MSVC 2022 is required to build the launcher
 and run its CTest suite. Git operations are handled by the agent.
 
-## 2026-11-16 ÔÇö WINDOWS QT 6.6.3 BUILD + FULL CTEST + BACKEND E2E VERIFICATION
+## 2026-11-16 — WINDOWS QT 6.6.3 BUILD + FULL CTEST + BACKEND E2E VERIFICATION
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: fix/windows-build-and-e2e-verification
@@ -846,7 +896,7 @@ Manual user action:
 None for Git (agent handles branch/commit/push). The user should decide the
 skin-file read policy and confirm that OpenSSL 3 DLLs will ship with the
 launcher.
-## 2026-11-16 ÔÇö OPENSSL 3 + HTTPS END-TO-END VERIFICATION
+## 2026-11-16 — OPENSSL 3 + HTTPS END-TO-END VERIFICATION
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: fix/windows-build-and-e2e-verification
@@ -886,7 +936,7 @@ Manual user action:
 None for Git. The user should keep OpenSSL 3 available (OPENSSL_DIR or the Qt
 bin directory) when packaging.
 
-## 2026-11-16 ÔÇö MSVC 2022 BUILD ATTEMPT (BLOCKED)
+## 2026-11-16 — MSVC 2022 BUILD ATTEMPT (BLOCKED)
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: fix/windows-build-and-e2e-verification
@@ -917,7 +967,7 @@ Manual user action:
 Approve/perform the elevated Visual Studio Build Tools installation (see the
 exact command in docs/WORK_STATE.md).
 
-## 2026-11-16 ÔÇö MSVC 2022 BUILD AND FULL CTest PASS
+## 2026-11-16 — MSVC 2022 BUILD AND FULL CTest PASS
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: fix/windows-build-and-e2e-verification
@@ -955,7 +1005,7 @@ adopt `/WX`.
 Manual user action:
 None. (The elevated Build Tools install has been approved and completed.)
 
-## 2026-11-16 ÔÇö C4834 FIX AND WARNINGS-AS-ERRORS FOR THE TEST TARGETS
+## 2026-11-16 — C4834 FIX AND WARNINGS-AS-ERRORS FOR THE TEST TARGETS
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: fix/msvc-strict-warnings-tests
@@ -989,7 +1039,7 @@ that code.
 Manual user action:
 None.
 
-## 2026-11-16 ÔÇö MERGE OF THE TWO LAUNCHER TASK BRANCHES INTO master
+## 2026-11-16 — MERGE OF THE TWO LAUNCHER TASK BRANCHES INTO master
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: docs/merge-windows-verification (merged into master)
@@ -1017,7 +1067,7 @@ No pending local task branches.
 Manual user action:
 None.
 
-## 2026-11-16 ÔÇö SELF-HOSTED DEBIAN RUNNER + LINUX CI
+## 2026-11-16 — SELF-HOSTED DEBIAN RUNNER + LINUX CI
 
 Agent/model: Buffy (Codebuff) - code agent
 Branch: ci/linux-runner-tests, ci/drop-redundant-workflow (both merged to master)
@@ -1064,7 +1114,7 @@ None for the runner itself. Note that the runner executes repo workflows as
 user `ai2`; keep the host patched and do not open the private repo to
 untrusted collaborators.
 
-## 2026-11-16 ÔÇö WINDOWS CI MOVED TO GITHUB-HOSTED windows-latest (OPTION A)
+## 2026-11-16 — WINDOWS CI MOVED TO GITHUB-HOSTED windows-latest (OPTION A)
 
 Agent/model: Buffy (Codebuff)
 Branch: ci/windows-latest-runners, ci/launcher-windows-real-build, ci/launcher-vs2026-generator (all fast-forward merged into master)
@@ -1098,7 +1148,7 @@ Current status:
 DONE. Both Windows workflows run and pass on GitHub-hosted machines; master is
 green (linux-ci + launcher + backend).
 Next:
-Velocity proxy auth (N15ÔÇôN20), then invite-only registration + granular admin
+Velocity proxy auth (N15–N20), then invite-only registration + granular admin
 permissions.
 Manual user action:
 Set a GitHub Actions usage/billing alert (Settings -> Billing) so you are warned
@@ -1106,7 +1156,7 @@ before the 2000 free private-repo minutes/month are used up; if they run out,
 register your Windows PC as a self-hosted runner (Option B) and switch the two
 workflows back to it.
 
-## 2026-11-16 ÔÇö VELOCITY PROXY AUTH + INVITE-ONLY BETA + GRANULAR ADMIN + RUNNABLE LAUNCHER BUILD
+## 2026-11-16 — VELOCITY PROXY AUTH + INVITE-ONLY BETA + GRANULAR ADMIN + RUNNABLE LAUNCHER BUILD
 
 Agent/model: Buffy (Codebuff)
 Branch: feat/velocity-proxy-auth (725f3dc), feat/invite-allowlist-admin (82f2fbe), docs/batch-velocity-invite
@@ -1138,7 +1188,7 @@ Manual user action:
 None required. Optional: run build-local/Release/MinecraftLauncher.exe on a
 clean machine to confirm the deployed Qt DLLs are sufficient.
 
-## 2026-11-16 ÔÇö ANTI-BOT + APPROVAL WORKFLOWS + CI ARTIFACT + SECURITY AUDIT
+## 2026-11-16 — ANTI-BOT + APPROVAL WORKFLOWS + CI ARTIFACT + SECURITY AUDIT
 
 Agent/model: Buffy (Codebuff)
 Branch: master (commits 2383908..076d43d)
@@ -1155,31 +1205,31 @@ docs/SECURITY.md, docs/BACKLOG.md (feature candidates). linux-ci green.
 
 2026-11-17: API/DB/auth security audit (no critical findings).
 
-## 2026-11-18 ÔÇö WEB UI SCROLL / BUTTON / GRID FIXES (PRIMARY USER REQUEST)
+## 2026-11-18 — WEB UI SCROLL / BUTTON / GRID FIXES (PRIMARY USER REQUEST)
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: feat/web-ui-foundation
 Task: Fix the three primary frontend problems reported for the `feat/web-ui-foundation` branch, verified against the real Go handler at `http://127.0.0.1:8090` across wide, 16:9 and narrow viewports:
-1. App-body scroll confusion ÔÇö when scrolling, it felt like the menu was scrolling instead of the content. This was the main issue and was made usable.
-2. Button state review and comfort ÔÇö review what states a button can be in and improve the visible feedback without adding new mechanics.
-3. Responsive grid blocks slipping and long text overflowing ÔÇö grid/flex blocks and text in cards, facts, tables and meta rows slipping apart or overflowing on unusual aspect ratios.
+1. App-body scroll confusion — when scrolling, it felt like the menu was scrolling instead of the content. This was the main issue and was made usable.
+2. Button state review and comfort — review what states a button can be in and improve the visible feedback without adding new mechanics.
+3. Responsive grid blocks slipping and long text overflowing — grid/flex blocks and text in cards, facts, tables and meta rows slipping apart or overflowing on unusual aspect ratios.
 
 Started: 2026-11-18
 Completed: 2026-11-18
 
 Files:
-- server/web/static/assets/css/base.css ÔÇö body is now `overflow: hidden` (was `overflow-x: hidden`, which made `overflow-y` resolve to `auto` and scrolled the whole document); added consistent focus-visible ring for buttons, icon buttons, selects and input wraps; added aria-pressed and disabled spinner handling.
-- server/web/static/assets/css/layout.css ÔÇö app shell is now the non-scrolling frame (`min-height: 100vh; overflow: hidden`); sidebar is a full-height rail with its own `overflow-y: auto`; app-body is `height: 100vh`; main-scroll is the only vertical scroll container (`flex: 1; min-width: 0; min-height: 0; overflow-y: auto`); auth-layout and plain-shell get internal scroll; auth columns constrained to `height: 100vh`.
-- server/web/static/assets/css/components.css ÔÇö icon buttons get `:active` feedback; toggle buttons style `[aria-pressed="true"]` directly as a backup for the class-based style; tab, lb-row, player-row get `:active`/`:focus-visible` states.
-- server/web/static/assets/css/pages.css ÔÇö long-text blocks get `overflow: hidden; text-overflow: ellipsis` and flex/grid parents get `min-width: 0` so they can shrink (skin-facts dd, detail-fact strong/span, hero-meta-item strong/meta-sub, table-muted, activity-copy span, kpi-card div, detail-fact).
-- docs/WEB_FRONTEND.md ÔÇö updated with the app-shell scroll architecture, the button state model and the responsive grid/text overflow fixes, plus the live verification notes and the one known preview-tab transform limitation.
+- server/web/static/assets/css/base.css — body is now `overflow: hidden` (was `overflow-x: hidden`, which made `overflow-y` resolve to `auto` and scrolled the whole document); added consistent focus-visible ring for buttons, icon buttons, selects and input wraps; added aria-pressed and disabled spinner handling.
+- server/web/static/assets/css/layout.css — app shell is now the non-scrolling frame (`min-height: 100vh; overflow: hidden`); sidebar is a full-height rail with its own `overflow-y: auto`; app-body is `height: 100vh`; main-scroll is the only vertical scroll container (`flex: 1; min-width: 0; min-height: 0; overflow-y: auto`); auth-layout and plain-shell get internal scroll; auth columns constrained to `height: 100vh`.
+- server/web/static/assets/css/components.css — icon buttons get `:active` feedback; toggle buttons style `[aria-pressed="true"]` directly as a backup for the class-based style; tab, lb-row, player-row get `:active`/`:focus-visible` states.
+- server/web/static/assets/css/pages.css — long-text blocks get `overflow: hidden; text-overflow: ellipsis` and flex/grid parents get `min-width: 0` so they can shrink (skin-facts dd, detail-fact strong/span, hero-meta-item strong/meta-sub, table-muted, activity-copy span, kpi-card div, detail-fact).
+- docs/WEB_FRONTEND.md — updated with the app-shell scroll architecture, the button state model and the responsive grid/text overflow fixes, plus the live verification notes and the one known preview-tab transform limitation.
 - docs/PROGRESS.md (this entry), docs/CHANGELOG.md.
 
 Tests:
 - `cd server && go vet ./web/...` -> clean.
 - `cd server && go build ./web/...` -> compiles.
 - `cd server && go test -count=1 ./web/...` -> pass (ok minecraftserverluncher/server/web).
-- Because the frontend is embedded with `//go:embed static`, the live test binary had to be rebuilt from `server/` with `go build -o _local_test/go-server/server.exe .` ÔÇö the old pre-built `_local_test/go-server/server.exe` was still serving the previous embedded copy and had to be replaced with the rebuilt one before the CSS changes reached the live handler.
+- Because the frontend is embedded with `//go:embed static`, the live test binary had to be rebuilt from `server/` with `go build -o _local_test/go-server/server.exe .` — the old pre-built `_local_test/go-server/server.exe` was still serving the previous embedded copy and had to be replaced with the rebuilt one before the CSS changes reached the live handler.
 - Live verification through the rebuilt Go handler at `http://127.0.0.1:8090` against the real handler (not a static file server):
   - `GET /assets/css/base.css` now returns `overflow: hidden` on `body` (was `overflow-x: hidden`).
   - Dashboard on 2560x720 (ultra-wide, 3.56:1): body and app-shell are `overflow: hidden` at viewport height; `.main-scroll` is `overflow-y: auto` and is the scroll container; sidebar is a sticky rail that does not scroll with the content.
@@ -1188,7 +1238,7 @@ Tests:
   - Players, admin and not-found/app routes render with the same shell behavior; the admin data table still scrolls horizontally inside its own `.table-wrap`.
   - Console: no JavaScript errors during these navigations.
 
-Known limitation observed in this environment only: the local Chromium-based preview tab did not always apply CSS transforms to the off-canvas `.sidebar` in this session ÔÇö the `transform: translateX(-102%)` rule is present in the stylesheet and is correct, and the drawer class toggling (`is-open`, `nav-open`) works, but the preview's computed transform stayed identity for the sidebar. The drawer behavior itself is expected to work in a normal browser and in Qt WebEngine and was verified visually in earlier runs through a static server. This is a preview-tab rendering limitation, not a code change.
+Known limitation observed in this environment only: the local Chromium-based preview tab did not always apply CSS transforms to the off-canvas `.sidebar` in this session — the `transform: translateX(-102%)` rule is present in the stylesheet and is correct, and the drawer class toggling (`is-open`, `nav-open`) works, but the preview's computed transform stayed identity for the sidebar. The drawer behavior itself is expected to work in a normal browser and in Qt WebEngine and was verified visually in earlier runs through a static server. This is a preview-tab rendering limitation, not a code change.
 
 Current status:
 DONE. The three primary issues are fixed and verified against the real Go handler across wide, 16:9 and narrow viewports. Go checks are green. Documentation updated.
@@ -1241,7 +1291,7 @@ Plain-language errors (2026-11-17): every launch/download failure now surfaces a
 short Hungarian explanation via `core/FriendlyError`, with technical detail kept
 in the log. New test: launcher `friendly_error`.
 
-## 2026-11-17 ÔÇö MASTER MERGE OF THE OUTSTANDING TASK BRANCHES
+## 2026-11-17 — MASTER MERGE OF THE OUTSTANDING TASK BRANCHES
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: master (integration merges; no feature code written)
@@ -1290,7 +1340,7 @@ Re-apply the XSS escaping of `server/web/static/app.js` and
 items (OpenSSL 3 runtime, cross-account skin-file read policy, Velocity token
 transport).
 
-## 2026-11-17 ÔÇö LOCAL TOOLCHAIN INSTALL AND FULL CTEST VERIFICATION
+## 2026-11-17 — LOCAL TOOLCHAIN INSTALL AND FULL CTEST VERIFICATION
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: doc/update-test-requirements (this task continued on its existing branch, rule 25)
@@ -1389,7 +1439,7 @@ the runners. No compiler or test warnings were found in the launcher, Go or
 Velocity jobs. All three workflows pass `actionlint` 1.7.12.
 Cleanup: removed unused SplashScreen component; build/tests unaffected.
 
-## 2026-11-17 ÔÇö GITHUB CLI AVAILABLE: PR #8 PORTED AND RE-VERIFIED
+## 2026-11-17 — GITHUB CLI AVAILABLE: PR #8 PORTED AND RE-VERIFIED
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: fix/port-pr8-resolver-integrity (merged into master)
@@ -1447,7 +1497,7 @@ Manual user action:
 None for GitHub. Optional: add `C:\Program Files\GitHub CLI` to PATH so `gh`
 works from a plain shell.
 
-## 2026-11-18 ÔÇö ALPHA WEB UI FOUNDATION (TASK BRANCH, UNMERGED)
+## 2026-11-18 — ALPHA WEB UI FOUNDATION (TASK BRANCH, UNMERGED)
 
 Agent/model: Buffy (Freebuff) - code agent
 Branch: feat/web-ui-foundation
@@ -1459,14 +1509,14 @@ Started: 2026-11-18
 Completed: 2026-11-18
 
 Files:
-- server/web/static/index.html ÔÇö new SPA shell, boot screen, early theme restore.
-- server/web/static/assets/css/ ÔÇö tokens, base, layout, components, pages.
-- server/web/static/assets/js/ ÔÇö config, core modules, mock API/data, stat
+- server/web/static/index.html — new SPA shell, boot screen, early theme restore.
+- server/web/static/assets/css/ — tokens, base, layout, components, pages.
+- server/web/static/assets/js/ — config, core modules, mock API/data, stat
   registry, shell/auth/skin components and the five route views.
-- server/web/static/assets/img/ ÔÇö two bundled 64x64 demo skins and favicon.
-- server/web/web.go ÔÇö embedded SPA serving, app-route fallback, legacy 301s,
+- server/web/static/assets/img/ — two bundled 64x64 demo skins and favicon.
+- server/web/web.go — embedded SPA serving, app-route fallback, legacy 301s,
   asset 404s and GET/HEAD handling.
-- server/web/web_test.go ÔÇö rewritten tests for the new serving contract.
+- server/web/web_test.go — rewritten tests for the new serving contract.
 - Deleted the legacy admin.html, dashboard.html, skin-manager.html, app.js,
   i18n.js, style.css and theme.js.
 - docs/WEB_FRONTEND.md (new), docs/AI_CONTEXT.md, docs/WORK_STATE.md,
@@ -1484,7 +1534,7 @@ Tests / checks:
   user search, role assignment/restore, skin approve/reject.
 - Final browser console: no JavaScript errors or failed network requests.
   Synthetic pointer-capture exceptions were fixed with guarded capture calls.
-- NOT RUN: `gofmt`, `go build ./...`, `go test ./web/...` ÔÇö the `go` toolchain is
+- NOT RUN: `gofmt`, `go build ./...`, `go test ./web/...` — the `go` toolchain is
   not installed/on PATH on this machine. `web.go` and `web_test.go` were
   reviewed only. Browser tests used the PowerShell static dev server, so the Go
   handler, embed bundle and CSP middleware were not exercised.
@@ -1581,7 +1631,7 @@ Checks:
 - Extended advanced admin controls to kick, mute, and warn with duration, reason, scope, and device/IP targeting.
 - Added unmute recovery and live E2E verification.
 
-## 2026-11-20 ÔÇö Advanced admin panel finished (feat/advanced-admin-panel)
+## 2026-11-20 — Advanced admin panel finished (feat/advanced-admin-panel)
 
 - Backend advanced ban/kick/mute/warn/unmute with duration, reason, scope and
   account/HWID/IP targets; MC-scope bans enforced in the proxy; login IP tracked.
@@ -1593,7 +1643,7 @@ Checks:
 - Verified: go build/vet/test (web, api), node --check, browser smoke for ban,
   kick, mute, warn and invalid token with no console errors.
 
-## 2026-11-20 ÔÇö Ban scope isolation verified (feat/advanced-admin-panel)
+## 2026-11-20 — Ban scope isolation verified (feat/advanced-admin-panel)
 
 - Added `TestAdminBanScopeIsolation`: three people plus a shared-HWID account,
   real handler stack and SQLite, covering account, HWID and IP bans, missing

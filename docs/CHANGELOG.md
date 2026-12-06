@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Prism minimal-core conflict markers removed (2026-12-06, branch `docs/fix-prism-minimal-core-conflict`)
+
+- `docs/PRISM_MINIMAL_CORE.md` had been committed with literal merge-conflict
+  markers since `161b355` ("fix: resolve merge conflicts", 2026-09-05). The
+  markers wrapped two different documents: the decision document that DECISION-001
+  and DECISION-003 link to, and a 595-line source inventory of the read-only
+  `reference/prism-launcher` tree.
+- Fixed by splitting, not by choosing a side. `docs/PRISM_MINIMAL_CORE.md` is
+  now the decision document again (287 lines, no BOM, no markers).
+  `docs/PRISM_REFERENCE_INVENTORY.md` is new and holds the inventory, with a
+  header stating it is supporting evidence rather than a second decision.
+- Verified no content was lost: every non-blank line of both original sides is
+  present in one of the two files (0 missing, checked programmatically).
+- No link needed changing; every existing reference to
+  `docs/PRISM_MINIMAL_CORE.md` now resolves to the decision document it
+  originally meant.
+- Docs only. No code, no behaviour change.
+
 ### Admin permission enforcement (2026-12-06, branch `fix/admin-permission-enforcement`)
 
 - Security fix: every `/api/admin/*` and `/api/server/*` route now requires a
@@ -193,7 +211,7 @@
   its own scroll, and `.main-scroll` is the only vertical scroll container for
   content. Auth and plain shells keep their own internal scroll. Verified against
   the real Go handler across ultra-wide (2560x720), 16:9 (1920x1080) and narrow
-  portrait (384x720) ÔÇö the document no longer scrolls, the menu no longer travels
+  portrait (384x720) — the document no longer scrolls, the menu no longer travels
   with the content, and main content scrolls instead. Because the frontend is
   embedded with `//go:embed static`, the live test binary had to be rebuilt from
   `server/` with `go build -o _local_test/go-server/server.exe .` before the CSS
@@ -213,7 +231,7 @@
   skin template get minimal alpha (1/255) to avoid rendering holes. This prevents
   uploaded skins from rendering invisible players. Only 64x64 and 64x32 PNGs are
   accepted; non-PNG files and wrong dimensions are rejected. Verified with the
-  corrupted skins in `Downloads/corupt mc skins/` ÔÇö a blaze skin's opaque pixels
+  corrupted skins in `Downloads/corupt mc skins/` — a blaze skin's opaque pixels
   went from 48 to 704 after processing, and 64x64 RGBA skins now render body parts
   correctly.  (skin-facts dd, detail-fact strong/span, hero-meta-item strong/meta-sub,
   table-muted, activity-copy span), and flex/grid parents that hold nowrap
@@ -645,20 +663,20 @@
   and neither `SkinHandler` nor `PterodactylWebhook` is wired in
   `server/main.go` yet.
 
-### Phase 3 ÔÇö launcher features and backend robustness
+### Phase 3 — launcher features and backend robustness
 
 Launcher:
-- `core/SettingsStore` ÔÇö `launcher.json` load/save with documented defaults,
+- `core/SettingsStore` — `launcher.json` load/save with documented defaults,
   memory clamping, atomic writes, JVM-argument safety and settings validation.
-- `minecraft/ModScanner` ÔÇö scans an instance `mods/` directory and reports
+- `minecraft/ModScanner` — scans an instance `mods/` directory and reports
   enabled/disabled mods, sorted case-insensitively.
-- `core/SkinCache` ÔÇö content-addressed skin cache that verifies the SHA-256 of
+- `core/SkinCache` — content-addressed skin cache that verifies the SHA-256 of
   both incoming and cached data.
-- `core/RotatingFileLogger` ÔÇö append logger with size-based rotation and a
+- `core/RotatingFileLogger` — append logger with size-based rotation and a
   retention cap.
-- `updates/UpdateChecker` ÔÇö dotted numeric version comparison and an
+- `updates/UpdateChecker` — dotted numeric version comparison and an
   up-to-date / update-available / incompatible decision against a manifest.
-- `core/FileIntegrity` ÔÇö SHA-256 file digest and expected-digest verification.
+- `core/FileIntegrity` — SHA-256 file digest and expected-digest verification.
 - New CTest targets: settings_store, mod_scanner, skin_cache, rotating_logger,
   update_checker, file_integrity (11 tests total).
 
