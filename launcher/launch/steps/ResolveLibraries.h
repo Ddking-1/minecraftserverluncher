@@ -2,6 +2,8 @@
 // Project-owned launcher core. Launch step that resolves game libraries.
 #pragma once
 
+#include <QStringList>
+
 #include "launch/LaunchStep.h"
 
 class MinecraftInstance;
@@ -18,6 +20,13 @@ public:
 
     void executeTask() override;
 
+    // Absolute jar paths in classpath order: the client jar first (when the
+    // metadata declares one), then the libraries whose metadata does not set
+    // "classpath": false. Only paths that passed the path guards and exist on
+    // disk are listed, so the launch step never sees raw metadata strings.
+    [[nodiscard]] QStringList resolvedJars() const;
+
 private:
     MinecraftInstance *m_instance;
+    QStringList m_resolvedJars;
 };

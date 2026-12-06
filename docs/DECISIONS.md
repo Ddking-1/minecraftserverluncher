@@ -503,3 +503,31 @@ Affected files:
 Reversible: yes
 
 Legal review required: no
+
+#### Correction (2026-12-06) — the finding above overstates the gap
+
+The decision stands: the launch path cannot run a game, so the transport stays
+unverifiable. But two statements in the Reason section are wrong and would send
+the next agent to build something that exists:
+
+1. "That path does not exist today" — **false**. A real pipeline exists:
+   `MinecraftInstance::createLaunchTask()` (`launcher/minecraft/MinecraftInstance.cpp:139`)
+   composes `ClaimAuthSession`, `ResolveLibraries`, `ResolveAssets`,
+   `ExtractNatives`, `VerifyJava`, `LauncherPartLaunch`, and `LaunchTask`
+   (`launcher/launch/LaunchTask.cpp`) drives them with start/abort/state. What
+   is missing is a caller in `main.cpp`/`MainWindow`, not the pipeline.
+2. "`MinecraftLauncher.cpp:17` builds a command line that has no classpath and
+   no main class argument" — the code at that line *does* pass `-cp` and a main
+   class. The real defects are different and more specific: the classpath value
+   is the literal placeholder `__CLASSPATH__`, the main class is
+   `net.minecraft.launcher.Main` instead of `net.minecraft.client.main.Main`,
+   `--assetIndex` is missing, and `--server`/`--port` were removed in 1.20.
+
+The corrected blocker list lives in `docs/PROJECT_STATUS.md` §2A. The ordering
+decision (repair the launch path before the transport work) is unchanged.
+
+Also note: `MinecraftLauncher` (in `launcher/game/`) is a separate, unused,
+correct-in-shape launch path that already passes the token through the
+`MCSERVER_SESSION_TOKEN` environment variable. `LauncherPartLaunch` — the one
+the pipeline actually uses — passes `--accessToken` on the command line. The fix
+should take the token handling from the former, not invent a third variant.

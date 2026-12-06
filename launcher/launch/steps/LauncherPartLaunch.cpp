@@ -6,13 +6,32 @@
 #include <QtGlobal>
 
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
 #include "core/SystemMemory.h"
+#include "core/GamePaths.h"
 #include "core/GameExitDiagnostics.h"
+#include "launch/steps/ResolveLibraries.h"
+
+namespace {
+
+// The session token never goes on the command line: any local process can read
+// another process's arguments. The client is given this fixed, unusable
+// sentinel instead, and the real token travels only in the
+// MCSERVER_SESSION_TOKEN environment variable (the same name
+// core/GameLauncher uses). The launcher's own client integration (the Fabric
+// mod in DECISION-010) is what turns that environment value into a join
+// ticket. Until that mod exists, vanilla-server join authorization is not
+// end-to-end; see DECISION-011.
+const char *const kRedactedAccessToken = "<redacted>";
+const char *const kSessionTokenEnv = "MCSERVER_SESSION_TOKEN";
+
+} // namespace
 
 LauncherPartLaunch::LauncherPartLaunch(LaunchTask *parent, MinecraftInstance *instance,
-                                       AuthSessionPtr session, MinecraftTargetPtr target)
+                                       AuthSessionPtr session, MinecraftTargetPtr target,
+                                       ResolveLibraries *libraries)
     : LaunchStep(parent), m_instance(instance), m_session(std::move(session)),
-      m_target(std::move(target))
+      m_target(std::move(target)), m_libraries(libraries)
 {
 }
 
@@ -50,10 +69,14 @@ void LauncherPartLaunch::executeTask()
         return;
     }
 
-    QStringList args = buildJvmArgs();
-    args << QStringLiteral("-cp") << QStringLiteral("__CLASSPATH__"); // filled by library resolver
-    args << QStringLiteral("net.minecraft.launcher.Main");
-    args << buildGameArgs();
+    // The command line must be complete before a process exists: an empty
+    // classpath or a missing metadata key is a named failure, not a JVM crash.
+    QString buildError;
+    const QStringList args = buildCommandLine(&buildError);
+    if (args.isEmpty()) {
+        emit failed(buildError.isEmpty() ? QStringLiteral("incomplete launch command") : buildError);
+        return;
+    }
 
     // Remember the numbers now: the settings can change while the game runs.
     m_requestedMb = requestedMb;
@@ -63,6 +86,7 @@ void LauncherPartLaunch::executeTask()
 
     m_process = new QProcess(this);
     m_process->setWorkingDirectory(m_instance->gameRoot());
+    m_process->setProcessEnvironment(buildEnvironment());
     // The JVM explains its own death on stderr; we need those words to tell
     // "out of memory" apart from an ordinary crash.
     m_process->setProcessChannelMode(QProcess::MergedChannels);
@@ -144,17 +168,82 @@ QStringList LauncherPartLaunch::buildJvmArgs() const
     return args;
 }
 
+QStringList LauncherPartLaunch::buildCommandLine(QString *error) const
+{
+    if (error)
+        error->clear();
+    if (!m_instance)
+        return {};
+
+    // Main class and asset index are metadata contracts: a missing key is a
+    // named failure, never a guessed default.
+    QString mainClass;
+    QString assetIndexId;
+    if (PackProfile *profile = m_instance->getPackProfile()) {
+        mainClass = profile->mainClass();
+        assetIndexId = profile->assetIndexId();
+    }
+    if (mainClass.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("version.json is missing the required key: main_class");
+        return {};
+    }
+    if (assetIndexId.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("version.json is missing the required key: asset_index");
+        return {};
+    }
+
+    // Classpath from the jars that already passed the path guards and exist on
+    // disk. GamePaths::buildClasspath rejects anything outside the library dir.
+    QStringList jarPaths;
+    if (m_libraries)
+        jarPaths = m_libraries->resolvedJars();
+    const QString classpath = GamePaths::buildClasspath(m_instance->libDir(), jarPaths);
+    if (classpath.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("empty classpath: no resolved game jars to launch");
+        return {};
+    }
+
+    QStringList args = buildJvmArgs();
+    args << QStringLiteral("-cp") << classpath;
+    args << mainClass;
+    args << buildGameArgs();
+    return args;
+}
+
+QProcessEnvironment LauncherPartLaunch::buildEnvironment() const
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    if (m_session && !m_session->access_token.isEmpty())
+        env.insert(QLatin1String(kSessionTokenEnv), m_session->access_token);
+    return env;
+}
+
 QStringList LauncherPartLaunch::buildGameArgs() const
 {
     QStringList args;
     args << QStringLiteral("--username") << (m_session ? m_session->username : QStringLiteral("Player"));
     args << QStringLiteral("--uuid") << (m_session ? m_session->uuid : QString());
-    args << QStringLiteral("--accessToken") << (m_session ? m_session->access_token : QString());
+    // Unusable on purpose; the real token is in MCSERVER_SESSION_TOKEN.
+    args << QStringLiteral("--accessToken") << QLatin1String(kRedactedAccessToken);
     args << QStringLiteral("--version") << QStringLiteral("1.21.11");
+    // --versionType is optional and defaults to release; left out on purpose.
     args << QStringLiteral("--gameDir") << QDir::toNativeSeparators(m_instance->gameRoot());
     args << QStringLiteral("--assetsDir") << QDir::toNativeSeparators(m_instance->assetsDir());
-    if (m_target && !m_target->address.isEmpty())
-        args << QStringLiteral("--server") << m_target->address << QStringLiteral("--port")
-             << QString::number(m_target->port);
+    if (PackProfile *profile = m_instance->getPackProfile()) {
+        const QString assetIndex = profile->assetIndexId();
+        if (!assetIndex.isEmpty())
+            args << QStringLiteral("--assetIndex") << assetIndex;
+    }
+    // --server/--port were removed in 1.20; --quickPlayMultiplayer is the
+    // current "join this server" switch and takes address:port.
+    if (m_target && !m_target->address.isEmpty()) {
+        QString address = m_target->address;
+        if (m_target->port != 0)
+            address += QStringLiteral(":") + QString::number(m_target->port);
+        args << QStringLiteral("--quickPlayMultiplayer") << address;
+    }
     return args;
 }

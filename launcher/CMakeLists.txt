@@ -445,3 +445,29 @@ target_include_directories(test_resolve_assets PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(test_resolve_assets PRIVATE
     launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network)
 add_test(NAME resolve_assets COMMAND test_resolve_assets)
+
+# The assembled 1.21.11 command line must be runnable (real classpath, metadata
+# main class, --assetIndex, --quickPlayMultiplayer) and must not leak the
+# session token onto the command line.
+add_executable(test_launch_command tests/test_launch_command.cpp)
+target_include_directories(test_launch_command PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_launch_command PRIVATE
+    launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network)
+add_test(NAME launch_command COMMAND test_launch_command)
+
+# Saving an instance must preserve the launch metadata it does not own.
+add_executable(test_pack_profile tests/test_pack_profile.cpp)
+target_include_directories(test_pack_profile PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_pack_profile PRIVATE
+    launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network)
+add_test(NAME pack_profile COMMAND test_pack_profile)
+
+# These two targets are defined after LAUNCHER_TEST_TARGETS, so apply the same
+# warnings-as-errors gate here explicitly.
+foreach(_late_test IN ITEMS test_launch_command test_pack_profile)
+    if(MSVC)
+        target_compile_options(${_late_test} PRIVATE /W4 /WX)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
+        target_compile_options(${_late_test} PRIVATE -Wall -Wextra -Werror)
+    endif()
+endforeach()

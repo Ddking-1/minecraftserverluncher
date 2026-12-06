@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 
@@ -10,6 +11,7 @@
 #include "core/InstanceTypes.h"
 
 class MinecraftInstance;
+class ResolveLibraries;
 class QProcess;
 
 // Assembles the JVM command line and launches the game process. The game is
@@ -21,7 +23,7 @@ class LauncherPartLaunch : public LaunchStep
     Q_OBJECT
 public:
     LauncherPartLaunch(LaunchTask *parent, MinecraftInstance *instance, AuthSessionPtr session,
-                       MinecraftTargetPtr target);
+                       MinecraftTargetPtr target, ResolveLibraries *libraries = nullptr);
 
     void executeTask() override;
     void abort() override;
@@ -30,6 +32,16 @@ public:
     // tested without starting a JVM.
     [[nodiscard]] QStringList buildJvmArgs() const;
     [[nodiscard]] QStringList buildGameArgs() const;
+
+    // Full argument vector: JVM arguments, "-cp" and the classpath built from
+    // the resolved jars, the main class from version.json, then the game
+    // arguments. On failure returns an empty list and sets *error to a message
+    // that names the missing metadata key (or the empty classpath).
+    [[nodiscard]] QStringList buildCommandLine(QString *error) const;
+
+    // Child process environment. The session token travels here (same variable
+    // name core/GameLauncher uses), never on the command line.
+    [[nodiscard]] QProcessEnvironment buildEnvironment() const;
 
 private:
     // Keep the tail of the JVM output so an exit can be diagnosed (bounded, the
@@ -43,6 +55,7 @@ private:
     MinecraftInstance *m_instance;
     AuthSessionPtr m_session;
     MinecraftTargetPtr m_target;
+    ResolveLibraries *m_libraries;
     QProcess *m_process = nullptr;
 
     // Memory facts captured at launch time, used to explain a later exit.
