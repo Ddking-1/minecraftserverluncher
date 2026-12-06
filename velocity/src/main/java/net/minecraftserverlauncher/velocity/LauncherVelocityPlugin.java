@@ -90,7 +90,7 @@ public final class LauncherVelocityPlugin {
         }
         BackendAuthClient.AuthResult result;
         try {
-            result = authClient.validateAccessToken(token.get()).get(5, TimeUnit.SECONDS);
+            result = authClient.validateAccessToken(token.get(), player.getUsername()).get(5, TimeUnit.SECONDS);
         } catch (Exception e) {
             logger.warn("Player {} authorization failed: {}", player.getUsername(), e.toString());
             result = new BackendAuthClient.AuthResult(false, null);

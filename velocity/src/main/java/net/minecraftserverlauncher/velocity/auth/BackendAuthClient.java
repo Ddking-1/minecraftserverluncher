@@ -37,14 +37,21 @@ public class BackendAuthClient {
     }
 
     /**
-     * Reports whether the backend considers the access token valid, and the
-     * ban reason when the backend denied it so the player can see why.
+     * Reports whether the backend considers the access token valid for the
+     * named player, and the ban reason when the backend denied it so the
+     * player can see why.
+     *
+     * <p>The username is sent with the token so the backend can bind the
+     * token to its owning account. A valid token presented under a different
+     * player's name is denied there, not here.
      */
-    public CompletableFuture<AuthResult> validateAccessToken(String accessToken) {
-        if (accessToken == null || accessToken.isEmpty()) {
+    public CompletableFuture<AuthResult> validateAccessToken(String accessToken, String username) {
+        if (accessToken == null || accessToken.isEmpty()
+                || username == null || username.isEmpty()) {
             return CompletableFuture.completedFuture(new AuthResult(false, null));
         }
-        String json = "{\"access_token\":\"" + escapeJson(accessToken) + "\"}";
+        String json = "{\"access_token\":\"" + escapeJson(accessToken)
+                + "\",\"username\":\"" + escapeJson(username) + "\"}";
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/api/v1/proxy/auth"))
                 .timeout(Duration.ofSeconds(5))

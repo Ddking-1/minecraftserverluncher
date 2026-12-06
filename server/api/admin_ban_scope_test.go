@@ -300,7 +300,7 @@ func TestAdminBanScopeIsolation(t *testing.T) {
 
 		// The proxy is what the Minecraft server reads; it must carry the reason.
 		code, proxy := isolationRequest(t, h, http.MethodPost, "/api/v1/proxy/auth",
-			map[string]any{"access_token": token},
+			map[string]any{"access_token": token, "username": "alice"},
 			map[string]string{"X-Admin-Token": isolationAdminToken})
 		if code != http.StatusOK {
 			t.Fatalf("proxy auth = %d, body = %v", code, proxy)

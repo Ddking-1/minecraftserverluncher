@@ -144,9 +144,13 @@ authenticated account (only delete/activate are owner-scoped).
 
 The Velocity plugin builds against `velocity-api:4.2.0` with JDK 25
 (`./gradlew build` produces `build/libs/minecraftserverlauncher-velocity-0.1.0.jar`).
-Its join-time authorization currently reads a `minecraftserverlauncher-token`
-GameProfile property, which the launcher does not populate yet; this transport
-gap is documented as an open issue rather than a security relaxation.
+Its join-time authorization reads a `minecraftserverlauncher-token` GameProfile
+property and now also sends the joining player's username, which the backend
+compares against the token's account (`POST /api/v1/proxy/auth`, fixed
+2026-12-06; see `fix/proxy-identity-binding`). The launcher cannot populate that
+property, because GameProfile properties come from the Mojang session server,
+not from the launcher. Token transport is therefore still an open decision
+(`docs/tasks/TASK-decision-010-token-transport.md`), not a working path.
 DECISION-004 (GPLv3 distribution) and DECISION-005 (metadata source) remain
 owner decisions for the Prism-derived launcher work.
 
@@ -280,9 +284,13 @@ the job instead of skipping Configure/Build/Test.
 
 The Velocity plugin builds against `velocity-api:4.2.0` with JDK 25
 (`./gradlew build` produces `build/libs/minecraftserverlauncher-velocity-0.1.0.jar`).
-Its join-time authorization currently reads a `minecraftserverlauncher-token`
-GameProfile property, which the launcher does not populate yet; this transport
-gap is documented as an open issue rather than a security relaxation.
+Its join-time authorization reads a `minecraftserverlauncher-token` GameProfile
+property and now also sends the joining player's username, which the backend
+compares against the token's account (`POST /api/v1/proxy/auth`, fixed
+2026-12-06; see `fix/proxy-identity-binding`). The launcher cannot populate that
+property, because GameProfile properties come from the Mojang session server,
+not from the launcher. Token transport is therefore still an open decision
+(`docs/tasks/TASK-decision-010-token-transport.md`), not a working path.
 DECISION-004 (GPLv3 distribution) and DECISION-005 (metadata source) remain
 owner decisions for the Prism-derived launcher work.
 

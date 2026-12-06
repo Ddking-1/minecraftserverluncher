@@ -13,6 +13,10 @@ import (
 
 type proxyAuthRequest struct {
 	AccessToken string `json:"access_token"`
+	// Username is the name the joining player presents to the proxy. The
+	// backend compares it to the account that owns the token, so a valid
+	// token cannot be replayed under another player's name.
+	Username string `json:"username"`
 }
 
 // handleProxyAuth validates an access token presented by the proxy and reports
@@ -27,7 +31,8 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(req.AccessToken)
-	if token == "" {
+	username := strings.TrimSpace(req.Username)
+	if token == "" || username == "" {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
 		return
 	}
@@ -40,6 +45,14 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	// Identity binding: the token must belong to the account whose name the
+	// player is joining as. Without this check any valid token authorized any
+	// username, which let one account join as another. Fail closed.
+	acc, err := s.db.AccountByID(accountID)
+	if err != nil || !strings.EqualFold(acc.Username, username) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
 		return
 	}
 	// A Minecraft-level ban is distinct from a system ban: the account may

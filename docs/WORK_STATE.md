@@ -1,3 +1,38 @@
+## 2026-12-06 - Proxy identity binding fixed (fix/proxy-identity-binding)
+
+Status: GREEN. Measured, not asserted: `go build ./...`, `go vet ./...` and
+`go test -count=1 ./...` all pass (11 packages `ok`), and `./gradlew build`
+succeeds against JDK 25.
+
+The bug: `POST /api/v1/proxy/auth` answered only "is this access token valid".
+It never compared the token's account to the player joining under that name, so
+any valid token authorized any username. This was reproduced against a running
+backend before the fix: Alice's own token presented as Bob returned
+`200 {"status":"ok"}`.
+
+The fix:
+- `proxyAuthRequest` gains a `username` field (`server/api/proxy.go`).
+- The handler resolves the token's account and denies when the account name does
+  not match the joining username (case-insensitive), fails closed on an empty
+  username or an account lookup error, and leaves the ban-reason behaviour intact.
+- The Velocity plugin sends `player.getUsername()` with the token
+  (`BackendAuthClient.validateAccessToken(token, username)`), so the decision is
+  made server-side, never by the client.
+
+Regression tests: `TestProxyAuthBindsIdentityToPlayer` and
+`TestProxyAuthFailsClosedWithoutUsername`. Both were written first and observed
+failing before the fix. Re-verified with the compiled server on a throwaway DB:
+impersonation `denied`, each account's own name `ok`, uppercase `ok`, empty name
+`denied`, fabricated token `denied`.
+
+Limit, stated plainly: this closes impersonation *given a token that reaches the
+proxy*. Delivering that token from the launcher to the proxy is still an open
+decision (`docs/tasks/TASK-decision-010-token-transport.md`), because the
+launcher cannot write the GameProfile property the plugin reads.
+
+Next step: DECISION-010 on token transport. Load this file's top entry plus
+`docs/AI_CONTEXT.md` before starting.
+
 ## 2026-11-20 - BAN SCOPE ISOLATION PROVEN (feat/advanced-admin-panel)
 
 Status: GREEN. `go build ./...`, `go vet ./...`, `go test ./web/ ./api/` and `node --check` pass; the Velocity plugin builds with `./gradlew build` (Java 25).
