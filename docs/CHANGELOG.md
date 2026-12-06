@@ -1,6 +1,51 @@
-# CHANGELOG
+﻿# CHANGELOG
 
 ## Unreleased
+
+### Admin permission enforcement (2026-12-06, branch `fix/admin-permission-enforcement`)
+
+- Security fix: every `/api/admin/*` and `/api/server/*` route now requires a
+  specific permission server-side. Before this change `RequirePermission` was
+  referenced by zero routes and all ~30 admin endpoints sat behind a single
+  binary gate, so any admin credential could do everything. Measured defect: a
+  user whose only grant was the legacy permission named `admin` could
+  `DELETE /api/admin/users/{id}` and got `200` with `{"status":"deleted"}`.
+- New `server/api/admin_routes.go` holds the whole route -> permission map as one
+  explicit table. `mountAdminRoutes` panics on a route with no permission, so a
+  new admin route cannot ship without a permission decision.
+- New per-route gate `requireAdminPermission`. The shared `X-Admin-Token` is a
+  deployment superuser and short-circuits the check (DECISION-012); a bearer
+  caller must both hold `admin.access` (outer gate) and the route's permission.
+- A denied user gets `403` with a stable body
+  `{"error":"insufficient permissions","code":"permission_denied","permission":"..."}`
+  so the UI can tell "not allowed" from "not signed in" (`401`).
+- Seed replaced: the single `admin` permission is replaced by the ten names the
+  admin UI renders (`admin.access`, `accounts.view`, `accounts.delete`,
+  `players.ban`, `players.kick`, `players.mute`, `skins.approve`,
+  `roles.assign`, `server.manage`, `audit.view`). The seeded roles match the UI
+  exactly: `owner` holds all ten, `admin` holds eight (login, read, moderation,
+  skins, roles, audit), `moderator` and `support` hold the documented subsets.
+  `accounts.delete` and `server.manage` are owner-only. Seeded with
+  `INSERT OR IGNORE`, so an existing database upgrades in place. The legacy
+  `admin` permission row is kept but unlinked, so it grants nothing.
+- The per-handler `adminAuthorized` calls were removed; the routes are mounted
+  once through the table, and the gate can no longer be forgotten in a handler.
+- Tests, written first: `TestLegacyAdminPermissionIsNotAGlobalPass`,
+  `TestAdminPermissionGateDeniesLowPrivilegeDelete`,
+  `TestAdminGateDeniesAccountWithoutAdminAccess`,
+  `TestAdminRolePermissionsStayScoped`, `TestAdminPermissionDeniedBodyIsStable`,
+  `TestAdminRoutePermissionMap`, `TestEveryAdminRouteHasAPermission`,
+  `TestAdminRouteRegistryRejectsMissingPermission`,
+  `TestStaticAdminTokenReachesEveryAdminRoute`,
+  `TestSeededRolesCoverTheUIPermissionModel`, plus
+  `TestSeededPermissionModelMatchesTheAdminUI` and
+  `TestLegacyAdminPermissionDatabaseUpgrades` in `server/database`.
+- Measured: `go build -buildvcs=false ./...` and `go vet ./...` exit 0,
+  `go test -count=1 ./...` reports 10 packages `ok`.
+- Open: the UI still resolves roles client-side from `permissions.js`; it is
+  presentation and the backend now re-checks. Invite management maps to
+  `accounts.delete` because the UI model has no invite permission yet.
+
 
 ### Launch command reconstruction, milestone 1 (2026-12-06, branch `fix/launch-command-reconstruction`)
 
@@ -148,7 +193,7 @@
   its own scroll, and `.main-scroll` is the only vertical scroll container for
   content. Auth and plain shells keep their own internal scroll. Verified against
   the real Go handler across ultra-wide (2560x720), 16:9 (1920x1080) and narrow
-  portrait (384x720) — the document no longer scrolls, the menu no longer travels
+  portrait (384x720) ÔÇö the document no longer scrolls, the menu no longer travels
   with the content, and main content scrolls instead. Because the frontend is
   embedded with `//go:embed static`, the live test binary had to be rebuilt from
   `server/` with `go build -o _local_test/go-server/server.exe .` before the CSS
@@ -168,7 +213,7 @@
   skin template get minimal alpha (1/255) to avoid rendering holes. This prevents
   uploaded skins from rendering invisible players. Only 64x64 and 64x32 PNGs are
   accepted; non-PNG files and wrong dimensions are rejected. Verified with the
-  corrupted skins in `Downloads/corupt mc skins/` — a blaze skin's opaque pixels
+  corrupted skins in `Downloads/corupt mc skins/` ÔÇö a blaze skin's opaque pixels
   went from 48 to 704 after processing, and 64x64 RGBA skins now render body parts
   correctly.  (skin-facts dd, detail-fact strong/span, hero-meta-item strong/meta-sub,
   table-muted, activity-copy span), and flex/grid parents that hold nowrap
@@ -286,7 +331,7 @@
 - `test_friendly_error` gained cases for news parse errors, skin upload, avatar
   preview, crash-log failures and the modpack stderr path, plus a global
   assertion that every produced message contains an action. New regression test
-  `newsFailureIsExplainedInHungarian` in `test_main_window` clicks Hírek against
+  `newsFailureIsExplainedInHungarian` in `test_main_window` clicks H├şrek against
   a dead backend and asserts there is no English/Qt/URL text in the status line
   but there is a Hungarian instruction.
 - Verified: full Release build and CTest 28/28 passing locally (MSVC 2022 +
@@ -340,7 +385,7 @@
 ### CI - Windows workflows actually build on hosted `windows-latest` (2026-11-16)
 
 - `launcher.yml` and `backend.yml` now use `runs-on: windows-latest` (Option A,
-  `docs/PROJECT_STATUS.md` §9) instead of a `[self-hosted, windows]` label with
+  `docs/PROJECT_STATUS.md` ┬ž9) instead of a `[self-hosted, windows]` label with
   no registered runner, so their jobs no longer queue forever.
 - Made the hosted launcher job build for real after the first run exposed three
   image-specific problems: the action exports no `Qt6_DIR` (Qt now installs to a
@@ -600,20 +645,20 @@
   and neither `SkinHandler` nor `PterodactylWebhook` is wired in
   `server/main.go` yet.
 
-### Phase 3 — launcher features and backend robustness
+### Phase 3 ÔÇö launcher features and backend robustness
 
 Launcher:
-- `core/SettingsStore` — `launcher.json` load/save with documented defaults,
+- `core/SettingsStore` ÔÇö `launcher.json` load/save with documented defaults,
   memory clamping, atomic writes, JVM-argument safety and settings validation.
-- `minecraft/ModScanner` — scans an instance `mods/` directory and reports
+- `minecraft/ModScanner` ÔÇö scans an instance `mods/` directory and reports
   enabled/disabled mods, sorted case-insensitively.
-- `core/SkinCache` — content-addressed skin cache that verifies the SHA-256 of
+- `core/SkinCache` ÔÇö content-addressed skin cache that verifies the SHA-256 of
   both incoming and cached data.
-- `core/RotatingFileLogger` — append logger with size-based rotation and a
+- `core/RotatingFileLogger` ÔÇö append logger with size-based rotation and a
   retention cap.
-- `updates/UpdateChecker` — dotted numeric version comparison and an
+- `updates/UpdateChecker` ÔÇö dotted numeric version comparison and an
   up-to-date / update-available / incompatible decision against a manifest.
-- `core/FileIntegrity` — SHA-256 file digest and expected-digest verification.
+- `core/FileIntegrity` ÔÇö SHA-256 file digest and expected-digest verification.
 - New CTest targets: settings_store, mod_scanner, skin_cache, rotating_logger,
   update_checker, file_integrity (11 tests total).
 
@@ -776,8 +821,8 @@ No production functionality is claimed at this stage.
     auth API in `server/api/handlers.go`), `TokenStorage`, `SessionManager`.
     Replaces Prism's Mojang/MSA auth flow entirely.
   - `launcher/launch`: `LaunchTask` / `LaunchStep` framework and the minimal
-    launch sequence `ClaimAuthSession → ResolveLibraries → ResolveAssets →
-    ExtractNatives → VerifyJava → LauncherPartLaunch`, plus Java version
+    launch sequence `ClaimAuthSession Ôćĺ ResolveLibraries Ôćĺ ResolveAssets Ôćĺ
+    ExtractNatives Ôćĺ VerifyJava Ôćĺ LauncherPartLaunch`, plus Java version
     helpers. No Microsoft checks.
 - Added `launcher/CMakeLists.txt` (Qt6 Core/Gui/Widgets/Network), a minimal
   `main.cpp`, and `launcher/README.md`. The minecraft and launch subsystems
@@ -897,8 +942,8 @@ Owner: hostile-tester review of F2, F3, F5, F6, F7, F10.
 
 - RAM panel now shows a one-line statistic: installed memory, the maximum the
   launcher allows (installed minus 2 GB kept for the system) and the current
-  setting, e.g. "Gép memóriája: 8 GB · ebből legfeljebb 6 GB engedélyezett
-  (2 GB a rendszernek fenntartva) · beállítva: 4 GB".
+  setting, e.g. "G├ęp mem├│ri├íja: 8 GB ┬Ě ebb┼Ĺl legfeljebb 6 GB enged├ęlyezett
+  (2 GB a rendszernek fenntartva) ┬Ě be├íll├ştva: 4 GB".
 - The slider's upper bound is the machine's limit instead of a fixed 64 GB.
 - A saved/edited value above the limit is clamped on load, saved back, and
   explained in the status bar with the same numbers.

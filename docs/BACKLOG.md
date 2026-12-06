@@ -25,14 +25,16 @@ A2. Decompression-bomb guard in `server/skins/processor.go` — call
     both `ProcessSkin` and `ExtractAvatarHead`.
     **DONE (verified 2026-12-06):** `DecodeConfig` runs before the full decode at
     `processor.go:251` and `:351`.
-A3. Ensure admin endpoints enforce `RequirePermission(...)` in addition to the
-    blanket admin gate (finer-grained, per-user RBAC), while keeping the shared
-    token path working.
-    **OPEN, measured 2026-12-06:** `RequirePermission` is defined in
-    `server/api/rbac.go` and referenced by **zero** routes. All ~30
-    `/api/admin/*` routes sit behind one blanket gate, so the 10 declared
-    permissions are decorative. Task brief:
-    `docs/tasks/TASK-admin-permission-enforcement.md`.
+A3. ~~Ensure admin endpoints enforce `RequirePermission("admin")` in addition to
+    `adminAuthorized` (finer-grained, per-user RBAC), while keeping the shared
+    token path working.~~ **DONE 2026-12-06** on
+    `fix/admin-permission-enforcement`: per-route permissions from the explicit
+    table in `server/api/admin_routes.go`; a route with an empty permission panics
+    at mount time. The shared token is kept as the deployment superuser
+    (DECISION-012), so the token path still works as before while bearer admins
+    are now checked per action. Verified independently by the supervisor:
+    `go build`/`go vet` exit 0, `go test -count=1 ./...` all 10 packages `ok`,
+    and the admin route set is identical to master's 33 routes.
 A4. Add a Content-Security-Policy + X-Frame-Options + X-Content-Type-Options
     header middleware for served web assets.
     **DONE (verified 2026-12-06):** present at `server/api/middleware.go:86-90`.

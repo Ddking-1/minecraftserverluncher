@@ -9,8 +9,22 @@ and how to report a vulnerability.
   authoritative.
 - Never trust client-supplied identity, metadata, or headers (X-Forwarded-For is
   ignored unless `AUTH_TRUST_PROXY` is set).
-- All admin operations require either the shared `X-Admin-Token` or a bearer
-  token for an account holding the `admin` permission/role.
+- Admin access has two credentials with different meaning (DECISION-012):
+  - `X-Admin-Token` is the shared deployment credential. It is a superuser and
+    is not permission-checked. Treat it as root.
+  - A bearer token for an account holding `admin.access`. That account must also
+    hold the specific permission each route declares in
+    `server/api/admin_routes.go`.
+- A user admin without the route's permission receives `403` with
+  `{"error":"insufficient permissions","code":"permission_denied","permission":"..."}`.
+  `401` means "not signed in"; `403` means "signed in, not allowed".
+- The route -> permission map is a single table. `mountAdminRoutes` panics on an
+  admin route with no permission, so a new route cannot fall back to allow.
+- The ten permission names are shared with the admin UI
+  (`server/web/static/assets/js/core/permissions.js`): `admin.access`,
+  `accounts.view`, `accounts.delete`, `players.ban`, `players.kick`,
+  `players.mute`, `skins.approve`, `roles.assign`, `server.manage`,
+  `audit.view`. The UI is presentation; the backend is the authority.
 
 ## Hardening in place
 

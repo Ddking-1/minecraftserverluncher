@@ -64,6 +64,16 @@ Scope: full backend (server/), launcher (launcher/), web static assets, CI workf
 - Remaining: migrate individual admin handlers to RequirePermission for
   finer-grained control; add CAPTCHA to frontend with a real site key.
 
+## Update (2026-12-06) - admin permission enforcement closed
+
+- The `RequirePermission` migration above is done. Every `/api/admin/*` and
+  `/api/server/*` route declares its permission in `server/api/admin_routes.go`
+  and is mounted behind `requireAdminPermission`; a route with no permission
+  refuses to mount. See DECISION-012 for why the shared token stays a superuser.
+- Denials are `403` with `code=permission_denied`. Finding 1 ("single shared
+  admin token") is narrowed, not eliminated: the shared token is still root by
+  design, but it is now only one of two paths and user admins are bounded.
+
 ## API / DB / Auth Audit (2026-11-17)
 
 Scope: all API endpoints in server/api, all DB queries, auth/session logic.

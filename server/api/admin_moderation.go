@@ -21,9 +21,6 @@ func (s *Server) handleAdminWarnUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminUnmuteUser(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -62,9 +59,6 @@ func (s *Server) handleAdminUnmuteUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminModerationAction(actionType string, w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")

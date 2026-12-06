@@ -678,6 +678,8 @@ GUI tests run with `QT_QPA_PLATFORM=offscreen`. LibFuzzer target: `fuzz_manifest
 
 The backend implements a role-based access control system: `roles`, `permissions`, `account_roles`, `role_permissions` tables. Admin helpers: `HasAdminRole`, `AddAdminRole`, `RemoveAdminRole`, `HasPermissionFast`, `AdminAccounts`.
 
+Every `/api/admin/*` and `/api/server/*` route declares the permission it needs in the `adminRoutes()` table in `server/api/admin_routes.go`, and `mountAdminRoutes` panics on a route with no permission. `adminAuthMiddleware` is the outer gate (shared `X-Admin-Token`, a superuser, or a bearer account holding `admin.access`); `requireAdminPermission` enforces the route's permission. The ten permission names match `server/web/static/assets/js/core/permissions.js`, which is presentation only. See DECISION-012.
+
 ---
 
 ## 10. Configuration Reference
