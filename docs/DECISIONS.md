@@ -402,3 +402,104 @@ Affected files:
 Reversible: yes
 
 Legal review required: no
+
+### DECISION-010 - Trusted-launch token transport and player identity binding
+
+Date: 2026-12-06
+
+Status: DECIDED by the project owner (2026-12-06). The identity-binding half is
+implemented and merged (`cdf10cb`, branch `fix/proxy-identity-binding`); the
+transport half is not started.
+
+Decision:
+The launcher's access token reaches the proxy through a Fabric client mod that
+answers the proxy's query during authentication. The launcher obtains a single-use
+join ticket from the backend after sign-in and hands it to the mod; the proxy
+presents the ticket and the joining username, and the backend consumes it.
+Authorization is decided in `LoginEvent`, before the player is admitted, and the
+backend remains the only authority. The GameProfile property channel is abandoned.
+
+Reason:
+The current channel cannot work. The plugin reads a
+`minecraftserverlauncher-token` property, but a vanilla client cannot write its
+own GameProfile properties; they are produced by the Mojang session server, or by
+the proxy itself in `GameProfileRequestEvent`. A property the proxy can write is
+not evidence of client identity. A client mod is the only channel that moves
+launcher-issued data into the authentication exchange, and a working example
+exists in `reference/limboauth-clientmod`.
+
+Alternatives:
+- GameProfile property set by the launcher (rejected: the launcher cannot write
+  it, and anything the proxy can write proves nothing about the client)
+- authlib-injector with an own Yggdrasil-compatible endpoint (viable, larger: an
+  auth server, a public key, and an auth protocol subset to implement and keep
+  compatible; this is the fallback if the mod approach fails the timing spike)
+- username plus source IP ticket (rejected: a username alone is never a trust
+  basis per the security rule in AGENTS.md, and IP plus timing is a heuristic,
+  not a boundary)
+
+Consequences:
+- The mod is untrusted input. Only the signed, expiring, single-use ticket and
+  the backend's binding check provide security.
+- The ticket binds account id, username and expiry and is consumed on use, so a
+  captured ticket cannot be replayed or reused under another name.
+- The check moves from `PostLoginEvent` to `LoginEvent`. A refused player is
+  stopped before authentication completes.
+- Every supported client needs the mod. A client without it cannot join, which
+  must be an explicit, documented beta constraint, not a silent failure.
+- The launcher does not launch a game yet (no caller of
+  `MinecraftLauncher::launchGame`), so the transport work waits for the launch
+  path.
+- Open risk: whether the mod's answer arrives before `LoginEvent` is unmeasured.
+  A spike measures it first; the fallback is to hold the connection until the
+  payload arrives or the timeout fires.
+- The impersonation gap found on 2026-12-06 is closed independently of this
+  transport work: a valid token presented under another username is denied.
+
+Affected files:
+`docs/TOKEN_TRANSPORT.md`, `docs/AI_CONTEXT.md`, `docs/CODE_WIKI.md`,
+`server/api/proxy.go`, `server/database/*`, `velocity/src/main/java/**`,
+`client-mod/**`, `launcher/game/MinecraftLauncher.cpp`
+
+Reversible: yes, before the first public release
+
+Legal review required: no
+
+### DECISION-011 - Launch command reconstruction requires the real client launch path
+
+Date: 2026-12-06
+
+Status: RECORDED (finding, not a choice). Blocks the transport half of
+DECISION-010.
+
+Decision:
+No trusted-launch work can be end-to-end verified until the launcher actually
+starts a game. That path does not exist today.
+
+Reason:
+`launcher/game/MinecraftLauncher.cpp:17` builds a command line that has no
+classpath and no main class argument, and no caller invokes `launchGame` outside
+its own tests. `docs/AI_CONTEXT.md` describes library/asset resolution as
+complete, and that is true of those steps, but the process launch itself is a
+stub. A token transport cannot be measured on a client that never starts.
+
+Alternatives:
+- build the mod transport now and verify it with a manually launched client
+  (rejected for end-to-end claims: the claim would be about a manual setup, not
+  the product)
+- build the real launch path first, then the transport (chosen ordering)
+
+Consequences:
+- The next task is the launch path: classpath from the resolved libraries, main
+  class from version metadata, natives, and an actual `launchGame` caller.
+- `docs/TOKEN_TRANSPORT.md` stays marked "blocked until launch path" until that
+  exists.
+- No security property depends on this ordering. Only verifiability depends on it.
+
+Affected files:
+`launcher/game/MinecraftLauncher.cpp`, `launcher/launch/*`, `launcher/ui/*`,
+`launcher/CMakeLists.txt`, `docs/WORK_STATE.md`
+
+Reversible: yes
+
+Legal review required: no

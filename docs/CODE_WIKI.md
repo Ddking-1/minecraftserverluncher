@@ -395,7 +395,7 @@ Retry: exponential backoff with jitter on 429/5xx, max 4 retries, 15s default ti
 | Method | Description |
 |---|---|
 | `onProxyInitialization(ProxyInitializeEvent)` | Load `velocity.toml`, construct `BackendAuthClient` |
-| `onPostLogin(PostLoginEvent)` | Extract `minecraftserverlauncher-token` GameProfile property, validate via backend; disconnect if missing/invalid |
+| `onPostLogin(PostLoginEvent)` | Extract `minecraftserverlauncher-token` GameProfile property, validate via backend with the joining username; disconnect if missing/invalid. DECISION-010 moves this to `LoginEvent` with a client-mod join ticket |
 | `onPlayerChooseInitialServer(PlayerChooseInitialServerEvent)` | Seam for future server-selection policy |
 | `findProperty(player, name)` | Extract a named property from the player's GameProfile |
 
@@ -484,7 +484,7 @@ The launcher never directly contacts Velocity or game servers. The Velocity plug
 8. GameLauncher starts Minecraft JVM with token in environment variable
 9. Minecraft connects to Velocity proxy
 10. Velocity plugin extracts token from GameProfile property
-11. Velocity → POST /api/v1/proxy/auth → backend validates
+11. Velocity → POST /api/v1/proxy/auth → backend validates the token and binds it to the joining username
 12. If valid: player allowed; if invalid: disconnect
 ```
 

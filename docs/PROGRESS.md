@@ -1590,6 +1590,14 @@ Manual user action: None.
 - .kpi-card strong wrap rules; .detail-showcase stacks below 980 px.
 - Verified at 1026x921 and 1324x931; go build/vet, go test ./web/, node --check pass.
 
+## 2026-12-06 - DECISION-010 and DECISION-011 recorded (docs/decision-010-token-transport)
+
+- DECISION-010: token transport via a Fabric client mod carrying a single-use join ticket; check moves to `LoginEvent`; backend remains the only authority. GameProfile property channel abandoned as unprovable.
+- DECISION-011: the launcher does not start a game yet (`launchGame` has no caller and no classpath), so end-to-end transport verification is blocked. Launch path becomes the next task.
+- Added `docs/TOKEN_TRANSPORT.md` (implementation scope, touched files, timing spike first).
+- Docs only. Verified the branch still builds: `go build`, `go vet`, `go test -count=1 ./...` (11 packages ok), `./gradlew build` (JDK 25).
+- Branch: docs/decision-010-token-transport.
+
 ## 2026-12-06 - Proxy identity binding fix (fix/proxy-identity-binding)
 
 - Security fix: `/api/v1/proxy/auth` binds the access token to the joining player's account name; a valid token under another name is denied.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### DECISION-010 and DECISION-011 recorded (2026-12-06, branch `docs/decision-010-token-transport`)
+
+- DECISION-010: token transport moves to a Fabric client mod carrying a backend-issued single-use join ticket; the proxy decides in `LoginEvent`; the backend stays the only authority. The GameProfile property channel is abandoned.
+- DECISION-011: records that the launcher does not start a game yet, so the transport cannot be verified end to end until the launch path exists. The launch path becomes the next task.
+- Added `docs/TOKEN_TRANSPORT.md` with the implementation scope, the touched files and the timing spike that must run first.
+- Docs only; no product code. Build and tests on the branch pass anyway (`go build`, `go vet`, `go test -count=1 ./...`, `./gradlew build`).
+- Open: whether the mod payload reaches the proxy before `LoginEvent` is unmeasured.
+
 ### Proxy identity binding fix (2026-12-06, branch `fix/proxy-identity-binding`)
 
 - Security fix: `POST /api/v1/proxy/auth` now checks that the access token belongs to the account whose name the player joins as. Before the fix any valid token authorized any username, so one account could join as another.

@@ -145,12 +145,14 @@ authenticated account (only delete/activate are owner-scoped).
 The Velocity plugin builds against `velocity-api:4.2.0` with JDK 25
 (`./gradlew build` produces `build/libs/minecraftserverlauncher-velocity-0.1.0.jar`).
 Its join-time authorization reads a `minecraftserverlauncher-token` GameProfile
-property and now also sends the joining player's username, which the backend
-compares against the token's account (`POST /api/v1/proxy/auth`, fixed
-2026-12-06; see `fix/proxy-identity-binding`). The launcher cannot populate that
-property, because GameProfile properties come from the Mojang session server,
-not from the launcher. Token transport is therefore still an open decision
-(`docs/tasks/TASK-decision-010-token-transport.md`), not a working path.
+property and sends the joining player's username, which the backend compares
+against the token's account (`POST /api/v1/proxy/auth`, `cdf10cb`). That closes
+impersonation, but not the channel: the launcher cannot write a GameProfile
+property, and the proxy can, so the property proves nothing about the client.
+DECISION-010 replaces it with a client mod carrying a single-use join ticket and
+moves the check to `LoginEvent`. DECISION-011 records the ordering blocker: the
+launcher does not start a game yet, so the transport cannot be verified
+end-to-end until the launch path exists. See `docs/TOKEN_TRANSPORT.md`.
 DECISION-004 (GPLv3 distribution) and DECISION-005 (metadata source) remain
 owner decisions for the Prism-derived launcher work.
 
@@ -285,12 +287,14 @@ the job instead of skipping Configure/Build/Test.
 The Velocity plugin builds against `velocity-api:4.2.0` with JDK 25
 (`./gradlew build` produces `build/libs/minecraftserverlauncher-velocity-0.1.0.jar`).
 Its join-time authorization reads a `minecraftserverlauncher-token` GameProfile
-property and now also sends the joining player's username, which the backend
-compares against the token's account (`POST /api/v1/proxy/auth`, fixed
-2026-12-06; see `fix/proxy-identity-binding`). The launcher cannot populate that
-property, because GameProfile properties come from the Mojang session server,
-not from the launcher. Token transport is therefore still an open decision
-(`docs/tasks/TASK-decision-010-token-transport.md`), not a working path.
+property and sends the joining player's username, which the backend compares
+against the token's account (`POST /api/v1/proxy/auth`, `cdf10cb`). That closes
+impersonation, but not the channel: the launcher cannot write a GameProfile
+property, and the proxy can, so the property proves nothing about the client.
+DECISION-010 replaces it with a client mod carrying a single-use join ticket and
+moves the check to `LoginEvent`. DECISION-011 records the ordering blocker: the
+launcher does not start a game yet, so the transport cannot be verified
+end-to-end until the launch path exists. See `docs/TOKEN_TRANSPORT.md`.
 DECISION-004 (GPLv3 distribution) and DECISION-005 (metadata source) remain
 owner decisions for the Prism-derived launcher work.
 

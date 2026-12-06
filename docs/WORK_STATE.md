@@ -1,3 +1,27 @@
+## 2026-12-06 - DECISION-010 and DECISION-011 recorded (docs/decision-010-token-transport)
+
+Status: docs only. No product code changed. Go and Java checks were run anyway
+to prove the docs branch carries a working tree: `go build`, `go vet`,
+`go test -count=1 ./...` and `./gradlew build` all pass.
+
+DECISION-010 decides the token transport: a Fabric client mod carries a
+single-use join ticket issued by the backend, the proxy consumes it in
+`LoginEvent` before admitting the player, and the backend stays the only
+authority. The GameProfile property channel is abandoned because the launcher
+cannot write it and the proxy can, so it proves nothing about the client.
+
+DECISION-011 records a blocker found while writing the decision: the launcher
+never starts a game. `MinecraftLauncher::launchGame` builds a command line with
+no classpath and no main class, and nothing outside its tests calls it. The
+transport cannot be verified end to end until the launch path is real, so the
+launch path is the next task.
+
+Also added `docs/TOKEN_TRANSPORT.md`: what the implementation builds, which files
+it touches, and the timing spike that must run first.
+
+Next step: the launch path (DECISION-011). Load this entry, `docs/AI_CONTEXT.md`
+and `docs/DECISIONS.md` DECISION-010/011 before starting.
+
 ## 2026-12-06 - Proxy identity binding fixed (fix/proxy-identity-binding)
 
 Status: GREEN. Measured, not asserted: `go build ./...`, `go vet ./...` and
