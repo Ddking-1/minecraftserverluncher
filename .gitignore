@@ -55,6 +55,7 @@ working/
 build-new/
 build-vs/
 build-local/
+build-sync/
 
 # Local one-click testing / demo (built artifacts and scripts; not source)
 _local_test/

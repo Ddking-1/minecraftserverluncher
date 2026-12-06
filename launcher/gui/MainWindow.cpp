@@ -5,9 +5,14 @@
 #include "auth/SessionManager.h"
 #include "auth/TokenStorage.h"
 #include "core/FriendlyError.h"
+#include "core/InstanceList.h"
 #include "core/SystemMemory.h"
+#include "core/Version.h"
+#include "game/JavaDetector.h"
 #include "gui/CrashReportDialog.h"
 #include "gui/LoginDialog.h"
+#include "launch/LaunchTask.h"
+#include "minecraft/MinecraftInstance.h"
 #include "ui/SkinPreviewWidget.h"
 
 #include <QCheckBox>
@@ -18,12 +23,16 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QListView>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QMessageBox>
 #include <QNetworkRequest>
+#include <QPlainTextEdit>
 #include <QProcess>
+#include <QScrollBar>
 #include <QSlider>
+#include <QStyle>
 #include <QSysInfo>
 
 #include <QDir>
@@ -66,13 +75,18 @@ MainWindow::MainWindow(QWidget *parent)
     , m_tokenStorage(std::make_unique<TokenStorage>(appDataDirectory()))
     , m_authClient(new BackendAuthClient(this))
     , m_sessions(new SessionManager(m_authClient, m_tokenStorage.get(), this))
+    , m_javaResolver([] { return JavaDetector::detectJava24(); })
 {
     m_allowedMaxMemoryMb = SystemMemory::allowedMaxMb();
     buildUi();
     loadSettings();
+    loadStyleSheet();
     m_skinPreview->setAuthClient(m_authClient);
     updateAuthUi();
     attemptSessionRestore();
+    // A first run has no instance: say so instead of showing an empty box with
+    // a Play button that silently does nothing.
+    refreshLaunchUi();
 }
 
 MainWindow::~MainWindow() = default;
@@ -80,38 +94,137 @@ MainWindow::~MainWindow() = default;
 void MainWindow::buildUi()
 {
     auto *central = new QWidget(this);
+    central->setObjectName(QStringLiteral("centralWidget"));
     auto *layout = new QVBoxLayout(central);
+    // The spacing scale lives in the stylesheet; the margins here only make the
+    // window breathe before the QSS is applied.
+    layout->setContentsMargins(20, 16, 20, 16);
+    layout->setSpacing(12);
+
+    // --- header: product identity, no invented logo ---------------------------
+    auto *titleLabel = new QLabel(QStringLiteral("Minecraft"), central);
+    titleLabel->setObjectName(QStringLiteral("productTitleLabel"));
+    auto *subtitleLabel = new QLabel(QStringLiteral("privát szerver kliens"), central);
+    subtitleLabel->setObjectName(QStringLiteral("productSubtitleLabel"));
+    auto *titleColumn = new QVBoxLayout();
+    titleColumn->setSpacing(0);
+    titleColumn->addWidget(titleLabel);
+    titleColumn->addWidget(subtitleLabel);
+
+    m_authStatusLabel = new QLabel(tr("Nincs bejelentkezve"), central);
+    m_authStatusLabel->setObjectName(QStringLiteral("authStatusLabel"));
+    m_authStatusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto *headerLayout = new QHBoxLayout();
+    headerLayout->setSpacing(12);
+    headerLayout->addLayout(titleColumn);
+    headerLayout->addStretch(1);
+    headerLayout->addWidget(m_authStatusLabel);
+    layout->addLayout(headerLayout);
+
+    // --- two columns: play on the left, account and settings on the right -----
+    auto *columns = new QHBoxLayout();
+    columns->setSpacing(16);
+
+    auto *playColumn = new QVBoxLayout();
+    playColumn->setSpacing(12);
+
+    auto *playBox = new QGroupBox(tr("Játék indítása"), central);
+    playBox->setObjectName(QStringLiteral("playPanel"));
+    auto *playLayout = new QVBoxLayout(playBox);
+    playLayout->setSpacing(8);
+
+    m_instanceView = new QListView(playBox);
+    m_instanceView->setObjectName(QStringLiteral("instanceListView"));
+    m_instanceView->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_instanceView->setUniformItemSizes(true);
+    m_instanceView->setMinimumHeight(140);
+
+    m_instanceDetailLabel = new QLabel(playBox);
+    m_instanceDetailLabel->setObjectName(QStringLiteral("instanceDetailLabel"));
+    m_instanceDetailLabel->setWordWrap(true);
+    m_instanceDetailLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    m_launchStatusLabel = new QLabel(playBox);
+    m_launchStatusLabel->setObjectName(QStringLiteral("launchStatusLabel"));
+    m_launchStatusLabel->setWordWrap(true);
+    m_launchStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    // The status label carries a state, not just text: the stylesheet keys the
+    // error and running variants off this property.
+    m_launchStatusLabel->setProperty("state", QStringLiteral("idle"));
+
+    m_playButton = new QPushButton(tr("Játék indítása"), playBox);
+    m_playButton->setObjectName(QStringLiteral("playButton"));
+    m_playButton->setDefault(true);
+    m_playButton->setMinimumHeight(40);
+    m_playButton->setCursor(Qt::PointingHandCursor);
+    m_playButton->setEnabled(false);
+
+    playLayout->addWidget(m_instanceView, 1);
+    playLayout->addWidget(m_instanceDetailLabel);
+    playLayout->addWidget(m_launchStatusLabel);
+    playLayout->addWidget(m_playButton);
+
+    auto *logBox = new QGroupBox(tr("Indítási napló"), central);
+    logBox->setObjectName(QStringLiteral("launchLogPanel"));
+    auto *logLayout = new QVBoxLayout(logBox);
+    logLayout->setSpacing(8);
+    m_launchLogView = new QPlainTextEdit(logBox);
+    m_launchLogView->setObjectName(QStringLiteral("launchLogView"));
+    m_launchLogView->setReadOnly(true);
+    m_launchLogView->setPlaceholderText(tr("Az indítás lépései itt jelennek meg."));
+    m_launchLogView->setMinimumHeight(110);
+    logLayout->addWidget(m_launchLogView);
+
+    playColumn->addWidget(playBox, 1);
+    playColumn->addWidget(logBox, 1);
+
+    auto *sideColumn = new QVBoxLayout();
+    sideColumn->setSpacing(12);
+
+    auto *accountBox = new QGroupBox(tr("Fiók"), central);
+    accountBox->setObjectName(QStringLiteral("accountPanel"));
+    auto *accountLayout = new QVBoxLayout(accountBox);
+    accountLayout->setSpacing(8);
+    m_loginButton = new QPushButton(tr("Bejelentkezés"), accountBox);
+    m_loginButton->setObjectName(QStringLiteral("loginButton"));
+    m_logoutButton = new QPushButton(tr("Kijelentkezés"), accountBox);
+    m_logoutButton->setObjectName(QStringLiteral("logoutButton"));
+    auto *accountButtons = new QHBoxLayout();
+    accountButtons->setSpacing(8);
+    accountButtons->addWidget(m_loginButton);
+    accountButtons->addWidget(m_logoutButton);
+    accountLayout->addLayout(accountButtons);
+
+    // Offline mode (F6) belongs with the account: it disables network features.
+    m_offlineModeCheckBox = new QCheckBox(tr("Offline mód"), accountBox);
+    m_offlineModeCheckBox->setObjectName(QStringLiteral("offlineModeCheckBox"));
+    m_offlineModeCheckBox->setToolTip(
+        tr("Hálózati funkciók (bejelentkezés, skin, hírek) kikapcsolása."));
+    accountLayout->addWidget(m_offlineModeCheckBox);
 
     auto *backendBox = new QGroupBox(tr("Backend"), central);
-    auto *backendLayout = new QHBoxLayout(backendBox);
+    backendBox->setObjectName(QStringLiteral("backendPanel"));
+    auto *backendLayout = new QVBoxLayout(backendBox);
+    backendLayout->setSpacing(8);
     m_backendUrlEdit = new QLineEdit(backendBox);
     m_backendUrlEdit->setObjectName(QStringLiteral("backendUrlEdit"));
     m_backendUrlEdit->setPlaceholderText(QStringLiteral("https://api.example.com"));
     m_backendUrlEdit->setClearButtonEnabled(true);
     m_saveBackendButton = new QPushButton(tr("Mentés"), backendBox);
     m_saveBackendButton->setObjectName(QStringLiteral("saveBackendButton"));
-    backendLayout->addWidget(m_backendUrlEdit, 1);
-    backendLayout->addWidget(m_saveBackendButton);
-    layout->addWidget(backendBox);
-
-    auto *accountBox = new QGroupBox(tr("Fiók"), central);
-    auto *accountLayout = new QHBoxLayout(accountBox);
-    m_authStatusLabel = new QLabel(tr("Nincs bejelentkezve"), accountBox);
-    m_authStatusLabel->setObjectName(QStringLiteral("authStatusLabel"));
-    m_loginButton = new QPushButton(tr("Bejelentkezés"), accountBox);
-    m_loginButton->setObjectName(QStringLiteral("loginButton"));
-    m_logoutButton = new QPushButton(tr("Kijelentkezés"), accountBox);
-    m_logoutButton->setObjectName(QStringLiteral("logoutButton"));
-    accountLayout->addWidget(m_authStatusLabel, 1);
-    accountLayout->addWidget(m_loginButton);
-    accountLayout->addWidget(m_logoutButton);
-    layout->addWidget(accountBox);
+    auto *backendRow = new QHBoxLayout();
+    backendRow->setSpacing(8);
+    backendRow->addWidget(m_backendUrlEdit, 1);
+    backendRow->addWidget(m_saveBackendButton);
+    backendLayout->addLayout(backendRow);
 
     // RAM slider (F5)
-    auto *ramBox = new QGroupBox(tr("RAM (MB)"), central);
+    auto *ramBox = new QGroupBox(tr("Memória"), central);
+    ramBox->setObjectName(QStringLiteral("memoryPanel"));
     auto *ramOuter = new QVBoxLayout(ramBox);
+    ramOuter->setSpacing(8);
     auto *ramLayout = new QHBoxLayout();
-    m_ramLabel = new QLabel(tr("4096"), ramBox);
+    ramLayout->setSpacing(12);
     m_ramSlider = new QSlider(Qt::Horizontal, ramBox);
     m_ramSlider->setObjectName(QStringLiteral("ramSlider"));
     // The upper bound comes from the machine, not from a fixed 64 GB guess.
@@ -122,6 +235,10 @@ void MainWindow::buildUi()
     m_ramSlider->setToolTip(tr("A játéknak adott memória. A felső korlát a gép memóriája "
                               "mínusz %1, amit a rendszernek hagyunk.")
                                .arg(formatMb(SystemMemory::kReservedMb)));
+    m_ramLabel = new QLabel(tr("4096"), ramBox);
+    m_ramLabel->setObjectName(QStringLiteral("ramValueLabel"));
+    m_ramLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_ramLabel->setMinimumWidth(64);
     ramLayout->addWidget(m_ramSlider, 1);
     ramLayout->addWidget(m_ramLabel);
     ramOuter->addLayout(ramLayout);
@@ -132,46 +249,44 @@ void MainWindow::buildUi()
     m_ramInfoLabel->setWordWrap(true);
     m_ramInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     ramOuter->addWidget(m_ramInfoLabel);
-
-    layout->addWidget(ramBox);
     updateRamInfo();
 
-    // Offline mode (F6)
-    m_offlineModeCheckBox = new QCheckBox(tr("Offline mód"), central);
-    m_offlineModeCheckBox->setObjectName(QStringLiteral("offlineModeCheckBox"));
-    layout->addWidget(m_offlineModeCheckBox);
-    connect(m_offlineModeCheckBox, &QCheckBox::toggled, this, [this](bool on) {
-        if (m_busy)
-            return; // never flip transport/auth state mid-request
-        m_settings.offlineMode = on;
-        (void)saveSettings();
-        updateAuthUi();
-        if (on) {
-            const bool hadSession = m_sessions != nullptr && m_sessions->currentSession() != nullptr;
-            showStatus(hadSession
-                           ? tr("Offline mód bekapcsolva: a meglévő munkamenet inaktív, hálózati funkciók letiltva.")
-                           : tr("Offline mód bekapcsolva: hálózati funkciók letiltva."));
-        } else {
-            showStatus(tr("Offline mód kikapcsolva."));
-        }
-    });
+    // Java state is part of the launch decision, so it sits next to the panel
+    // that explains why Play is blocked.
+    m_javaStatusLabel = new QLabel(central);
+    m_javaStatusLabel->setObjectName(QStringLiteral("javaStatusLabel"));
+    m_javaStatusLabel->setWordWrap(true);
+    m_javaStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     // Action buttons (F2, F3, F10)
-    auto *actionLayout = new QHBoxLayout();
-    m_newsButton = new QPushButton(tr("Hírek"), central);
+    auto *actionBox = new QGroupBox(tr("Eszközök"), central);
+    actionBox->setObjectName(QStringLiteral("toolsPanel"));
+    auto *actionLayout = new QVBoxLayout(actionBox);
+    actionLayout->setSpacing(8);
+    m_newsButton = new QPushButton(tr("Hírek"), actionBox);
     m_newsButton->setObjectName(QStringLiteral("newsButton"));
-    m_crashButton = new QPushButton(tr("Crash jelentés"), central);
+    m_crashButton = new QPushButton(tr("Crash jelentés"), actionBox);
     m_crashButton->setObjectName(QStringLiteral("crashButton"));
-    m_importModpackButton = new QPushButton(tr("Modpack import"), central);
+    m_importModpackButton = new QPushButton(tr("Modpack import"), actionBox);
     m_importModpackButton->setObjectName(QStringLiteral("importModpackButton"));
     actionLayout->addWidget(m_newsButton);
     actionLayout->addWidget(m_crashButton);
     actionLayout->addWidget(m_importModpackButton);
-    layout->addLayout(actionLayout);
 
     m_skinPreview = new SkinPreviewWidget(central);
     m_skinPreview->setObjectName(QStringLiteral("skinPreview"));
-    layout->addWidget(m_skinPreview);
+
+    sideColumn->addWidget(accountBox);
+    sideColumn->addWidget(backendBox);
+    sideColumn->addWidget(ramBox);
+    sideColumn->addWidget(m_javaStatusLabel);
+    sideColumn->addWidget(m_skinPreview);
+    sideColumn->addWidget(actionBox);
+    sideColumn->addStretch(1);
+
+    columns->addLayout(playColumn, 3);
+    columns->addLayout(sideColumn, 2);
+    layout->addLayout(columns, 1);
 
     central->setLayout(layout);
     setCentralWidget(central);
@@ -199,6 +314,33 @@ void MainWindow::buildUi()
             this, &MainWindow::onCrashReportClicked);
     connect(m_importModpackButton, &QPushButton::clicked,
             this, &MainWindow::onImportModpackClicked);
+    connect(m_playButton, &QPushButton::clicked,
+            this, &MainWindow::onPlayClicked);
+    connect(m_instanceView, &QListView::clicked,
+            this, [this](const QModelIndex &) {
+                // Picking another instance starts a new attempt: the previous
+                // failure no longer describes what will happen.
+                m_lastLaunchError.clear();
+                refreshInstanceSelection();
+                refreshLaunchUi();
+            });
+
+    connect(m_offlineModeCheckBox, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_busy)
+            return; // never flip transport/auth state mid-request
+        m_settings.offlineMode = on;
+        (void)saveSettings();
+        updateAuthUi();
+        refreshLaunchUi();
+        if (on) {
+            const bool hadSession = m_sessions != nullptr && m_sessions->currentSession() != nullptr;
+            showStatus(hadSession
+                           ? tr("Offline mód bekapcsolva: a meglévő munkamenet inaktív, hálózati funkciók letiltva.")
+                           : tr("Offline mód bekapcsolva: hálózati funkciók letiltva."));
+        } else {
+            showStatus(tr("Offline mód kikapcsolva."));
+        }
+    });
 }
 
 void MainWindow::loadSettings()
@@ -254,6 +396,19 @@ bool MainWindow::saveSettings()
     return SettingsStore::save(m_settingsPath, m_settings);
 }
 
+void MainWindow::loadStyleSheet()
+{
+    // The stylesheet ships inside the binary as a Qt resource (see
+    // launcher/resources/launcher.qss and launcher/resources.qrc), so there is
+    // no runtime file to lose next to the executable.
+    QFile styleFile(QStringLiteral(":/launcher/launcher.qss"));
+    if (!styleFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qWarning() << "Launcher stylesheet resource is missing; the window will look unstyled";
+        return;
+    }
+    setStyleSheet(QString::fromUtf8(styleFile.readAll()));
+}
+
 void MainWindow::updateAuthUi()
 {
     const AuthSessionPtr session =
@@ -275,6 +430,10 @@ void MainWindow::updateAuthUi()
     m_skinPreview->setEnabled(loggedIn && !offline);
     if (m_offlineModeCheckBox != nullptr)
         m_offlineModeCheckBox->setEnabled(!m_busy);
+
+    // The launch panel depends on the same session/offline state; refresh it
+    // from this single place so the two panels cannot disagree.
+    refreshLaunchUi();
 }
 
 void MainWindow::setBusy(bool busy)
@@ -757,6 +916,271 @@ void MainWindow::showStatus(const QString &message)
 {
     if (m_statusLabel != nullptr)
         m_statusLabel->setText(message);
+}
+
+void MainWindow::setInstanceList(InstanceList *list)
+{
+    if (m_instanceList == list)
+        return;
+    if (m_instanceList != nullptr)
+        disconnect(m_instanceList, nullptr, this, nullptr);
+    m_instanceList = list;
+    if (m_instanceView != nullptr)
+        m_instanceView->setModel(list);
+    if (m_instanceList != nullptr) {
+        connect(m_instanceList, &InstanceList::instancesChanged, this, [this]() {
+            refreshInstanceSelection();
+            refreshLaunchUi();
+        });
+        connect(m_instanceList, &QAbstractItemModel::modelReset, this, [this]() {
+            refreshInstanceSelection();
+            refreshLaunchUi();
+        });
+    }
+    refreshInstanceSelection();
+    refreshJavaStatus();
+    refreshLaunchUi();
+}
+
+InstanceList *MainWindow::instanceList() const
+{
+    return m_instanceList;
+}
+
+void MainWindow::setJavaResolver(std::function<QString()> resolver)
+{
+    m_javaResolver = std::move(resolver);
+    m_javaResolved = false;
+    m_javaPath.clear();
+    refreshJavaStatus();
+    refreshLaunchUi();
+}
+
+bool MainWindow::isLaunching() const
+{
+    return m_launching;
+}
+
+BaseInstance *MainWindow::selectedInstance() const
+{
+    if (m_instanceList == nullptr || m_instanceView == nullptr)
+        return nullptr;
+    const QModelIndex current = m_instanceView->currentIndex();
+    if (!current.isValid())
+        return nullptr;
+    return m_instanceList->at(current.row());
+}
+
+void MainWindow::persistJavaPath(BaseInstance *instance, const QString &javaPath)
+{
+    // Only a Minecraft instance carries a Java path. Persisting it means the
+    // next launch does not run detection again.
+    auto *minecraft = qobject_cast<MinecraftInstance *>(instance);
+    if (minecraft == nullptr || javaPath.isEmpty())
+        return;
+    minecraft->setJavaPath(javaPath);
+    minecraft->saveNow();
+}
+
+void MainWindow::refreshJavaStatus()
+{
+    if (m_javaStatusLabel == nullptr)
+        return;
+
+    if (!m_javaResolved) {
+        m_javaPath = m_javaResolver ? m_javaResolver() : QString();
+        m_javaResolved = true;
+    }
+
+    m_javaStatusLabel->setProperty("state",
+                                   m_javaPath.isEmpty() ? QStringLiteral("error")
+                                                        : QStringLiteral("ok"));
+    m_javaStatusLabel->setText(m_javaPath.isEmpty()
+        ? tr("Nem található Java 21 vagy újabb. Telepíts egyet (pl. Eclipse Temurin 21), "
+             "majd indítsd újra a launchert. Indítás csak Java nélkül nem lehetséges.")
+        : tr("Java rendben: %1").arg(QDir::toNativeSeparators(m_javaPath)));
+    // Re-polish so the property-based QSS rule takes effect immediately.
+    m_javaStatusLabel->style()->unpolish(m_javaStatusLabel);
+    m_javaStatusLabel->style()->polish(m_javaStatusLabel);
+}
+
+void MainWindow::refreshInstanceSelection()
+{
+    if (m_instanceDetailLabel == nullptr)
+        return;
+
+    const BaseInstance *instance = selectedInstance();
+    if (instance == nullptr) {
+        if (m_instanceList == nullptr || m_instanceList->count() == 0) {
+            m_instanceDetailLabel->setText(
+                tr("Nincs játék példány. Hozz létre egyet az instances mappában, majd indítsd "
+                   "újra a launchert."));
+        } else {
+            m_instanceDetailLabel->setText(tr("Válassz példányt a listából."));
+        }
+        return;
+    }
+
+    m_instanceDetailLabel->setText(tr("%1 · %2").arg(instance->name(), instance->id()));
+}
+
+void MainWindow::refreshLaunchUi()
+{
+    if (m_playButton == nullptr || m_launchStatusLabel == nullptr)
+        return;
+
+    const BaseInstance *instance = selectedInstance();
+    QString reason;
+    QString state = QStringLiteral("idle");
+
+    if (m_launching) {
+        reason = tr("Indítás folyamatban…");
+        state = QStringLiteral("running");
+    } else if (m_settings.offlineMode) {
+        reason = tr("Offline módban nem lehet elindítani a játékot: az indításhoz backend "
+                    "munkamenet kell. Kapcsold ki az offline módot, majd jelentkezz be.");
+        state = QStringLiteral("error");
+    } else if (m_sessions == nullptr || m_sessions->currentSession() == nullptr) {
+        reason = tr("Jelentkezz be az indításhoz: a játék a backend munkamenetet használja.");
+        state = QStringLiteral("error");
+    } else if (m_instanceList == nullptr || m_instanceList->count() == 0) {
+        reason = tr("Nincs játék példány, ezért nincs mit elindítani.");
+        state = QStringLiteral("error");
+    } else if (instance == nullptr) {
+        reason = tr("Válassz példányt a listából az indításhoz.");
+    } else if (m_javaPath.isEmpty()) {
+        reason = tr("Nem található Java 21 vagy újabb, ezért a játék nem indítható. "
+                    "Telepíts Javát, majd indítsd újra a launchert.");
+        state = QStringLiteral("error");
+    } else if (!m_lastLaunchError.isEmpty()) {
+        // A finished launch failed. Say so instead of overwriting it with
+        // "ready to launch": the player has to know why the game did not start.
+        reason = m_lastLaunchError;
+        state = QStringLiteral("error");
+    } else {
+        reason = tr("Kész az indításra: %1").arg(instance->name());
+    }
+
+    m_playButton->setEnabled(!m_launching && !m_javaPath.isEmpty() && instance != nullptr
+                             && m_instanceList != nullptr && m_instanceList->count() > 0
+                             && m_sessions != nullptr && m_sessions->currentSession() != nullptr
+                             && !m_settings.offlineMode);
+    m_playButton->setText(m_launching ? tr("Indítás…") : tr("Játék indítása"));
+    m_launchStatusLabel->setText(reason);
+    m_launchStatusLabel->setProperty("state", state);
+    m_launchStatusLabel->style()->unpolish(m_launchStatusLabel);
+    m_launchStatusLabel->style()->polish(m_launchStatusLabel);
+}
+
+void MainWindow::appendLaunchLog(const QString &line)
+{
+    if (m_launchLogView == nullptr)
+        return;
+    m_launchLogView->appendPlainText(line);
+    // Keep the newest line visible without stealing focus.
+    m_launchLogView->verticalScrollBar()->setValue(m_launchLogView->verticalScrollBar()->maximum());
+}
+
+void MainWindow::showLaunchFailure(const QString &message)
+{
+    const QString friendly = FriendlyError::explain(message);
+    // Remember it: finishLaunch() refreshes the panel a moment later and would
+    // otherwise replace this message with "ready to launch".
+    m_lastLaunchError = tr("Az indítás nem sikerült: %1").arg(friendly);
+    m_launchStatusLabel->setText(m_lastLaunchError);
+    m_launchStatusLabel->setProperty("state", QStringLiteral("error"));
+    m_launchStatusLabel->style()->unpolish(m_launchStatusLabel);
+    m_launchStatusLabel->style()->polish(m_launchStatusLabel);
+    showStatus(m_lastLaunchError);
+}
+
+void MainWindow::finishLaunch()
+{
+    m_launching = false;
+    if (m_launchTask != nullptr) {
+        m_launchTask->deleteLater();
+        m_launchTask = nullptr;
+    }
+    refreshLaunchUi();
+}
+
+void MainWindow::startLaunch(const AuthSessionPtr &session)
+{
+    BaseInstance *instance = selectedInstance();
+    if (instance == nullptr || m_instanceList == nullptr)
+        return;
+
+    // Resolve Java once, before the pipeline exists, so a missing runtime is a
+    // clear message instead of a failure inside VerifyJava.
+    if (m_javaPath.isEmpty()) {
+        refreshJavaStatus();
+        if (m_javaPath.isEmpty()) {
+            showLaunchFailure(tr("Nem található Java 21 vagy újabb."));
+            return;
+        }
+    }
+    persistJavaPath(instance, m_javaPath);
+
+    m_launching = true;
+    m_lastLaunchError.clear();
+    m_launchLogView->clear();
+    refreshLaunchUi();
+    appendLaunchLog(tr("Indítás: %1").arg(instance->name()));
+
+    auto target = std::make_shared<MinecraftTarget>();
+    std::unique_ptr<LaunchTask> task = instance->createLaunchTask(session, target);
+    if (!task) {
+        appendLaunchLog(tr("Az indítási feladat nem hozható létre."));
+        showLaunchFailure(tr("Az indítási feladat nem hozható létre."));
+        finishLaunch();
+        return;
+    }
+
+    m_launchTask = task.release();
+    m_launchTask->setParent(this);
+
+    connect(m_launchTask, &LaunchTask::logLine, this, &MainWindow::appendLaunchLog);
+    connect(m_launchTask, &LaunchTask::succeeded, this, [this]() {
+        appendLaunchLog(tr("A játék elindult."));
+        m_launchStatusLabel->setText(tr("A játék fut."));
+        m_launchStatusLabel->setProperty("state", QStringLiteral("ok"));
+        m_launchStatusLabel->style()->unpolish(m_launchStatusLabel);
+        m_launchStatusLabel->style()->polish(m_launchStatusLabel);
+        showStatus(tr("A játék elindult."));
+        finishLaunch();
+    });
+    connect(m_launchTask, &LaunchTask::failed, this, [this](const QString &reason) {
+        appendLaunchLog(reason);
+        showLaunchFailure(reason);
+        finishLaunch();
+    });
+    connect(m_launchTask, &LaunchTask::stateChanged, this, [this](LaunchTask::State state) {
+        if (state == LaunchTask::State::Failed || state == LaunchTask::State::Aborted)
+            finishLaunch();
+    });
+
+    m_launchTask->start();
+}
+
+void MainWindow::onPlayClicked()
+{
+    if (m_launching)
+        return;
+    if (m_settings.offlineMode) {
+        showLaunchFailure(tr("Offline módban nem lehet elindítani a játékot."));
+        return;
+    }
+    const AuthSessionPtr session = m_sessions != nullptr ? m_sessions->currentSession()
+                                                        : AuthSessionPtr();
+    if (session == nullptr) {
+        showLaunchFailure(tr("Nincs bejelentkezve."));
+        return;
+    }
+    if (selectedInstance() == nullptr) {
+        showLaunchFailure(tr("Nincs kiválasztott példány."));
+        return;
+    }
+    startLaunch(session);
 }
 
 bool MainWindow::isLoggedIn() const

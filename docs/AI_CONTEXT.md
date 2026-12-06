@@ -40,6 +40,21 @@ The assembled Minecraft 1.21.11 command line is now runnable, verified by
 CTest is 33/33 on this branch (31 before). Still open: GUI Play wiring, real
 native extraction, the DECISION-010 client mod.
 
+**Update 2026-12-06 (`feat/launcher-play-and-design`):** GUI Play wiring is
+done. The window now shows the instance list, one Play button, the per-step
+launch log and the blocked/launching/failed state; `refreshLaunchUi()` is the
+single decision point, so the reason a launch cannot start is always visible.
+Java is resolved once before the pipeline through an injectable seam. The
+stylesheet lives in `launcher/resources/launcher.qss` and is compiled in
+through `resources.qrc`. CTest is 34/34 with the new `launcher_play` suite
+(8 cases). Two defects were fixed on the way: `PackProfile::save()` fabricated
+an empty `version.json` (which turned an honest "missing library metadata" into
+a confusing later failure), and `finishLaunch()` immediately overwrote a
+failure message with "ready to launch". Remaining: nothing downloads or creates
+an instance, so Play still needs a `version.json` declaring `libraries` and
+`asset_index`; native extraction and the DECISION-010 client mod are still
+open.
+
 ## Web frontend foundation (task branch, 2026-11-18)
 
 An alpha web UI now lives in `server/web/static` and is embedded by

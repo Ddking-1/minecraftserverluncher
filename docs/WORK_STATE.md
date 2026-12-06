@@ -78,6 +78,58 @@ because the UI permission list has no invite permission.
 
 Next step: the remaining admin items in `docs/BACKLOG.md` (the A3 entry this
 change closes), or DECISION-010 token transport.
+## 2026-12-06 - Launcher Play button and design (feat/launcher-play-and-design)
+
+Status: GREEN. Measured: `cmake --build build-sync` clean under
+`-Wall -Wextra -Werror`, `ctest` 34/34 (baseline 33 on master), and the
+`launcher_play` suite 8/8. Mutation-checked against the preserved-error branch.
+
+Before this branch the product could not start a game from its own window. The
+launch pipeline (`ClaimAuthSession` → `ResolveLibraries` → `ResolveAssets` →
+`ExtractNatives` → `VerifyJava` → `LauncherPartLaunch`) existed and was tested,
+but no production code called `MinecraftInstance::createLaunchTask`. There was
+no instance selector, no Play button, no launch log and no Java detection.
+
+What the window does now:
+- shows the injected `InstanceList` (it never owns or reloads it);
+- one Play button for the selected instance, not a button per row, because the
+  launch is a single global action and the panel has to explain one state;
+- `refreshLaunchUi()` is the single decision point for "can Play run, and if
+  not, why". Blocked reasons: not signed in, offline mode, no instance, no
+  Java 21+, previous failure;
+- a per-step launch log shows the technical reason, while the player-facing
+  label shows a plain-language Hungarian sentence from `FriendlyError`;
+- Java is resolved once, before the pipeline exists, through an injectable
+  `std::function<QString()>`; production uses `JavaDetector::detectJava24()`,
+  tests replace it so the result does not depend on the machine.
+
+Two real defects were found and fixed while wiring this up:
+1. `PackProfile::save()` created `{"components":[]}` as a `version.json` when
+   none existed. Saving the detected Java path therefore produced a metadata
+   file that declared no libraries, and the launch failed one step later with
+   "asset metadata missing required fields" instead of the honest "missing
+   library metadata". It now writes nothing when the profile is empty and no
+   file exists.
+2. `finishLaunch()` calls `refreshLaunchUi()`, which overwrote a just-shown
+   failure with "ready to launch" in the same event-loop turn. The last failure
+   is now retained until a new launch starts or another instance is selected.
+
+Design: `launcher/resources/launcher.qss`, compiled into the binary through
+`resources.qrc`, applied from the Qt resource. One documented palette, a
+four-step type scale, one accent hue, no gradients, no glow, no shadows.
+Disabled states add a dashed border rather than relying on colour alone.
+
+Not done here: nothing downloads or creates an instance. Play needs a
+`version.json` that already declares `libraries` and `asset_index`. There is no
+mods UI, no per-instance settings dialog and no update flow.
+
+Visual verification: not possible headlessly. The stylesheet is applied (the
+test asserts a non-empty `styleSheet()`); whether the window actually looks
+right needs a human.
+
+Next step: `feat/launcher-app-shell` (composition root) so `UpdateManager`,
+`RotatingFileLogger`, `DownloadQueue` and `MinecraftLauncher` stop being unused
+by production code.
 
 ## 2026-12-06 - Velocity authorization lifecycle fixed (fix/velocity-plugin-hardening)
 

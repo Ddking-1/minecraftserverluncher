@@ -64,6 +64,59 @@
   presentation and the backend now re-checks. Invite management maps to
   `accounts.delete` because the UI model has no invite permission yet.
 
+### Launcher Play button, instance selector and visual design (2026-12-06, branch `feat/launcher-play-and-design`)
+
+- The launcher could not actually start a game from the window: there was no
+  instance selector, no Play button, no launch log, and no Java detection. The
+  launch pipeline existed and was tested, but nothing called
+  `MinecraftInstance::createLaunchTask` in the real application.
+- `MainWindow` now shows the instance list, one Play button, the per-step launch
+  log and two state labels. `refreshLaunchUi()` is the single place that decides
+  whether Play is enabled, so the reason a launch is blocked is always visible
+  instead of failing mid-pipeline: not signed in, offline mode, no instance, no
+  Java 21+, or a previous failure.
+- Java is resolved once before the pipeline starts, through an injectable
+  `std::function<QString()>` seam (`JavaDetector::detectJava24()` in production).
+  A missing runtime is a clear message, not a failure inside `VerifyJava`.
+- Start: `main.cpp` builds the `InstanceList` and injects it; the window never
+  owns or reloads it. The list outlives the window (declared first, destroyed
+  last). `--filter` now narrows that list instead of only changing the console
+  output, and it removes instances from memory only, never from disk.
+- Visual design: a compiled-in stylesheet (`launcher/resources/launcher.qss`,
+  applied from the Qt resource) replaces the per-widget defaults. One documented
+  dark palette, a four-step type scale, one accent hue, no gradients, no glow,
+  no shadows. Disabled states use a dashed border in addition to colour, so the
+  state is not conveyed by hue alone.
+- Bug found and fixed while wiring this up: `PackProfile::save()` fabricated an
+  empty `version.json` (`{"components":[]}`) when the file did not exist. Saving
+  an unrelated value such as the detected Java path therefore created metadata
+  that declared no libraries and no asset index, and the launch then failed one
+  step later with "asset metadata missing required fields" instead of the honest
+  "missing library metadata". `save()` now writes nothing when the profile is
+  empty and no file exists yet.
+- Bug found and fixed while wiring this up: `finishLaunch()` calls
+  `refreshLaunchUi()`, which immediately replaced a just-shown failure with
+  "ready to launch". The player never saw why the game did not start. The last
+  failure is now kept and stays visible until a new launch starts or another
+  instance is selected.
+- `test_main_window` and `test_launcher_play` both compile `MainWindow.cpp`
+  directly; the former did not link the launch layer and the latter invented a
+  `#include` it never had. Both targets now link `launcher_minecraft` and
+  compile `game/JavaDetector.cpp`, which is the single definition of the symbols
+  `MainWindow` now references.
+
+Tests: `ctest` 34/34 (baseline 33 on master). The new `launcher_play` suite is 8
+cases: the controls exist, Play is disabled without a session, without Java 21
+and in offline mode, Play is enabled when everything is ready, and a failed
+launch shows a readable message, leaves the technical reason in the log, and
+re-enables Play. Mutation-checked: disabling the preserved-error branch makes
+`failedLaunchShowsReadableErrorAndReenablesPlay` fail, restoring it makes the
+suite pass, so the assertion tracks the behaviour.
+
+Not done here: no mods/instance creation UI, no settings dialog for the
+instance, no version or component picker, and no update flow. The launch still
+requires an instance whose `version.json` declares libraries and an asset index;
+nothing downloads that metadata yet.
 
 ### Launch command reconstruction, milestone 1 (2026-12-06, branch `fix/launch-command-reconstruction`)
 

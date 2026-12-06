@@ -78,7 +78,37 @@ displayed role from permissions.js (presentation only, backend now re-checks).
 Manual user actions: none.
 
 
-## 2026-12-06 — LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
+## 2026-12-06 - LAUNCHER PLAY BUTTON, INSTANCE SELECTOR, DESIGN
+
+Agent/model: delegated implementation agent, taken over and finished by Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: feat/launcher-play-and-design
+Task: Make the window able to start a game, explain every blocked state, and
+replace the default Qt look with an intentional one.
+Started: 2026-12-06
+Completed: 2026-12-06
+Files:
+- launcher/gui/MainWindow.h, gui/MainWindow.cpp (instance list, Play button, launch log, state machine, error retention)
+- launcher/main.cpp (build and inject the InstanceList, filter narrows the list)
+- launcher/resources/launcher.qss, launcher/resources.qrc (new: the stylesheet and its resource)
+- launcher/minecraft/PackProfile.cpp (no fabricated empty version.json)
+- launcher/CMakeLists.txt (test targets link launcher_minecraft and compile JavaDetector)
+- launcher/tests/test_launcher_play.cpp (new, 8 cases)
+- .gitignore (build-sync/)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md, AI_CONTEXT.md
+Tests: `cmake --build build-sync` clean with `-Wall -Wextra -Werror`;
+`ctest --test-dir build-sync` reports 34/34 passed (baseline 33 on master).
+The 8 new launcher_play cases pass individually and as a suite. Mutation test:
+replacing the preserved-error branch with `false` makes
+`failedLaunchShowsReadableErrorAndReenablesPlay` fail with
+"returned FALSE. (Kész az indításra: Alpha)"; restored, 34/34 again.
+Current status: complete and pushed.
+Manual user actions: none for the code. The visual result cannot be verified
+headlessly: the stylesheet is applied and its effect on layout is asserted only
+through `styleSheet()` being non-empty. A human has to look at the window.
+Remaining: no download or creation UI, so an instance still needs a version.json
+that declares libraries and an asset index before Play can really start a game.
+
+## 2026-12-06 - LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
 
 Agent/model: delegated implementation agent
 Branch: fix/launch-command-reconstruction
