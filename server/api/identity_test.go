@@ -119,6 +119,7 @@ func TestWarnAmbiguousUsernamesReportsLegacyCollisions(t *testing.T) {
 	}
 }
 
+// TestProxyAuthAcceptsCaseVariantOfSingleAccount guards against the opposite
 // over-tight fix. Minecraft names are case-insensitive, so a lone account must
 // still log in when the client sends a different spelling.
 func TestProxyAuthAcceptsCaseVariantOfSingleAccount(t *testing.T) {
