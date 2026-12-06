@@ -1,26 +1,45 @@
 # Backlog — Minecraft Launcher Ecosystem
 
-Last updated: 2026-11-16. Created for review while the user is away.
+Last updated: 2026-12-06. Created for review while the user is away.
 
 The user should delete or annotate lines they do NOT want. Everything not
 rejected will be implemented in order, one item per commit, with tests and a
 push. Items are grouped by risk; security/quality items are applied first.
 
-## A. Security (applying now — universally desired)
+## A. Security
 
-A1. XSS hardening in `web/static/admin.html` — replace `innerHTML` table
-    rendering with safe DOM construction / escaping for API-derived fields
-    (usernames, skin ids, tripwire details).
+Status as of 2026-12-06: A1, A2, A4, A5 verified already done; A3 is a real,
+unfixed gap (see the measurement under A3). A6–A9 not re-measured today.
+
+A1. XSS hardening in the admin UI — replace `innerHTML` table rendering with
+    safe DOM construction / escaping for API-derived fields (usernames, skin
+    ids, tripwire details).
+    **DONE (verified 2026-12-06):** the served UI is
+    `server/web/static/assets/js/views/admin.js`; it uses the `esc()` helper
+    (34 uses in `admin.js`, 13 in `players.js`) and no unescaped API field was
+    found. The old `web/static/admin.html` at the repo root is served by nothing
+    and should be deleted (see `docs/PROJECT_STATUS.md` §2G), which would remove
+    the confusing duplicate that this item originally referred to.
 A2. Decompression-bomb guard in `server/skins/processor.go` — call
     `image.DecodeConfig` and reject oversized dimensions BEFORE full decode in
     both `ProcessSkin` and `ExtractAvatarHead`.
-A3. Ensure admin endpoints enforce `RequirePermission("admin")` in addition to
-    `adminAuthorized` (finer-grained, per-user RBAC), while keeping the shared
+    **DONE (verified 2026-12-06):** `DecodeConfig` runs before the full decode at
+    `processor.go:251` and `:351`.
+A3. Ensure admin endpoints enforce `RequirePermission(...)` in addition to the
+    blanket admin gate (finer-grained, per-user RBAC), while keeping the shared
     token path working.
+    **OPEN, measured 2026-12-06:** `RequirePermission` is defined in
+    `server/api/rbac.go` and referenced by **zero** routes. All ~30
+    `/api/admin/*` routes sit behind one blanket gate, so the 10 declared
+    permissions are decorative. Task brief:
+    `docs/tasks/TASK-admin-permission-enforcement.md`.
 A4. Add a Content-Security-Policy + X-Frame-Options + X-Content-Type-Options
     header middleware for served web assets.
+    **DONE (verified 2026-12-06):** present at `server/api/middleware.go:86-90`.
 A5. Sanitize `X-Request-Id` (already done) — verify no other header is
-    trusted for identity (X-Forwarded-For gated behind AUTH_TRUST_PROXY).
+    trusted for identity (X-Forwarded-For gated behind `AUTH_TRUST_PROXY`).
+    **DONE (verified 2026-12-06):** `TrustProxy` is documented and defaults to
+    off; no other identity header is trusted.
 A6. Skin file route: add explicit traversal test + ensure 404 (not 500) on
     missing id.
 A7. Rate-limit verification: confirm login + register + upload + tripwire
