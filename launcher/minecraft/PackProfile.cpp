@@ -124,8 +124,19 @@ bool PackProfile::save() const
     // the next launch.
     const QString path = m_instance->instanceRoot() + QStringLiteral("/version.json");
     QJsonObject root;
-    if (!InstancePersistence::readJsonFile(path, root))
+    const bool existed = InstancePersistence::readJsonFile(path, root);
+    if (!existed)
         root = QJsonObject();
+
+    // Saving an empty profile must not fabricate a version.json. Without this
+    // guard, persisting an unrelated value (for example the detected Java path
+    // via MinecraftInstance::saveNow) creates a metadata file that declares no
+    // libraries and no asset index. The launch then fails one step later with a
+    // confusing "asset metadata missing required fields" instead of the honest
+    // "missing library metadata", and the instance looks configured when it is
+    // not.
+    if (!existed && m_components.isEmpty())
+        return true;
 
     QJsonArray arr;
     for (const Component &c : m_components) {

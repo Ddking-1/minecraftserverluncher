@@ -4,11 +4,16 @@
 #include <QMainWindow>
 #include <QString>
 
+#include <functional>
 #include <memory>
 
+#include "core/InstanceTypes.h"
 #include "core/SettingsStore.h"
 
 class BackendAuthClient;
+class BaseInstance;
+class InstanceList;
+class LaunchTask;
 class SessionManager;
 class SkinPreviewWidget;
 class TokenStorage;
@@ -16,6 +21,8 @@ class TokenStorage;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QListView;
+class QPlainTextEdit;
 class QPushButton;
 class QSlider;
 
@@ -36,9 +43,27 @@ public:
     [[nodiscard]] bool isLoggedIn() const;
     [[nodiscard]] QString backendUrl() const;
 
+    // The instance list is injected: the window never owns or reloads it, it
+    // only shows what main.cpp (or a test) loaded. Passing nullptr detaches the
+    // list and disables Play.
+    void setInstanceList(InstanceList *list);
+    [[nodiscard]] InstanceList *instanceList() const;
+
+    // Java discovery seam. Production uses JavaDetector (the default); tests
+    // replace it so a machine with or without a JDK behaves the same.
+    void setJavaResolver(std::function<QString()> resolver);
+
+    // True while a LaunchTask is in flight. Play is disabled during that time.
+    [[nodiscard]] bool isLaunching() const;
+
     // Location of launcher.json (also used by tests to isolate state).
     [[nodiscard]] QString settingsPath() const;
     [[nodiscard]] static QString defaultSettingsPath();
+
+public slots:
+    // Starts the selected instance. Also reachable from a test through
+    // QMetaObject::invokeMethod, which is how the offscreen tests "click" Play.
+    void onPlayClicked();
 
 private slots:
     void onSaveBackendUrl();
@@ -54,6 +79,9 @@ private:
     void buildUi();
     void loadSettings();
     [[nodiscard]] bool saveSettings();
+    // Applies the compiled-in stylesheet. The QSS is the single source of the
+    // window's visual design; no per-widget inline styles.
+    void loadStyleSheet();
     void updateAuthUi();
     void setBusy(bool busy);
     void attemptSessionRestore();
@@ -64,6 +92,22 @@ private:
     [[nodiscard]] static QString formatMb(int mb);
     [[nodiscard]] static QString deviceId();
     [[nodiscard]] static QString deviceName();
+
+    // Launch panel state machine. refreshLaunchUi() is the single place that
+    // decides whether Play is enabled and what the panel says, so the reason a
+    // launch is blocked is always visible instead of failing mid-pipeline.
+    void refreshLaunchUi();
+    void refreshJavaStatus();
+    void refreshInstanceSelection();
+    void appendLaunchLog(const QString &line);
+    void startLaunch(const AuthSessionPtr &session);
+    void finishLaunch();
+    void showLaunchFailure(const QString &message);
+    // The instance selected in the list, or nullptr when none is selected.
+    [[nodiscard]] BaseInstance *selectedInstance() const;
+    // Persist a detected Java path on the instance so the next launch does not
+    // re-detect it. Only MinecraftInstance has a Java path.
+    static void persistJavaPath(BaseInstance *instance, const QString &javaPath);
 
     QString m_settingsPath;
     SettingsStore::Settings m_settings;
@@ -88,4 +132,29 @@ private:
     QLabel *m_authStatusLabel = nullptr;
     QLabel *m_statusLabel = nullptr;
     bool m_busy = false;
+
+    // Launch panel: instance list (injected, not owned), selector, Play button,
+    // step log, and the two state labels that explain why Play is blocked.
+    InstanceList *m_instanceList = nullptr;
+    QListView *m_instanceView = nullptr;
+    QPushButton *m_playButton = nullptr;
+    QLabel *m_launchStatusLabel = nullptr;
+    QLabel *m_javaStatusLabel = nullptr;
+    QLabel *m_instanceDetailLabel = nullptr;
+    QPlainTextEdit *m_launchLogView = nullptr;
+    std::function<QString()> m_javaResolver;
+
+    // Owned by the window while it runs; reset when the launch ends so a failed
+    // task cannot keep the panel in a "launching" state forever.
+    LaunchTask *m_launchTask = nullptr;
+    QString m_javaPath;
+    bool m_javaResolved = false;
+    bool m_launching = false;
+
+    // The last launch failure. refreshLaunchUi() is called again by
+    // finishLaunch(), which used to overwrite the error message with "ready to
+    // launch" a moment after the failure, so the player never saw why the game
+    // did not start. Keeping the message here makes it survive that refresh.
+    // It is cleared when a new launch starts or another instance is selected.
+    QString m_lastLaunchError;
 };

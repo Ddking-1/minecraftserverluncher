@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Launcher entry point. Instantiates the main window GUI and exercises the
-// core instance list so the module graph links.
+// Launcher entry point. Builds the instance list, hands it to the main window,
+// and keeps the CLI behaviour (--version, --filter) intact.
 #include <QApplication>
 #include <QDebug>
 #include <QDir>
@@ -55,6 +55,24 @@ std::unique_ptr<BaseInstance> makeInstance(const InstanceMetadata &meta, const Q
     return inst;
 }
 
+// The filter is a CLI convenience for narrowing what the window shows. The
+// window always receives a real InstanceList; when a filter is given, that
+// list holds only the matching instances.
+void applyFilter(InstanceList &list, const QString &filter)
+{
+    if (filter.isEmpty())
+        return;
+    for (int i = list.count() - 1; i >= 0; --i) {
+        BaseInstance *inst = list.at(i);
+        const bool matches = inst->id().contains(filter, Qt::CaseInsensitive)
+                             || inst->name().contains(filter, Qt::CaseInsensitive);
+        if (!matches) {
+            qInfo() << " - filtered out" << inst->id() << ":" << inst->name();
+            list.removeInstance(i);
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -66,9 +84,6 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral("MinecraftLauncher"));
     QCoreApplication::setApplicationVersion(LauncherVersion::kVersion);
 
-    MainWindow window;
-    window.show();
-
     const CliOptions options = parseArgs(app.arguments().mid(1));
 
     if (options.showVersion) {
@@ -77,9 +92,13 @@ int main(int argc, char *argv[])
         return 0;
     }
 
+    // The list must outlive the window: the window only holds a pointer to it.
+    // Declared first, destroyed last.
     InstanceList list;
     list.setInstancesDir(options.instancesDir);
     list.setInstanceFactory(&makeInstance);
+
+    MainWindow window;
 
     if (!list.loadList()) {
         // First run on a fresh machine: the instances directory does not exist
@@ -89,19 +108,19 @@ int main(int argc, char *argv[])
             qWarning() << "Could not load instances from" << options.instancesDir;
     }
 
+    applyFilter(list, options.filter);
+
     int shown = 0;
     for (int i = 0; i < list.count(); ++i) {
         BaseInstance *inst = list.at(i);
-        if (!options.filter.isEmpty()
-            && !inst->id().contains(options.filter, Qt::CaseInsensitive)
-            && !inst->name().contains(options.filter, Qt::CaseInsensitive)) {
-            continue;
-        }
         qInfo() << " -" << inst->id() << ":" << inst->name();
         ++shown;
     }
-
     qInfo() << "Loaded" << list.count() << "instance(s) from" << options.instancesDir
             << "- showing" << shown;
+
+    window.setInstanceList(&list);
+    window.show();
+
     return app.exec();
 }
