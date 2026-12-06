@@ -188,41 +188,11 @@ func (s *Server) Handler() http.Handler {
 		protected.HandleFunc("POST /api/v1/skin-files/{id}/active", s.SkinHandler.handleSetActiveSkin)
 	}
 
-	// ---- ADMIN routes (require X-Admin-Token) ----
+	// ---- ADMIN routes (shared token or admin.access, plus a per-route permission) ----
+	// The route table lives in admin_routes.go; mountAdminRoutes wires each
+	// route behind the outer admin gate and its own permission gate.
 	admin := http.NewServeMux()
-	admin.HandleFunc("POST /api/admin/hwid/ban", s.handleBanHWID)
-	admin.HandleFunc("POST /api/admin/hwid/unban", s.handleUnbanHWID)
-	admin.HandleFunc("GET /api/admin/hwid/bans", s.handleListHWIDBans)
-	admin.HandleFunc("GET /api/admin/users", s.handleAdminListUsers)
-	admin.HandleFunc("DELETE /api/admin/users/{id}", s.handleAdminDeleteUser)
-	admin.HandleFunc("POST /api/admin/users/{id}/minecraft-ban", s.handleAdminMinecraftBan)
-	admin.HandleFunc("GET /api/admin/users/{id}/roles", s.handleAdminUserRoles)
-	admin.HandleFunc("POST /api/admin/users/{id}/roles", s.handleAdminGrantRole)
-	admin.HandleFunc("DELETE /api/admin/users/{id}/roles/{role}", s.handleAdminRevokeRole)
-	admin.HandleFunc("POST /api/admin/users/{id}/permissions", s.handleAdminGrantPermission)
-	admin.HandleFunc("POST /api/admin/users/{id}/approve", s.handleAdminAccountApproval)
-	admin.HandleFunc("POST /api/admin/users/{id}/reset-password", s.handleAdminResetPassword)
-	admin.HandleFunc("POST /api/admin/users/{id}/ban", s.handleAdminBanUser)
-	admin.HandleFunc("POST /api/admin/users/{id}/unban", s.handleAdminUnbanUser)
-	admin.HandleFunc("POST /api/admin/users/{id}/kick", s.handleAdminKickUser)
-	admin.HandleFunc("POST /api/admin/users/{id}/mute", s.handleAdminMuteUser)
-	admin.HandleFunc("POST /api/admin/users/{id}/warn", s.handleAdminWarnUser)
-	admin.HandleFunc("POST /api/admin/users/{id}/unmute", s.handleAdminUnmuteUser)
-	admin.HandleFunc("GET /api/admin/users/{id}/details", s.handleAdminUserDetails)
-	admin.HandleFunc("GET /api/admin/ip-accounts", s.handleAdminIPAccounts)
-	admin.HandleFunc("GET /api/admin/bans", s.handleAdminListBans)
-	admin.HandleFunc("GET /api/admin/audit", s.handleAdminAudit)
-	admin.HandleFunc("DELETE /api/admin/bans/{id}", s.handleAdminDeleteBan)
-	admin.HandleFunc("POST /api/admin/skins/{id}/approve", s.handleAdminSkinApproval)
-	admin.HandleFunc("GET /api/admin/skins/pending", s.handleAdminListPendingSkins)
-	admin.HandleFunc("GET /api/admin/skins/rejected", s.handleAdminListRejectedSkins)
-	admin.HandleFunc("GET /api/admin/tripwires", s.handleAdminTripwires)
-	admin.HandleFunc("GET /api/admin/invites", s.handleAdminListInvites)
-	admin.HandleFunc("POST /api/admin/invites", s.handleAdminAddInvite)
-	admin.HandleFunc("DELETE /api/admin/invites/{id}", s.handleAdminRemoveInvite)
-	admin.HandleFunc("GET /api/admin/roles", s.handleAdminListRoles)
-	admin.HandleFunc("GET /api/admin/permissions", s.handleAdminListPermissions)
-	admin.HandleFunc("POST /api/server/start", s.handleStartServer)
+	s.mountAdminRoutes(admin, s.adminRoutes())
 
 	// Middleware-wrapped route groups. Admin routes only require the
 	// X-Admin-Token header; protected routes only require a bearer token.
@@ -278,15 +248,30 @@ func (s *Server) limitMiddleware(next http.Handler) http.Handler {
 	return s.limiter.HandlerMiddleware(next)
 }
 
-// adminAuthMiddleware requires a valid X-Admin-Token header. Requests without a
-// valid admin token receive 401 Unauthorized (or 404 if no admin token is
-// configured).
+// adminAuthMiddleware is the outer gate for the admin route group. It accepts
+// the shared deployment token (a superuser, not permission checked) or a bearer
+// token for an account holding admin.access, records the caller in the request
+// context, and then hands off. The per-route permission is enforced by
+// requireAdminPermission in admin_routes.go.
 func (s *Server) adminAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.adminAuthorized(w, r) {
+		principal, ok := s.resolveAdminCaller(r)
+		if !ok {
+			s.writeAdminGateFailure(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if !principal.SharedToken {
+			has, err := s.hasAdminAccess(principal.AccountID)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "internal error")
+				return
+			}
+			if !has {
+				writePermissionDenied(w, PermAdminAccess)
+				return
+			}
+		}
+		next.ServeHTTP(w, withAdminPrincipal(r, principal))
 	})
 }
 

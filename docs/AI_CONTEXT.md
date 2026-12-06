@@ -418,3 +418,30 @@ Branch: feat/advanced-admin-panel. Embedded static requires Go rebuild + server 
 ## 2026-11-21 - Overflow fix refinement
 
 Refined the large-number overflow fix on `feat/advanced-admin-panel`: `formatNumber` now inserts a ZWS after NBSP thousands separators, player detail balance uses it, `.kpi-card strong` gained wrap rules, and `.detail-showcase` stacks below 980 px. Verified at 1026x921 and 1324x931. Checks: go build/vet, go test ./web/, node --check pass.
+
+## 2026-12-06 - Admin permissions enforced server-side (fix/admin-permission-enforcement)
+
+The admin permission model is now real. `RequirePermission` used to be defined
+and never used; every `/api/admin/*` route sat behind one binary gate, so any
+admin credential could do anything. Now:
+
+- `server/api/admin_routes.go` is the single route -> permission table. Each
+  route names the permission it needs; `mountAdminRoutes` mounts it behind
+  `requireAdminPermission` and panics on an empty permission or a duplicate.
+  There is no per-handler admin check left to forget.
+- `server/api/rbac.go` defines the ten permission constants (identical to
+  `server/web/static/assets/js/core/permissions.js`), the `adminPrincipal`
+  context value, and `requireAdminPermission`.
+- The outer gate is `adminAuthMiddleware`: shared `X-Admin-Token` OR a bearer
+  account holding `admin.access`. A user admin then needs the route permission;
+  a denial is `403` with `code=permission_denied` and the permission name.
+- The shared token is a superuser and is not permission-checked (DECISION-012).
+  `adminAuthorized` remains only for `/api/v1/proxy/auth`.
+- The database seeds the ten real permissions instead of the single `admin`
+  one; the seeded roles match the UI exactly: `owner` holds all ten, `admin`
+  holds eight (no `accounts.delete`, no `server.manage`), `moderator` and
+  `support` hold the documented subsets. Seeding is idempotent and unlinks the
+  legacy `admin` grant.
+
+Not done: the admin UI still derives the displayed role client-side; that is
+presentation, and the backend now re-checks every action.

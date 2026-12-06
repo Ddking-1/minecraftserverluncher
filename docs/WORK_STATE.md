@@ -1,3 +1,49 @@
+## 2026-12-06 - Admin permission enforcement (fix/admin-permission-enforcement)
+
+Status: GREEN. Measured: `go build -buildvcs=false ./...` and `go vet ./...`
+exit 0, `go test -count=1 ./...` reports 10 packages `ok`.
+
+The defect: `server/api/rbac.go` had a working permission model (roles, a
+permission list, `HasPermissionFast`, `RequirePermission`), and `RequirePermission`
+was referenced by zero routes. All ~30 `/api/admin/*` routes sat behind one
+binary gate that accepted the shared token or any account with the `admin`
+permission/role. The ten permissions the admin UI renders were decoration.
+
+Pre-fix evidence, from the new test before the fix ran:
+`TestLegacyAdminPermissionIsNotAGlobalPass` reported
+`legacy admin permission delete = 200, want 403 (body map[status:deleted])`:
+an account holding only the legacy `admin` permission really did delete another
+account.
+
+The fix:
+- `server/api/admin_routes.go` is the single route -> permission table.
+  `mountAdminRoutes` mounts each route behind `requireAdminPermission` and
+  panics when a route has no permission or a duplicate, so a new admin route
+  cannot be added without a permission decision and cannot fall back to allow.
+- `adminAuthMiddleware` is still the outer gate. It records the caller
+  (`adminPrincipal`) and accepts either the shared token or an account holding
+  `admin.access`. `requireAdminPermission` then checks the route's permission,
+  unless the caller is the shared token.
+- `adminAuthorized` survives for the public `/api/v1/proxy/auth` endpoint, which
+  the Velocity plugin calls with the shared token. It no longer appears inside
+  any admin handler: the per-handler checks were removed so the table is the only
+  gate.
+- 403 body is stable: `error`, `code=permission_denied`, `permission`.
+- Database seed: ten real permissions, seeded roles matching the UI exactly.
+  `owner` holds all ten; `admin` holds eight (no `accounts.delete`,
+  no `server.manage`); `moderator` and `support` hold the UI subsets. Idempotent,
+  and the legacy `admin` permission grant is removed.
+
+The shared-token decision (`X-Admin-Token` stays a superuser) is DECISION-012.
+
+Not done here: the admin UI still derives the displayed role from
+`permissions.js`; no per-account permission grant path beyond the existing
+`user:<id>` role mechanism was added. Invite routes map to `accounts.delete`
+because the UI permission list has no invite permission.
+
+Next step: the remaining admin items in `docs/BACKLOG.md` (the A3 entry this
+change closes), or DECISION-010 token transport.
+
 ## 2026-12-06 - Velocity authorization lifecycle fixed (fix/velocity-plugin-hardening)
 
 Status: GREEN. Measured, not asserted: `./gradlew clean build` in `velocity/`

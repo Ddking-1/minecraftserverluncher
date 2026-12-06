@@ -1,6 +1,8 @@
-// Account administration endpoints (user-level, beyond HWID bans). All routes
-// require the admin token via adminAuthorized and are disabled when no admin
-// token is configured.
+// Account administration endpoints (user-level, beyond HWID bans).
+//
+// Authentication and authorization are not handled here: every route is mounted
+// through adminRoutes() in admin_routes.go, which applies the shared admin gate
+// and the route's own permission. Handlers assume the caller already passed it.
 package api
 
 import (
@@ -18,9 +20,6 @@ import (
 
 // handleAdminListUsers handles GET /api/admin/users with search + pagination.
 func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
@@ -63,9 +62,6 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 
 // handleAdminDeleteUser handles DELETE /api/admin/users/{id}.
 func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -93,9 +89,6 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func (s *Server) handleAdminListInvites(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	invites, err := s.db.ListInvites()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -113,9 +106,6 @@ func (s *Server) handleAdminListInvites(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAdminAddInvite(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	var req struct {
 		Identifier string `json:"identifier"`
 	}
@@ -138,9 +128,6 @@ func (s *Server) handleAdminAddInvite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminRemoveInvite(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid invite id")
@@ -158,9 +145,6 @@ func (s *Server) handleAdminRemoveInvite(w http.ResponseWriter, r *http.Request)
 // ---------------------------------------------------------------------------
 
 func (s *Server) handleAdminMinecraftBan(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -192,9 +176,6 @@ func (s *Server) handleAdminMinecraftBan(w http.ResponseWriter, r *http.Request)
 // ---------------------------------------------------------------------------
 
 func (s *Server) handleAdminListRoles(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	roles, err := s.db.ListRoles()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -208,9 +189,6 @@ func (s *Server) handleAdminListRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminListPermissions(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	perms, err := s.db.ListPermissions()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -224,9 +202,6 @@ func (s *Server) handleAdminListPermissions(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleAdminGrantRole(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -257,9 +232,6 @@ func (s *Server) handleAdminGrantRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminRevokeRole(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -285,9 +257,6 @@ func (s *Server) handleAdminRevokeRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminUserRoles(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -306,9 +275,6 @@ func (s *Server) handleAdminUserRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminGrantPermission(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -355,9 +321,6 @@ func (s *Server) handleAdminGrantPermission(w http.ResponseWriter, r *http.Reque
 
 // handleAdminAccountApproval sets the approved flag for an account.
 func (s *Server) handleAdminAccountApproval(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -382,9 +345,6 @@ func (s *Server) handleAdminAccountApproval(w http.ResponseWriter, r *http.Reque
 
 // handleAdminSkinApproval sets the approval flag for a skin file id.
 func (s *Server) handleAdminSkinApproval(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id := r.PathValue("id")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "invalid skin id")
@@ -410,9 +370,6 @@ func (s *Server) handleAdminSkinApproval(w http.ResponseWriter, r *http.Request)
 
 // handleAdminTripwires lists recent tripwire (tamper/anomaly) events.
 func (s *Server) handleAdminTripwires(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	events, err := s.db.ListTripwireEvents(200)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -425,9 +382,6 @@ func (s *Server) handleAdminTripwires(w http.ResponseWriter, r *http.Request) {
 // stores its bcrypt hash, revokes all sessions and returns the temp password
 // once (the caller must show it to the admin).
 func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -465,9 +419,6 @@ func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request
 
 // handleAdminAudit returns the immutable audit log.
 func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
 		limit = 200
@@ -493,9 +444,6 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 
 // handleAdminListPendingSkins returns skin files pending approval.
 func (s *Server) handleAdminListPendingSkins(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	pending, err := s.db.ListPendingSkinFiles()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -515,9 +463,6 @@ func (s *Server) handleAdminListPendingSkins(w http.ResponseWriter, r *http.Requ
 
 // handleAdminListRejectedSkins returns skin files an admin rejected (blacklist).
 func (s *Server) handleAdminListRejectedSkins(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	ids, err := s.db.ListRejectedSkinFiles()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")

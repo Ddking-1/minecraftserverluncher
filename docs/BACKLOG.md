@@ -14,9 +14,11 @@ A1. XSS hardening in `web/static/admin.html` — replace `innerHTML` table
 A2. Decompression-bomb guard in `server/skins/processor.go` — call
     `image.DecodeConfig` and reject oversized dimensions BEFORE full decode in
     both `ProcessSkin` and `ExtractAvatarHead`.
-A3. Ensure admin endpoints enforce `RequirePermission("admin")` in addition to
+A3. ~~Ensure admin endpoints enforce `RequirePermission("admin")` in addition to
     `adminAuthorized` (finer-grained, per-user RBAC), while keeping the shared
-    token path working.
+    token path working.~~ DONE 2026-12-06 on `fix/admin-permission-enforcement`:
+    per-route permissions from the explicit table in `server/api/admin_routes.go`,
+    shared token kept as the deployment superuser (DECISION-012).
 A4. Add a Content-Security-Policy + X-Frame-Options + X-Content-Type-Options
     header middleware for served web assets.
 A5. Sanitize `X-Request-Id` (already done) — verify no other header is

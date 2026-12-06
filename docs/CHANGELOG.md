@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### Admin permission enforcement (2026-12-06, branch `fix/admin-permission-enforcement`)
+
+- Security fix: every `/api/admin/*` and `/api/server/*` route now requires a
+  specific permission server-side. Before this change `RequirePermission` was
+  referenced by zero routes and all ~30 admin endpoints sat behind a single
+  binary gate, so any admin credential could do everything. Measured defect: a
+  user whose only grant was the legacy permission named `admin` could
+  `DELETE /api/admin/users/{id}` and got `200` with `{"status":"deleted"}`.
+- New `server/api/admin_routes.go` holds the whole route -> permission map as one
+  explicit table. `mountAdminRoutes` panics on a route with no permission, so a
+  new admin route cannot ship without a permission decision.
+- New per-route gate `requireAdminPermission`. The shared `X-Admin-Token` is a
+  deployment superuser and short-circuits the check (DECISION-012); a bearer
+  caller must both hold `admin.access` (outer gate) and the route's permission.
+- A denied user gets `403` with a stable body
+  `{"error":"insufficient permissions","code":"permission_denied","permission":"..."}`
+  so the UI can tell "not allowed" from "not signed in" (`401`).
+- Seed replaced: the single `admin` permission is replaced by the ten names the
+  admin UI renders (`admin.access`, `accounts.view`, `accounts.delete`,
+  `players.ban`, `players.kick`, `players.mute`, `skins.approve`,
+  `roles.assign`, `server.manage`, `audit.view`). The seeded roles match the UI
+  exactly: `owner` holds all ten, `admin` holds eight (login, read, moderation,
+  skins, roles, audit), `moderator` and `support` hold the documented subsets.
+  `accounts.delete` and `server.manage` are owner-only. Seeded with
+  `INSERT OR IGNORE`, so an existing database upgrades in place. The legacy
+  `admin` permission row is kept but unlinked, so it grants nothing.
+- The per-handler `adminAuthorized` calls were removed; the routes are mounted
+  once through the table, and the gate can no longer be forgotten in a handler.
+- Tests, written first: `TestLegacyAdminPermissionIsNotAGlobalPass`,
+  `TestAdminPermissionGateDeniesLowPrivilegeDelete`,
+  `TestAdminGateDeniesAccountWithoutAdminAccess`,
+  `TestAdminRolePermissionsStayScoped`, `TestAdminPermissionDeniedBodyIsStable`,
+  `TestAdminRoutePermissionMap`, `TestEveryAdminRouteHasAPermission`,
+  `TestAdminRouteRegistryRejectsMissingPermission`,
+  `TestStaticAdminTokenReachesEveryAdminRoute`,
+  `TestSeededRolesCoverTheUIPermissionModel`, plus
+  `TestSeededPermissionModelMatchesTheAdminUI` and
+  `TestLegacyAdminPermissionDatabaseUpgrades` in `server/database`.
+- Measured: `go build -buildvcs=false ./...` and `go vet ./...` exit 0,
+  `go test -count=1 ./...` reports 10 packages `ok`.
+- Open: the UI still resolves roles client-side from `permissions.js`; it is
+  presentation and the backend now re-checks. Invite management maps to
+  `accounts.delete` because the UI model has no invite permission yet.
+
 ### Velocity plugin authorization lifecycle fix (2026-12-06, branch `fix/velocity-plugin-hardening`)
 
 - Security and leak fix: the plugin kept `Set<UUID> authorized` and never removed

@@ -503,3 +503,56 @@ Affected files:
 Reversible: yes
 
 Legal review required: no
+
+### DECISION-012 - The shared admin token is a deployment superuser; user admins are permission-checked
+
+Date: 2026-12-06
+
+Status: ACCEPTED
+
+Decision:
+`X-Admin-Token` keeps full access to every admin route and is not
+permission-checked. A bearer-token admin must hold `admin.access` to enter the
+admin area and the specific route permission to act. Every admin route declares
+its permission in `server/api/admin_routes.go`; a route with no permission
+refuses to mount.
+
+Reason:
+The shared token is a deployment credential used by operators, the CLI, tests
+and the Velocity plugin's proxy-auth call. It is not a user and has no
+`account_roles` rows, so it cannot be expressed in the role model; pretending
+otherwise would require a synthetic account or a special-case role, both of which
+are larger and less honest than saying "this is root". The per-route permission
+therefore short-circuits for it. A user account, which can be granted any subset
+of the ten permissions, is checked at both the outer (`admin.access`) and inner
+(route permission) gates.
+
+Alternatives:
+- Permission-check the shared token: rejected, it has no account to check and
+  inventing one would make the audit trail lie about who acted.
+- Remove the shared token entirely: rejected in this task, the proxy-auth
+  endpoint and deployment tooling depend on it; that removal is a separate
+  change with its own migration.
+- Leave the shared token as the only admin credential: rejected, that is the
+  defect this task fixes.
+
+Consequences:
+- Any holder of the shared token can do everything. Treat it as root: rotate it,
+  keep it out of the UI bundle, do not hand it to support staff.
+- A compromised user admin is limited to its granted permissions; a compromised
+  shared token is not. The 403 body
+  (`code=permission_denied`, `permission=...`) names the missing permission so
+  the UI can explain the denial.
+- The route table is the review point. Adding an admin route without a
+  permission panics at mount time, so the model cannot silently regress to the
+  old binary gate.
+- `adminAuthorized` remains only for `/api/v1/proxy/auth`, which is outside the
+  admin group and is called by the proxy with the shared token.
+
+Affected files:
+`server/api/admin_routes.go`, `server/api/rbac.go`, `server/api/admin.go`,
+`server/api/router.go`, `server/database/accounts.go`, `docs/SECURITY.md`
+
+Reversible: yes
+
+Legal review required: no

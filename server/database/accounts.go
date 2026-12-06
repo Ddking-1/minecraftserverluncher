@@ -402,13 +402,78 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
 			return fmt.Errorf("database: seed role %s: %w", r.name, err)
 		}
 	}
-	if _, err := db.sql.Exec(`INSERT OR IGNORE INTO permissions (name, description, created_at) VALUES ('admin', 'Administrator permission', ?)`, nowText()); err != nil {
-		return fmt.Errorf("database: seed admin permission: %w", err)
+	// Seed the ten permissions the admin UI renders. They are the server-side
+	// authority for the same names in
+	// server/web/static/assets/js/core/permissions.js. INSERT OR IGNORE keeps
+	// this an in-place upgrade for an existing database.
+	for _, p := range seedPermissions {
+		if _, err := db.sql.Exec(
+			`INSERT OR IGNORE INTO permissions (name, description, created_at) VALUES (?, ?, ?)`,
+			p.name, p.description, nowText(),
+		); err != nil {
+			return fmt.Errorf("database: seed permission %s: %w", p.name, err)
+		}
 	}
-	// Link the admin permission to the admin role.
-	_, _ = db.sql.Exec(`INSERT OR IGNORE INTO role_permissions (role_id, permission_id)
-		SELECT r.id, p.id FROM roles r, permissions p WHERE r.name='admin' AND p.name='admin'`)
+	// The legacy single permission named "admin" is no longer issued by the
+	// seed and grants nothing. Its permission row is left in place (removing an
+	// operator's data row is not this migration's job), but its role grants are
+	// removed: they would otherwise look like a held permission while
+	// authorizing nothing.
+	if _, err := db.sql.Exec(`DELETE FROM role_permissions
+		WHERE permission_id IN (SELECT id FROM permissions WHERE name = 'admin')`); err != nil {
+		return fmt.Errorf("database: unlink legacy admin permission: %w", err)
+	}
+	for role, perms := range seedRolePermissions {
+		for _, perm := range perms {
+			if _, err := db.sql.Exec(`INSERT OR IGNORE INTO role_permissions (role_id, permission_id)
+				SELECT r.id, p.id FROM roles r, permissions p WHERE r.name = ? AND p.name = ?`,
+				role, perm,
+			); err != nil {
+				return fmt.Errorf("database: seed role %s permission %s: %w", role, perm, err)
+			}
+		}
+	}
 	return nil
+}
+
+// seedPermissions mirrors PERMISSIONS in
+// server/web/static/assets/js/core/permissions.js. That file is presentation;
+// this list is the authority the API checks. Keep the two names identical.
+var seedPermissions = []struct{ name, description string }{
+	{"admin.access", "Admin panel access"},
+	{"accounts.view", "View accounts and their basic data"},
+	{"accounts.delete", "Permanently delete accounts"},
+	{"players.ban", "Ban and unban players"},
+	{"players.kick", "Kick online players"},
+	{"players.mute", "Mute, unmute and warn players"},
+	{"skins.approve", "Approve or reject uploaded skins"},
+	{"roles.assign", "Assign roles and permissions"},
+	{"server.manage", "Manage server-level settings"},
+	{"audit.view", "Read the administrative audit log"},
+}
+
+// seedRolePermissions mirrors ROLES in the same UI file exactly. In particular
+// the seeded admin role does NOT hold accounts.delete: deletion is reserved for
+// owner (or the shared token), which is the model the UI states. An operator who
+// wants a different split changes the grants; the permissions are the authority,
+// not the role names.
+var seedRolePermissions = map[string][]string{
+	"owner": {
+		"admin.access", "accounts.view", "accounts.delete", "players.ban",
+		"players.kick", "players.mute", "skins.approve", "roles.assign",
+		"server.manage", "audit.view",
+	},
+	"admin": {
+		"admin.access", "accounts.view", "players.ban", "players.kick",
+		"players.mute", "skins.approve", "roles.assign", "audit.view",
+	},
+	"moderator": {
+		"admin.access", "accounts.view", "players.ban", "players.kick",
+		"players.mute", "skins.approve",
+	},
+	"support": {
+		"admin.access", "accounts.view", "players.mute",
+	},
 }
 
 const timeLayout = time.RFC3339Nano

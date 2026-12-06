@@ -11,9 +11,6 @@ import (
 )
 
 func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -177,9 +174,6 @@ func distinctIPsForAccount(db *database.DB, accountID int64, days int) []string 
 }
 
 func (s *Server) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -219,9 +213,6 @@ func (s *Server) handleAdminUnbanUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminUserDetails(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid user id")
@@ -271,9 +262,6 @@ func (s *Server) handleAdminUserDetails(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAdminIPAccounts(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	ip := strings.TrimSpace(r.URL.Query().Get("ip"))
 	if ip == "" {
 		writeError(w, http.StatusBadRequest, "ip required")
@@ -292,9 +280,6 @@ func (s *Server) handleAdminIPAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminListBans(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
 		limit = 200
@@ -326,9 +311,6 @@ func (s *Server) handleAdminListBans(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminDeleteBan(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		writeError(w, http.StatusBadRequest, "invalid ban id")

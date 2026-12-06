@@ -287,9 +287,6 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 // token is configured (AUTH_ADMIN_TOKEN); requests must present it in the
 // X-Admin-Token header. It never echoes command output to the client.
 func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request) {
-	if !s.adminAuthorized(w, r) {
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()

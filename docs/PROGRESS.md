@@ -1,5 +1,32 @@
 # PROGRESS
 
+## 2026-12-06 23:00 - ADMIN PERMISSION ENFORCEMENT
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: fix/admin-permission-enforcement
+Task: Make the backend enforce the permissions the admin UI displays. Map every
+admin route to the permission it needs, fail closed on an unmapped route, keep
+the shared admin token working, and document the superuser decision.
+Started: 2026-12-06
+Completed: 2026-12-06
+Files:
+- server/api/admin_routes.go (new: route -> permission table + mountAdminRoutes)
+- server/api/rbac.go (permission constants, adminPrincipal, requireAdminPermission, stable 403 body)
+- server/api/admin.go (adminAuthorized kept for proxy auth only; inner gates removed)
+- server/api/router.go (admin group mounted from the table; adminAuthMiddleware records the principal)
+- server/api/admin_users.go, admin_bans.go, admin_moderation.go, handlers.go (removed per-handler adminAuthorized)
+- server/database/accounts.go (ten-permission seed, staff role subsets, legacy unlink)
+- server/api/admin_permissions_test.go, admin_route_registry_test.go (new)
+- server/database/admin_permission_seed_test.go (new)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md, AI_CONTEXT.md, SECURITY.md, DECISIONS.md, BACKLOG.md
+Tests: `go build -buildvcs=false ./...` 0, `go vet ./...` 0,
+`go test -count=1 ./...` 10 packages ok. New tests written first; the
+pre-fix run of TestLegacyAdminPermissionIsNotAGlobalPass showed
+`legacy admin permission delete = 200, want 403 (body map[status:deleted])`.
+Current status: complete and pushed. Remaining: the admin UI still derives the
+displayed role from permissions.js (presentation only, backend now re-checks).
+Manual user actions: none.
+
 ## Initial state
 
 The project requirements have been collected.
