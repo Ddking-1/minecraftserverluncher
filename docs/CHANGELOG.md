@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+### Launcher application shell: logging, update check, one launch path (2026-12-06, branch `feat/launcher-app-shell`)
+
+- The repository had well-tested modules and no application that used them.
+  `RotatingFileLogger` had zero production references and `UpdateManager`
+  (which verifies an HMAC-signed manifest) was never constructed outside its
+  test. New `launcher/app/AppStartup.{h,cpp}` is the missing wiring: it installs
+  a `qInstallMessageHandler` that writes every message to a rotating log file,
+  and it starts the update check without ever blocking the window.
+- `launcher/app/UpdateManagerSource.{h,cpp}` adapts the tested `UpdateManager`
+  to a tiny `UpdateSource` interface, so `AppStartup` and `main.cpp` do not have
+  to know about network or HMAC details.
+- `main.cpp` is now the composition root it claims to be: `--version` returns
+  before any logging or network, then file logging is installed, then the
+  instance list is built, then the update check starts, then the window shows.
+  The update signing key comes from `MCSERVER_UPDATE_SIGNING_KEY`; with no key
+  the check is skipped and logged as skipped, because every unsigned manifest
+  would be rejected anyway. No key is in the repository.
+- The update result is shown in the status line (`showUpdateAvailable` /
+  `showUpdateCheckFailed`), not as a startup modal. A failed check logs the
+  technical reason and tells the player the launcher still works.
+- The dead launch path is gone. `game/MinecraftLauncher.{h,cpp}` built a
+  command line of `-cp net.minecraft.client.main.Main` (a classpath that is
+  actually a main class) and put the session token on the command line as
+  `--accessToken`. Nothing called it from production code; only a test did. It is
+  deleted, and the "raw English must never reach the player" coverage moved to
+  `GameLauncher`, which is the launcher the pipeline's environment handling is
+  modelled on. `--accessToken` in `LauncherPartLaunch` is the fixed `<redacted>`
+  sentinel; the real token travels only in `MCSERVER_SESSION_TOKEN`.
+- `--version` printed nothing before this branch, on master too: the flag went
+  through `qInfo`, and Qt's default handler did not reach the console of this
+  build. It now writes to stdout directly, so `MinecraftLauncher.exe --version`
+  prints `MinecraftServerLauncher 0.1.0 (development)`.
+
+Tests: new `app_startup` suite (26 checks) covers log creation in a directory
+that does not exist, all three severities reaching the file, rotation bounded by
+`maxBytes`, a silent update source not blocking and a null source being a no-op,
+results reaching the callbacks, and the default log path. Mutation-checked:
+replacing the log write with a no-op makes six assertions fail. `ctest` is 36/36
+(35 before). `friendly_error_paths` was rewritten against `GameLauncher`
+because its old subject no longer exists.
+
+Not done here: no crash-reporter dialog wiring (the dialog exists but nothing
+calls it from a fatal path), no automatic update download, and the log file is
+not yet attached to anything automatically.
+
 ### Native classifier reads the file name, not the whole path (2026-12-06, branch `fix/native-classifier-scope`)
 
 - `classifyNativesPath` used `QString::contains` on the full metadata path. A

@@ -55,6 +55,26 @@ an instance, so Play still needs a `version.json` declaring `libraries` and
 `asset_index`; native extraction and the DECISION-010 client mod are still
 open.
 
+**Update 2026-12-06 (`fix/native-extraction`, `fix/native-classifier-scope`):**
+native extraction is real. `ExtractNatives` unpacks the resolved native jars
+with `QZipReader`, host-classified through `NativePlatform`; entry names, sizes
+and destinations are checked against untrusted archive content, and a traversal
+entry is rejected by test. The classifier now reads the **file name only**,
+because a directory segment containing `-natives-windows` used to decide the
+platform of the file inside it. CTest is 35/35 at that point.
+
+**Update 2026-12-07 (`feat/launcher-app-shell`):** the launcher is now an
+application and not only a set of modules. `app/AppStartup` installs a
+`qInstallMessageHandler` that writes every `qInfo`/`qWarning` to
+`<AppData>/launcher.log` through `RotatingFileLogger`, and starts the update
+check without blocking the window; `app/UpdateManagerSource` adapts the tested
+`UpdateManager`. `main.cpp` is the composition root. The dead
+`game/MinecraftLauncher` (hardcoded classpath, token on the command line) is
+deleted. `--version` used to print nothing even on master; it now writes to
+stdout directly. CTest is 36/36. Still open: crash reporting is not wired from a
+fatal path, there is no automatic update download, nothing downloads or creates
+an instance, and the DECISION-010 client mod does not exist.
+
 ## Web frontend foundation (task branch, 2026-11-18)
 
 An alpha web UI now lives in `server/web/static` and is embedded by

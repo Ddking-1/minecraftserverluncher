@@ -918,6 +918,25 @@ void MainWindow::showStatus(const QString &message)
         m_statusLabel->setText(message);
 }
 
+void MainWindow::showUpdateAvailable(const QString &version)
+{
+    // Deliberately not a modal: an update must not stand between the player and
+    // the Play button at startup.
+    showStatus(tr("Új verzió érhető el: %1. A frissítés a következő indításkor "
+                  "települ.")
+                   .arg(version));
+    qInfo() << "update available:" << version;
+}
+
+void MainWindow::showUpdateCheckFailed(const QString &reason)
+{
+    // The technical reason belongs in the log; the status line says only that
+    // the check did not run, so the player does not think the launcher is stale.
+    showStatus(tr("A frissítés-ellenőrzés nem sikerült. A launcher ettől még "
+                  "használható."));
+    qWarning() << "update check failed:" << reason;
+}
+
 void MainWindow::setInstanceList(InstanceList *list)
 {
     if (m_instanceList == list)

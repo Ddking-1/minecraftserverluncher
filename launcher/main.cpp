@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Launcher entry point. Builds the instance list, hands it to the main window,
-// and keeps the CLI behaviour (--version, --filter) intact.
+// Launcher entry point. The composition root: install file logging, start the
+// update check, build the instance list, hand it to the main window, and keep
+// the CLI behaviour (--version, --filter).
+#include <cstdio>
+
 #include <QApplication>
 #include <QDebug>
 #include <QDir>
 #include <QStringList>
 
+#include "app/AppStartup.h"
+#include "app/UpdateManagerSource.h"
 #include "core/InstancePersistence.h"
 #include "core/BaseInstance.h"
 #include "core/InstanceList.h"
 #include "core/Version.h"
 #include "minecraft/MinecraftInstance.h"
-#include "game/MinecraftLauncher.h"
 #include "gui/MainWindow.h"
 
 namespace {
@@ -86,11 +90,29 @@ int main(int argc, char *argv[])
 
     const CliOptions options = parseArgs(app.arguments().mid(1));
 
+    // --version must stay a pure CLI call: no log file, no network, no window.
     if (options.showVersion) {
-        qInfo().noquote() << LauncherVersion::kName << LauncherVersion::kVersion
-                          << "(" << LauncherVersion::kBuildInfo << ")";
+        // Written to stdout directly instead of through qInfo. Qt's default
+        // message handler does not reach the console of this Windows build (the
+        // output was silently empty), and a CLI flag whose only job is to print
+        // one line must not depend on the logging backend.
+        const QByteArray line = QStringLiteral("%1 %2 (%3)\n")
+                                    .arg(QLatin1String(LauncherVersion::kName),
+                                         QLatin1String(LauncherVersion::kVersion),
+                                         QLatin1String(LauncherVersion::kBuildInfo))
+                                    .toUtf8();
+        std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
+        std::fflush(stdout);
         return 0;
     }
+
+    // From here on the launcher is a GUI application, so every qInfo/qWarning
+    // in every module goes to a rotating log file the player can send in a crash
+    // report. Installed before the window is built so early warnings are kept.
+    const QtMessageHandler previousHandler =
+        AppStartup::installFileLogging(AppStartup::defaultLogPath());
+    Q_UNUSED(previousHandler);
+    qInfo() << "launcher starting" << LauncherVersion::kVersion;
 
     // The list must outlive the window: the window only holds a pointer to it.
     // Declared first, destroyed last.
@@ -120,6 +142,28 @@ int main(int argc, char *argv[])
             << "- showing" << shown;
 
     window.setInstanceList(&list);
+
+    // The update check runs through UpdateManager (HMAC-verified manifest) but
+    // only when a signing key was supplied by the build configuration. Without a
+    // key every manifest is rejected, so checking would only be noise. The key
+    // is read from the environment of the build, never hardcoded in the repo.
+    {
+        const QString signingKey = qEnvironmentVariable("MCSERVER_UPDATE_SIGNING_KEY");
+        if (signingKey.isEmpty()) {
+            qInfo() << "update check skipped: no signing key configured";
+        } else {
+            auto *source = new UpdateManagerSource(&window);
+            source->setEndpoints(window.backendUrl(), LauncherVersion::kVersion);
+            source->setSigningKey(signingKey);
+            AppStartup::startUpdateCheck(
+                source,
+                [&window](const QString &version, const QString &, const QString &, bool) {
+                    window.showUpdateAvailable(version);
+                },
+                [&window](const QString &reason) { window.showUpdateCheckFailed(reason); });
+        }
+    }
+
     window.show();
 
     return app.exec();

@@ -65,6 +65,11 @@ public slots:
     // QMetaObject::invokeMethod, which is how the offscreen tests "click" Play.
     void onPlayClicked();
 
+    // Startup update check results. Shown in the status line, never as a modal
+    // during startup: a failed check must not block or interrupt the window.
+    void showUpdateAvailable(const QString &version);
+    void showUpdateCheckFailed(const QString &reason);
+
 private slots:
     void onSaveBackendUrl();
     void onLoginClicked();

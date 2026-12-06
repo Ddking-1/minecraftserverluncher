@@ -282,7 +282,8 @@ add_test(NAME friendly_error COMMAND test_friendly_error)
 # plain Hungarian explanation instead of their raw English text.
 add_executable(test_friendly_error_paths
     tests/test_friendly_error_paths.cpp
-    game/MinecraftLauncher.cpp
+    core/GameLauncher.cpp
+    game/JavaDetector.cpp
     core/UpdateManager.cpp
     core/UpdateManagerHMAC.cpp
     core/FriendlyError.cpp
@@ -312,7 +313,12 @@ add_executable(MinecraftLauncher
     core/FileIntegrity.cpp
     core/HWIDExtractor.cpp
     game/JavaDetector.cpp
-    game/MinecraftLauncher.cpp
+    # The dead launch path (hardcoded classpath, token on the command line) is
+    # gone. LauncherPartLaunch is the only way a game starts.
+    app/AppStartup.cpp
+    app/UpdateManagerSource.cpp
+    core/UpdateManager.cpp
+    core/UpdateManagerHMAC.cpp
     minecraft/MinecraftInstance.cpp
     minecraft/PackProfile.cpp
     minecraft/ModScanner.cpp
@@ -527,9 +533,25 @@ target_link_libraries(test_extract_natives PRIVATE
     launcher_minecraft Qt6::Core Qt6::CorePrivate)
 add_test(NAME extract_natives COMMAND test_extract_natives)
 
+# Startup wiring: every qInfo/qWarning must reach a rotating log file, and the
+# update check must never block the window. Tested here rather than trusted,
+# because this code runs before the window exists.
+add_executable(test_app_startup
+    tests/test_app_startup.cpp
+    app/AppStartup.cpp
+    app/UpdateManagerSource.cpp
+    core/RotatingFileLogger.cpp
+    core/UpdateManager.cpp
+    core/UpdateManagerHMAC.cpp
+    core/FriendlyError.cpp
+)
+target_include_directories(test_app_startup PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_app_startup PRIVATE Qt6::Core Qt6::Network)
+add_test(NAME app_startup COMMAND test_app_startup)
+
 # These two targets are defined after LAUNCHER_TEST_TARGETS, so apply the same
 # warnings-as-errors gate here explicitly.
-foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_natives)
+foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_natives test_app_startup)
     if(MSVC)
         target_compile_options(${_late_test} PRIVATE /W4 /WX)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")

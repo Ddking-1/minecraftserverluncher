@@ -1,3 +1,57 @@
+## 2026-12-06 - Launcher application shell (feat/launcher-app-shell)
+
+Status: GREEN. Measured: `cmake --build build-sync` clean under
+`-Wall -Wextra -Werror`, `ctest` 36/36 (35 before), the new `app_startup` suite
+prints `all checks passed`, `friendly_error_paths` prints `all checks passed`,
+and `MinecraftLauncher.exe --version` prints
+`MinecraftServerLauncher 0.1.0 (development)`.
+
+The finding: this repository had well-tested modules and no application using
+them. Measured on `master` before this branch, `RotatingFileLogger` had no
+production caller and `UpdateManager` was never constructed outside its test, so
+the HMAC verification of the update manifest had never run in the product.
+
+What was built:
+- `app/AppStartup.{h,cpp}`: `installFileLogging()` installs a
+  `qInstallMessageHandler` that appends `timestamp LEVEL message` lines to
+  `<AppData>/launcher.log` through the tested `RotatingFileLogger`. The handler
+  takes a mutex (it can be called from worker threads) and creates the directory
+  first, so the first line is not lost. `startUpdateCheck()` connects the
+  callbacks and returns; it never waits for the network.
+- `app/UpdateManagerSource.{h,cpp}`: adapter from `UpdateManager` to a small
+  `UpdateSource` interface, so neither `AppStartup` nor `main.cpp` knows about
+  HTTP or signing.
+- `main.cpp` is the composition root: `--version` returns before logging or
+  network, then logging is installed, then the instance list, then the update
+  check, then `show()`. The result goes to the status line, never a startup
+  modal.
+
+Signing key: read from `MCSERVER_UPDATE_SIGNING_KEY` at runtime. With no key the
+check is skipped and that fact is logged; every unsigned manifest would be
+rejected, so running the check would only produce a misleading failure. No key
+is stored in the repository, and none is required for the launcher to work.
+
+Dead code removed: `game/MinecraftLauncher.{h,cpp}`. It assembled
+`-cp net.minecraft.client.main.Main` (a main class used as a classpath) and put
+the session token on the command line. No production code called it. Its test
+coverage was rewritten against `GameLauncher`, which is the real process
+launcher and keeps the token in the environment; the sentinel
+`--accessToken <redacted>` in `LauncherPartLaunch` is unchanged and tested.
+
+Bug found and fixed: `--version` printed nothing, on master as well. The flag
+went through `qInfo` and Qt's default handler did not reach the console of this
+Windows build. It now writes to stdout directly.
+
+Not done here: crash reporting is not wired from a fatal path (the
+`CrashReportDialog` exists and is opened from a button only), there is no
+automatic update download, and the log is not attached to the crash report
+automatically. Those are the next honest steps, not regressions.
+
+Visual verification: not applicable; no window layout changed.
+
+Next step: wire `qFatal`/uncaught exceptions through `CrashReportDialog` with the
+log file pre-filled, then make the update check offer the download.
+
 ## 2026-12-06 - Native classifier scope (fix/native-classifier-scope)
 
 Status: GREEN. Measured: `ctest` 35/35 on the merged master, and the

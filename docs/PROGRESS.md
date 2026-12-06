@@ -1,5 +1,51 @@
 ﻿# PROGRESS
 
+## 2026-12-06 — LAUNCHER APPLICATION SHELL
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: feat/launcher-app-shell
+Task: Turn the launcher into an application that owns its subsystems: file
+logging, the startup update check, and one launch path instead of two.
+Started: 2026-12-06
+Completed: 2026-12-07
+Files:
+- launcher/app/AppStartup.h, app/AppStartup.cpp (new: message handler + update check wiring)
+- launcher/app/UpdateManagerSource.h, app/UpdateManagerSource.cpp (new: UpdateManager adapter)
+- launcher/main.cpp (composition root: logging, update check, --version fix, dead include removed)
+- launcher/gui/MainWindow.h, gui/MainWindow.cpp (showUpdateAvailable / showUpdateCheckFailed)
+- launcher/game/MinecraftLauncher.h, game/MinecraftLauncher.cpp (deleted)
+- launcher/tests/test_app_startup.cpp (new, 26 checks)
+- launcher/tests/test_friendly_error_paths.cpp (retargeted from the deleted launcher to GameLauncher)
+- launcher/CMakeLists.txt (new target, removed the dead translation units)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md, AI_CONTEXT.md
+Tests: `cmake --build build-sync` clean under `-Wall -Wextra -Werror`; `ctest`
+reports 36/36 passed (35 before). `test_app_startup` prints `all checks passed`;
+`test_friendly_error_paths` prints `all checks passed`. Mutation test: replacing
+the log write in the handler with a no-op makes six `app_startup` assertions
+fail, so the suite measures the wiring and not the build. Behaviour check:
+`MinecraftLauncher.exe --version` prints `MinecraftServerLauncher 0.1.0
+(development)` and exits 0.
+Problem: the repository contained tested modules and no application that used
+them. `RotatingFileLogger` had no production caller; `UpdateManager`, which
+verifies an HMAC-signed update manifest, had never been constructed in the
+product. Separately, `--version` printed nothing at all, on master too, because
+it logged through `qInfo` and Qt's default handler did not reach this build's
+console.
+Fix: `app/AppStartup` installs the file log and starts the update check;
+`main.cpp` is the composition root; the dead `MinecraftLauncher` (hardcoded
+classpath, token on the command line) is deleted and its coverage moved to the
+real `GameLauncher`; `--version` writes to stdout directly.
+Security notes: the update signing key is read from
+`MCSERVER_UPDATE_SIGNING_KEY` and is not in the repository; with no key the check
+is skipped rather than run against an unverifiable manifest. Deleting
+`MinecraftLauncher` removed a path that put the session token on the command
+line. `LauncherPartLaunch` still passes only the fixed `<redacted>` sentinel as
+`--accessToken`; the real token stays in `MCSERVER_SESSION_TOKEN`.
+Current status: complete and pushed.
+Manual user actions: none. The update check only runs when the operator sets
+`MCSERVER_UPDATE_SIGNING_KEY`.
+Next: crash-report wiring from a fatal path, then an actual update download.
+
 ## 2026-12-06 — NATIVE CLASSIFIER SCOPE
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
