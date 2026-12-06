@@ -1614,3 +1614,11 @@ Manual user action: None.
 - .kpi-card small wraps instead of strict ellipsis; .tab-row uses flex-wrap.
 - Checks: go build, go vet, go test ./web/ pass. Visual check on the second machine still open.
 - Branch: fix/admin-panel-overflow.
+
+## 2026-12-06 - Agent skill tooling installed (chore/agent-skills-install)
+- Installed five upstream skills into .agents/skills: systematic-debugging, brainstorming, writing-plans, verification-before-completion (obra/superpowers @ 22f0b46, MIT) and frontend-design (anthropics/skills @ c82f95b, Apache-2.0).
+- Confirmed the existing ponytail skill matches upstream v5.3.3 exactly (DietrichGebert/ponytail @ ebd8654, MIT); left unchanged.
+- Wrote windows-window-inspect as a project-owned skill: list-windows, capture-window, read-window-text, and approval-gated send-keys with an audit log.
+- Third-party skills excluded via .git/info/exclude; provenance recorded in docs/THIRD_PARTY_COMPONENTS.md.
+- Checks: go build passes; all four scripts parse; live-window capture verified; approval gate, credential filter and length cap each verified to refuse.
+- Branch: chore/agent-skills-install.
