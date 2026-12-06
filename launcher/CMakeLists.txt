@@ -338,6 +338,11 @@ target_link_libraries(MinecraftLauncher PRIVATE
     launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network Qt6::Widgets
 )
 
+# ExtractNatives.cpp is compiled directly into this executable and uses Qt's
+# private QZipReader (Qt 6.6 has no public zip API). PRIVATE only: the private
+# include directories must not leak into anything else.
+target_link_libraries(MinecraftLauncher PRIVATE Qt6::CorePrivate)
+
 # SkinClient is used only by the GUI executable and is not part of launcher_core
 # or launcher_auth, so it must be compiled here. BackendAuthClient arrives
 # through launcher_auth and must NOT be listed here as well (duplicate MOC
@@ -512,9 +517,19 @@ target_link_libraries(test_pack_profile PRIVATE
     launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network)
 add_test(NAME pack_profile COMMAND test_pack_profile)
 
+# Native extraction: the native jars ResolveLibraries resolved must be unpacked
+# into the natives dir, and a hostile archive must not escape it. The test builds
+# and reads real jars, so it needs Qt's private zip classes; the private include
+# stays in this test-only translation unit.
+add_executable(test_extract_natives tests/test_extract_natives.cpp)
+target_include_directories(test_extract_natives PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_extract_natives PRIVATE
+    launcher_minecraft Qt6::Core Qt6::CorePrivate)
+add_test(NAME extract_natives COMMAND test_extract_natives)
+
 # These two targets are defined after LAUNCHER_TEST_TARGETS, so apply the same
 # warnings-as-errors gate here explicitly.
-foreach(_late_test IN ITEMS test_launch_command test_pack_profile)
+foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_natives)
     if(MSVC)
         target_compile_options(${_late_test} PRIVATE /W4 /WX)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")

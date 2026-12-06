@@ -15,6 +15,10 @@ add_library(launcher_minecraft STATIC
     ../launch/LaunchTask.cpp
     ../launch/LaunchStep.h
     ../launch/LaunchStep.cpp
+    ../launch/NativePlatform.h
+    ../launch/NativePlatform.cpp
+    ../launch/PathGuards.h
+    ../launch/PathGuards.cpp
     ../launch/steps/ClaimAuthSession.h
     ../launch/steps/ClaimAuthSession.cpp
     ../launch/steps/ResolveLibraries.h
@@ -32,4 +36,8 @@ add_library(launcher_minecraft STATIC
     ../launch/java/JavaVersion.cpp
 )
 target_include_directories(launcher_minecraft PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# ExtractNatives.cpp uses Qt's private QZipReader (Qt 6.6 has no public zip
+# API). The dependency is PRIVATE, so the private include directories reach that
+# one translation unit and no public header of this library depends on them.
 target_link_libraries(launcher_minecraft PUBLIC launcher_core Qt6::Core Qt6::Network)
+target_link_libraries(launcher_minecraft PRIVATE Qt6::CorePrivate)

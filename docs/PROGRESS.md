@@ -50,6 +50,38 @@ Current status: complete and pushed.
 Manual user actions: none. This is a documentation-integrity fix; DECISION-001,
 DECISION-003 and DECISION-004 are unchanged.
 
+## 2026-12-06 23:40 - REAL NATIVE EXTRACTION
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: fix/native-extraction
+Task: Make ExtractNatives unpack the native jars instead of only creating the
+directory, without adding a zip dependency and without weakening the path guards.
+Started: 2026-12-06
+Completed: 2026-12-06
+Files:
+- launcher/launch/NativePlatform.h/.cpp (new: classifyNativesPath, hostNativePlatform, hostNativeFileSuffix)
+- launcher/launch/PathGuards.h/.cpp (new: the former ResolveLibraries anonymous-namespace guards, one implementation)
+- launcher/launch/steps/ResolveLibraries.h/.cpp (natives metadata, nativeJars(), guards now from PathGuards)
+- launcher/launch/steps/ExtractNatives.h/.cpp (real extraction, ownership-scoped cleanup)
+- launcher/minecraft/MinecraftInstance.cpp (passes the resolver to ExtractNatives)
+- launcher/minecraft/CMakeLists.txt, launcher/CMakeLists.txt (Qt6::CorePrivate, PRIVATE only)
+- launcher/tests/test_extract_natives.cpp (new), launcher/CMakeLists.txt (registration)
+- docs/CHANGELOG.md, PROGRESS.md (this), WORK_STATE.md, AI_CONTEXT.md
+Tests: `cmake --build build-sync` clean under -Wall -Wextra -Werror.
+`ctest --test-dir build-sync --output-on-failure` 34/34 passed (was 33/33).
+Pre-implementation run of the new test failed at compile time with
+`'class ResolveLibraries' has no member named 'nativeJars'`,
+`no matching function for call to 'ExtractNatives::ExtractNatives(std::nullptr_t, MinecraftInstance*, ResolveLibraries*)'`
+and `'classifyNativesPath' was not declared in this scope`.
+Current status: complete and pushed. Remaining: nothing for this task; see below.
+Manual user actions: none.
+
+Not done (out of scope for this task): natives are not downloaded here
+(ResolveLibraries owns downloads), the GUI is not wired to show extraction
+progress, and no macOS/arm64 host was available to run the extraction path on.
+The classifier is host independent and tested for all five results, but the
+macOS `.dylib` and arm64 `.dll` branches have not run on real hardware.
+
 ## 2026-12-06 23:00 - ADMIN PERMISSION ENFORCEMENT
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
@@ -108,7 +140,7 @@ through `styleSheet()` being non-empty. A human has to look at the window.
 Remaining: no download or creation UI, so an instance still needs a version.json
 that declares libraries and an asset index before Play can really start a game.
 
-## 2026-12-06 - LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
+## 2026-12-06 — LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
 
 Agent/model: delegated implementation agent
 Branch: fix/launch-command-reconstruction

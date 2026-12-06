@@ -26,7 +26,14 @@ public:
     // disk are listed, so the launch step never sees raw metadata strings.
     [[nodiscard]] QStringList resolvedJars() const;
 
+    // Absolute paths of the library jars declared with "natives": true, whose
+    // artefact path classifies to this host and which were written to disk by
+    // this run. ExtractNatives unpacks exactly these; it never re-downloads or
+    // re-verifies anything.
+    [[nodiscard]] QStringList nativeJars() const;
+
 private:
     MinecraftInstance *m_instance;
     QStringList m_resolvedJars;
+    QStringList m_nativeJars;
 };
