@@ -50,6 +50,11 @@ func main() {
 	apiServer := api.NewServer(db, cfg, skinHandler)
 	defer apiServer.Close()
 
+	// Surface pre-fix case-insensitive duplicate usernames at startup. The proxy
+	// denies those names (fail closed); this makes the state visible instead of
+	// silently carrying it.
+	apiServer.WarnAmbiguousUsernames(log.Printf)
+
 	// The webhook is signature-verified by the handler; a missing
 	// PTERODACTYL_WEBHOOK_SECRET makes it answer 401 instead of failing open.
 	apiServer.PterodactylWebhook = &api.PterodactylWebhook{

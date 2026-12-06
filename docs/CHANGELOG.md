@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Account identity collation fix (2026-12-06, branch `fix/account-identity-collation`)
+
+- Security fix: registration and the proxy now treat player names the way Minecraft does, case-insensitively. Before the fix `accounts.username` was `TEXT NOT NULL UNIQUE`, which compares bytes, so `Alice` and `alice` were two rows and two accounts for one player.
+- `CreateAccount` refuses a case-insensitive duplicate. The check is inside the insert statement (`INSERT ... SELECT ... WHERE NOT EXISTS ...`), so two concurrent case-variant registrations cannot both win. Exact duplicates still return `ErrConflict`; a case-only variant returns `ErrUsernameCaseConflict`, which wraps `ErrConflict` so existing callers keep working. Registration answers `409` with "username already taken (minecraft names are case-insensitive)".
+- `POST /api/v1/proxy/auth` resolves the joining name with the new `AccountsByUsernameFold` and admits only when it maps to exactly one account that owns the token. A pre-fix database holding both spellings resolves to two rows and is denied (fail closed) instead of guessed. The previous `strings.EqualFold` comparison is gone.
+- Startup check `Server.WarnAmbiguousUsernames` logs `event=ambiguous_usernames` with the colliding names and the action taken, so an existing installation sees the state. It also logs `event=ambiguous_username_check_failed` when the lookup itself errors.
+- New helpers in `server/database/accounts.go`: `ErrUsernameCaseConflict`, `AccountsByUsernameFold`, `AmbiguousUsernames`.
+- Regression tests, all written first: `TestRegisterRejectsCaseInsensitiveDuplicate`, `TestProxyAuthDeniesAmbiguousCaseVariantAccounts` (both observed failing before the fix), `TestProxyAuthAcceptsCaseVariantOfSingleAccount` (passed before and after, the over-tight-fix guard), `TestWarnAmbiguousUsernamesReportsLegacyCollisions`, plus `TestCreateAccountRejectsCaseInsensitiveDuplicate`, `TestAccountsByUsernameFold` and `TestAmbiguousUsernames` in `server/database`.
+- Measured: `go build -buildvcs=false ./...` and `go vet ./...` exit 0, `go test -count=1 ./...` reports 10 packages `ok`.
+- Out of scope, unchanged: no schema change, no UUID column (DECISION-010 territory), no launcher change. Existing collisions are not migrated automatically; they are reported and denied until an operator removes one spelling.
+
 ### DECISION-010 and DECISION-011 recorded (2026-12-06, branch `docs/decision-010-token-transport`)
 
 - DECISION-010: token transport moves to a Fabric client mod carrying a backend-issued single-use join ticket; the proxy decides in `LoginEvent`; the backend stays the only authority. The GameProfile property channel is abandoned.

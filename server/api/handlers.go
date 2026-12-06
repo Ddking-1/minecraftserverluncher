@@ -92,6 +92,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	acc, err := s.db.CreateAccount(username, hash)
 	if err != nil {
+		if errors.Is(err, database.ErrUsernameCaseConflict) {
+			writeError(w, http.StatusConflict, "username already taken (minecraft names are case-insensitive)")
+			return
+		}
 		if errors.Is(err, database.ErrConflict) {
 			writeError(w, http.StatusConflict, "username already taken")
 			return
