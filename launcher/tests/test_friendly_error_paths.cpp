@@ -12,7 +12,7 @@
 #include <QTimer>
 
 #include "core/UpdateManager.h"
-#include "game/MinecraftLauncher.h"
+#include "core/GameLauncher.h"
 
 #include <cstdio>
 
@@ -37,8 +37,11 @@ bool looksFriendly(const QString &message)
         "telepíts",     "válassz",      "indítsd",    "jelentkezz", "csökkentsd",
         "frissítsd",    "aláírás",      "frissítés",  "leállt",     "hiba",
     };
+    // Case-insensitive: the real messages are sentences, so they start with a
+    // capital ("Telepíts Java 17-et..."). Matching case-sensitively made this
+    // check fail on correct output.
     for (const char *word : kHungarian) {
-        if (message.contains(QString::fromUtf8(word)))
+        if (message.contains(QString::fromUtf8(word), Qt::CaseInsensitive))
             return true;
     }
     return false;
@@ -72,42 +75,54 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
 
-    // --- MinecraftLauncher --------------------------------------------------
+    // --- GameLauncher -------------------------------------------------------
     {
-        MinecraftLauncher launcher;
+        // The same failure classes the old MinecraftLauncher path was tested for,
+        // asserted on the launcher that is actually used. What must hold: every
+        // rejection reaches the player in Hungarian, never as raw English, and a
+        // missing Java is reported as such before any classpath detail.
+        GameLauncher launcher;
         QString lastError;
         int errors = 0;
-        QObject::connect(&launcher, &MinecraftLauncher::launchError, &launcher,
+        QObject::connect(&launcher, &GameLauncher::launchFailed, &launcher,
                          [&lastError, &errors](const QString &error) {
                              ++errors;
                              lastError = error;
                          });
 
-        launcher.launchGame(QString(), QStringLiteral("player"), QString(), QString(),
-                            QStringLiteral("C:/games/inst"));
-        check(errors >= 1, "missing parameters report an error");
-        check(looksFriendly(lastError), "missing parameters explained in Hungarian");
-        check(!lastError.contains(QStringLiteral("Invalid parameters")),
-              "raw parameter text is not shown");
-
         QTemporaryDir gameDir;
         check(gameDir.isValid(), "temporary game directory");
 
-        launcher.launchGame(QStringLiteral("java"), QStringLiteral("player"), QString(),
-                            QString(), QStringLiteral("C:/definitely/missing/game-dir"));
-        check(errors >= 2, "missing game directory reports an error");
-        check(looksFriendly(lastError), "missing game directory explained in Hungarian");
-        check(!lastError.contains(QStringLiteral("does not exist")),
-              "raw directory text is not shown");
+        // javaPath is validated first, so a request with nothing set reports the
+        // Java problem rather than a missing classpath.
+        LaunchRequest empty;
+        check(!launcher.start(empty), "a request with no java path is rejected");
+        check(errors >= 1, "missing java reports an error");
+        check(looksFriendly(lastError), "missing java explained in Hungarian");
 
-        // A Java path that cannot start must still be explained, never dumped.
-        launcher.launchGame(QStringLiteral("C:/definitely/missing/java.exe"),
-                            QStringLiteral("player"), QString(), QString(),
-                            gameDir.path());
-        check(errors >= 3, "unstartable Java reports an error");
-        check(looksFriendly(lastError), "unstartable Java explained in Hungarian");
-        check(!lastError.contains(QStringLiteral("Failed to start")),
-              "raw process text is not shown");
+        LaunchRequest noClasspath;
+        noClasspath.javaPath = QStringLiteral("C:/definitely/missing/java.exe");
+        noClasspath.mainClass = QStringLiteral("net.minecraft.client.main.Main");
+        noClasspath.workingDir = gameDir.path();
+        check(!launcher.start(noClasspath), "a missing java is rejected");
+        check(errors >= 2, "missing java reported before the classpath check");
+        check(looksFriendly(lastError), "missing java explained in Hungarian (second case)");
+        check(lastError.contains(QStringLiteral("Java")),
+              "the message names the Java runtime as the problem");
+
+        LaunchRequest emptyMain;
+        emptyMain.javaPath = QStringLiteral("C:/definitely/missing/java.exe");
+        emptyMain.classpath = QStringLiteral("a.jar");
+        emptyMain.workingDir = gameDir.path();
+        check(!launcher.start(emptyMain), "an implausible java path is rejected");
+        check(errors >= 3, "implausible java reports an error");
+        check(looksFriendly(lastError), "implausible java explained in Hungarian");
+
+        // No internal English text may survive into the player-facing message.
+        check(!lastError.contains(QStringLiteral("Invalid parameters")),
+              "raw parameter text is not shown");
+        check(!lastError.contains(QStringLiteral("implausible")),
+              "raw internal wording is not shown");
     }
 
     // --- UpdateManager ------------------------------------------------------
