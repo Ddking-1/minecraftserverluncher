@@ -12,6 +12,34 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+## Launch path (task branch `fix/launch-command-reconstruction`, 2026-12-06)
+
+The assembled Minecraft 1.21.11 command line is now runnable, verified by
+`launcher/tests/test_launch_command.cpp`:
+
+- `-cp` is built by `GamePaths::buildClasspath` from
+  `ResolveLibraries::resolvedJars()`: the client jar first, then libraries whose
+  metadata does not set `"classpath": false`. Every entry already passed
+  `isSafeRelativePath`/`isSha1`/`pathInside` and exists on disk.
+- The main class comes from `version.json` `main_class`
+  (`net.minecraft.client.main.Main` for 1.21.11), never a literal.
+- `--assetIndex` comes from `version.json` `asset_index.id`. A missing
+  `main_class` or `asset_index` fails with a message naming the key.
+- `--server`/`--port` (removed in 1.20) are replaced by
+  `--quickPlayMultiplayer host[:port]`; `--userType` (removed in 1.21.9) is never
+  emitted; `--versionType` is left out and defaults to `release`.
+- The session token is not on the command line. It travels in the
+  `MCSERVER_SESSION_TOKEN` environment variable (the same name
+  `core/GameLauncher` uses); the command line carries the fixed unusable
+  sentinel `<redacted>`. Turning that environment value into a join ticket is the
+  DECISION-010 Fabric mod, which does not exist yet, so vanilla join
+  authorization is not end-to-end (DECISION-011). Do not claim otherwise.
+- `PackProfile::save()` merges: only `components` is rewritten, so `libraries`,
+  `asset_index`, `main_class` and `client_jar` survive a save.
+
+CTest is 33/33 on this branch (31 before). Still open: GUI Play wiring, real
+native extraction, the DECISION-010 client mod.
+
 ## Web frontend foundation (task branch, 2026-11-18)
 
 An alpha web UI now lives in `server/web/static` and is embedded by
@@ -188,7 +216,7 @@ NOT "full Prism Launcher + custom layer". See `docs/DECISIONS.md` DECISION-001.
 - Architecture documentation includes `docs/PRISM_MINIMAL_CORE.md` and
   `docs/PRISM_ARCHITECTURE_REVIEW.md` (DECISION-003/004/005)
 - Backend source exists under `server/` (Go module `minecraftserverluncher/server`)
-- Launcher core exists under `launcher/` (C++ / Qt6, builds and tests green **on a Windows machine with the verified Qt 6.6.3 + MSVC or MinGW GCC toolchain**). Latest local verification: 2026-11-17, Qt 6.6.3 `msvc2019_64` + MSVC 14.52 + CMake 3.30.5 + Ninja, `ctest` 31/31. The CMake configure and Release build are portable, but `ctest` requires the Qt 6.6.3 binaries and platform plugins staged next to the executables (the `stage_qt_runtime` target does this).
+- Launcher core exists under `launcher/` (C++ / Qt6, builds and tests green **on a Windows machine with the verified Qt 6.6.3 + MSVC or MinGW GCC toolchain**). Latest local verification: 2026-12-06, Qt 6.6.3 `mingw_64` + MinGW g++ + CMake + Ninja, `ctest` 33/33 on branch `fix/launch-command-reconstruction` (31/31 on `master` before it). The CMake configure and Release build are portable, but `ctest` requires the Qt 6.6.3 binaries and platform plugins staged next to the executables (the `stage_qt_runtime` target does this).
 - Comprehensive Code Wiki: `docs/CODE_WIKI.md` covers architecture, modules,
   key classes/functions, dependencies, and run instructions.
 

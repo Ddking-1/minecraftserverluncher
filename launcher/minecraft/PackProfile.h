@@ -47,11 +47,22 @@ public:
     void setComponentVersion(const QString &uid, const QString &version);
 
     // Load components from the instance's version.json. Returns false on error.
+    // Also reads the launch keys (main_class, asset_index.id) the launch step
+    // needs; a save() merges them back unchanged.
     bool load();
-    // Persist components to the instance's version.json.
+    // Persist components to the instance's version.json. Only the "components"
+    // key is replaced: every other key already in the file (libraries,
+    // asset_index, main_class, client_jar) is left untouched.
     bool save() const;
+
+    // Main class declared by version.json ("main_class"), empty when absent.
+    QString mainClass() const;
+    // Asset index id declared by version.json ("asset_index"."id").
+    QString assetIndexId() const;
 
 private:
     MinecraftInstance *m_instance;
     QVector<Component> m_components;
+    QString m_mainClass;
+    QString m_assetIndexId;
 };

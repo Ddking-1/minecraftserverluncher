@@ -96,11 +96,37 @@ bool PackProfile::load()
             components.push_back(c);
     }
     setComponents(components);
+
+    // Launch keys owned by the launch pipeline; kept in memory only so a save
+    // can merge them back untouched.
+    m_mainClass = obj.value(QStringLiteral("main_class")).toString();
+    m_assetIndexId = obj.value(QStringLiteral("asset_index")).toObject()
+                         .value(QStringLiteral("id"))
+                         .toString();
     return true;
+}
+
+QString PackProfile::mainClass() const
+{
+    return m_mainClass;
+}
+
+QString PackProfile::assetIndexId() const
+{
+    return m_assetIndexId;
 }
 
 bool PackProfile::save() const
 {
+    // Merge, never rebuild: read the existing file and replace only the
+    // "components" key. The launch keys (libraries, asset_index, main_class,
+    // client_jar) belong to other components; deleting them here would break
+    // the next launch.
+    const QString path = m_instance->instanceRoot() + QStringLiteral("/version.json");
+    QJsonObject root;
+    if (!InstancePersistence::readJsonFile(path, root))
+        root = QJsonObject();
+
     QJsonArray arr;
     for (const Component &c : m_components) {
         QJsonObject co;
@@ -109,9 +135,7 @@ bool PackProfile::save() const
         co.insert(QStringLiteral("name"), c.name);
         arr.append(co);
     }
-    QJsonObject root;
     root.insert(QStringLiteral("components"), arr);
 
-    const QString path = m_instance->instanceRoot() + QStringLiteral("/version.json");
     return InstancePersistence::writeJsonFile(path, root);
 }

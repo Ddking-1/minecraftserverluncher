@@ -1,5 +1,53 @@
 # PROGRESS
 
+## 2026-12-06 — LAUNCH COMMAND RECONSTRUCTION (MILESTONE 1)
+
+Agent/model: delegated implementation agent
+Branch: fix/launch-command-reconstruction
+Task: Make the assembled Minecraft 1.21.11 command line actually runnable: real
+classpath, main class and asset index from metadata, the 1.21.11 argument set,
+the token off the command line, and a non-destructive `PackProfile::save()`.
+Started: 2026-12-06
+Completed: 2026-12-06
+
+Files:
+- launcher/launch/steps/LauncherPartLaunch.h/.cpp (buildCommandLine(),
+  buildEnvironment(), metadata-driven main class, --assetIndex,
+  --quickPlayMultiplayer, sentinel --accessToken, env token)
+- launcher/launch/steps/ResolveLibraries.h/.cpp (shared resolveEntry() for
+  client jar and libraries, classpath:false support, resolvedJars() accessor)
+- launcher/minecraft/PackProfile.h/.cpp (main_class / asset_index.id getters,
+  merge-preserving save())
+- launcher/minecraft/MinecraftInstance.cpp (launch step receives the resolver)
+- launcher/minecraft/CMakeLists.txt (GamePaths compiled into launcher_minecraft)
+- launcher/CMakeLists.txt (test_launch_command, test_pack_profile)
+- launcher/tests/test_launch_command.cpp, launcher/tests/test_pack_profile.cpp
+- docs/CHANGELOG.md, docs/PROGRESS.md, docs/WORK_STATE.md, docs/AI_CONTEXT.md
+
+Tests:
+- TDD: both new tests were written first and observed failing:
+  `FAIL: classpath is not the placeholder`, `FAIL: hardcoded launcher GUI class
+  absent`, `FAIL: token absent from the argument list`, `FAIL: --assetIndex
+  present`, `FAIL: legacy --server absent`, and for the pack profile
+  `FAIL: libraries survive save`, `FAIL: asset_index survives save`.
+- After implementation: `cmake --build build-sync -j 4` clean and
+  `ctest --test-dir build-sync` -> `100% tests passed, 0 tests failed out of 33`
+  (was 31; +launch_command, +pack_profile).
+
+Current status:
+The command line is correct for 1.21.11 and the classpath is built from files
+that passed the path guards and exist on disk. The token is off the command line.
+Vanilla join authorization stays open: the sentinel gives the client no usable
+session, and the Fabric mod that turns `MCSERVER_SESSION_TOKEN` into a join
+ticket is DECISION-010 work.
+
+Next:
+GUI Play button wiring; real native extraction; the DECISION-010 client mod.
+
+Manual user action:
+None for Git (agent handles branch/commit/push). Review and merge the task
+branch after CI.
+
 ## Initial state
 
 The project requirements have been collected.

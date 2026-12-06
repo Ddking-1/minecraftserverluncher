@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Launch command reconstruction, milestone 1 (2026-12-06, branch `fix/launch-command-reconstruction`)
+
+- The assembled JVM command line is now runnable on Minecraft 1.21.11. The
+  literal `-cp "__CLASSPATH__"` placeholder and the hardcoded
+  `net.minecraft.launcher.Main` (a launcher GUI class, not the game entry point)
+  are gone.
+- `version.json` gains `main_class`, an optional `client_jar`, and a per-library
+  `classpath` flag. `main_class` and `asset_index` are required to launch; a
+  missing key fails with a message that names it instead of letting Java crash.
+- `ResolveLibraries` downloads and SHA-1 verifies `client_jar` exactly like a
+  library, puts it first on the classpath, and publishes the ordered absolute jar
+  paths through a const `resolvedJars()` accessor. `"classpath": false` entries
+  are still downloaded but left off the classpath. The existing
+  `isSafeRelativePath` / `isSha1` / `pathInside` guards now also cover
+  `client_jar.path`, so a traversal path is rejected.
+- `LauncherPartLaunch` builds `-cp` with `GamePaths::buildClasspath` (which
+  refuses jars outside the library dir), takes the main class from metadata, and
+  uses the 1.21.11 argument set: `--assetIndex` added, `--server`/`--port`
+  (removed in 1.20) replaced by `--quickPlayMultiplayer host[:port]`, and
+  `--userType` (removed in 1.21.9) never emitted. `--versionType` is left out;
+  the client defaults it to `release`.
+- The session token no longer travels on the command line. It goes into the child
+  environment as `MCSERVER_SESSION_TOKEN` (the name `core/GameLauncher` already
+  uses); the command line carries a fixed, unusable `<redacted>` sentinel so the
+  argument set stays valid. The real token appears in neither `buildCommandLine()`
+  nor any log line.
+- `PackProfile::save()` now merges instead of rebuilding: it reads the existing
+  `version.json`, replaces only `components`, and preserves `libraries`,
+  `asset_index`, `main_class` and `client_jar`. Saving an instance no longer
+  breaks the next launch.
+- `GamePaths.cpp` moved into `launcher_minecraft` so the launch step links the
+  single existing classpath builder instead of duplicating it.
+- Tests: new `test_launch_command` and `test_pack_profile` (both written first
+  and observed failing). CTest is 33/33, up from 31.
+- Open, stated plainly: with the sentinel, the vanilla client starts without a
+  usable session. Turning `MCSERVER_SESSION_TOKEN` into a join ticket is the
+  Fabric client mod in DECISION-010, which does not exist yet (DECISION-011).
+
 ### DECISION-010 and DECISION-011 recorded (2026-12-06, branch `docs/decision-010-token-transport`)
 
 - DECISION-010: token transport moves to a Fabric client mod carrying a backend-issued single-use join ticket; the proxy decides in `LoginEvent`; the backend stays the only authority. The GameProfile property channel is abandoned.

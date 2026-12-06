@@ -97,6 +97,65 @@ bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
     return true;
 }
 
+// Resolve one metadata entry ({path, sha1, url}) under baseDir and return its
+// absolute path, or an empty string with *error set. The same guards apply to
+// the client jar and to libraries: a safe relative path, a valid SHA-1, a
+// usable URL, and a target that stays inside baseDir.
+QString resolveEntry(const QString &baseDir, const QJsonObject &entry, const QString &label,
+                     QString *error)
+{
+    const QString relPath = entry.value(QStringLiteral("path")).toString();
+    const QString sha1 = entry.value(QStringLiteral("sha1")).toString();
+    const QUrl url(entry.value(QStringLiteral("url")).toString());
+
+    if (!isSafeRelativePath(relPath)) {
+        *error = QStringLiteral("unsafe %1 path: %2").arg(label, relPath);
+        return QString();
+    }
+    if (!isSha1(sha1)) {
+        *error = QStringLiteral("invalid %1 sha1 for %2").arg(label, relPath);
+        return QString();
+    }
+    if (!url.isValid() || url.isEmpty()) {
+        *error = QStringLiteral("invalid %1 url for %2").arg(label, relPath);
+        return QString();
+    }
+
+    const QString dstPath = QDir(baseDir).filePath(relPath);
+    if (!pathInside(baseDir, dstPath)) {
+        *error = QStringLiteral("%1 target escapes library dir: %2").arg(label, relPath);
+        return QString();
+    }
+    // Already present and intact: nothing to download.
+    if (QFileInfo::exists(dstPath) && sha1File(dstPath).compare(sha1, Qt::CaseInsensitive) == 0)
+        return dstPath;
+
+    if (!QDir().mkpath(QFileInfo(dstPath).absolutePath())) {
+        *error = QStringLiteral("could not create %1 parent path: %2").arg(label, dstPath);
+        return QString();
+    }
+
+    QByteArray payload;
+    QString fetchError;
+    if (!fetchUrl(url, payload, fetchError)) {
+        *error = QStringLiteral("%1 download failed for %2: %3").arg(label, relPath, fetchError);
+        return QString();
+    }
+    const QString payloadHash =
+        QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha1).toHex());
+    if (payloadHash.compare(sha1, Qt::CaseInsensitive) != 0) {
+        *error = QStringLiteral("%1 hash mismatch for %2").arg(label, relPath);
+        return QString();
+    }
+
+    QSaveFile out(dstPath);
+    if (!out.open(QIODevice::WriteOnly) || out.write(payload) != payload.size() || !out.commit()) {
+        *error = QStringLiteral("failed to write %1: %2").arg(label, dstPath);
+        return QString();
+    }
+    return dstPath;
+}
+
 } // namespace
 
 ResolveLibraries::ResolveLibraries(LaunchTask *parent, MinecraftInstance *instance)
@@ -131,74 +190,60 @@ void ResolveLibraries::executeTask()
         return;
     }
     const QJsonArray libraries = metadataDoc.object().value(QStringLiteral("libraries")).toArray();
+
+    // The client jar is optional, but when declared it is downloaded and
+    // verified exactly like a library and goes first on the classpath.
+    m_resolvedJars.clear();
+    const QJsonValue clientValue = metadataDoc.object().value(QStringLiteral("client_jar"));
+    if (!clientValue.isUndefined() && !clientValue.isNull()) {
+        if (!clientValue.isObject()) {
+            emit failed(QStringLiteral("client_jar metadata must be an object"));
+            return;
+        }
+        QString clientError;
+        const QString clientPath =
+            resolveEntry(libDir, clientValue.toObject(), QStringLiteral("client jar"), &clientError);
+        if (clientPath.isEmpty()) {
+            emit failed(clientError);
+            return;
+        }
+        m_resolvedJars << clientPath;
+    }
+
     if (libraries.isEmpty()) {
         emit logLine(QStringLiteral("No libraries declared in metadata."));
         emit readyForLaunch();
         return;
     }
 
-    int downloaded = 0;
     for (const QJsonValue &value : libraries) {
         if (!value.isObject()) {
             emit failed(QStringLiteral("library metadata entry must be an object"));
             return;
         }
         const QJsonObject lib = value.toObject();
-        const QString relPath = lib.value(QStringLiteral("path")).toString();
-        const QString sha1 = lib.value(QStringLiteral("sha1")).toString();
-        const QUrl url(lib.value(QStringLiteral("url")).toString());
-
-        if (!isSafeRelativePath(relPath)) {
-            emit failed(QStringLiteral("unsafe library path: %1").arg(relPath));
-            return;
-        }
-        if (!isSha1(sha1)) {
-            emit failed(QStringLiteral("invalid library sha1 for %1").arg(relPath));
-            return;
-        }
-        if (!url.isValid() || url.isEmpty()) {
-            emit failed(QStringLiteral("invalid library url for %1").arg(relPath));
+        QString resolveError;
+        const QString dstPath = resolveEntry(libDir, lib, QStringLiteral("library"), &resolveError);
+        if (dstPath.isEmpty()) {
+            emit failed(resolveError);
             return;
         }
 
-        const QString dstPath = QDir(libDir).filePath(relPath);
-        if (!pathInside(libDir, dstPath)) {
-            emit failed(QStringLiteral("library target escapes library dir: %1").arg(relPath));
-            return;
-        }
-        if (QFileInfo::exists(dstPath) && sha1File(dstPath).compare(sha1, Qt::CaseInsensitive) == 0)
-            continue;
-
-        if (!QDir().mkpath(QFileInfo(dstPath).absolutePath())) {
-            emit failed(QStringLiteral("could not create library parent path: %1").arg(dstPath));
-            return;
-        }
-
-        QByteArray payload;
-        QString fetchError;
-        if (!fetchUrl(url, payload, fetchError)) {
-            emit failed(QStringLiteral("library download failed for %1: %2").arg(relPath, fetchError));
-            return;
-        }
-        const QString payloadHash = QString::fromLatin1(
-            QCryptographicHash::hash(payload, QCryptographicHash::Sha1).toHex());
-        if (payloadHash.compare(sha1, Qt::CaseInsensitive) != 0) {
-            emit failed(QStringLiteral("library hash mismatch for %1").arg(relPath));
-            return;
-        }
-
-        QSaveFile out(dstPath);
-        if (!out.open(QIODevice::WriteOnly)
-            || out.write(payload) != payload.size()
-            || !out.commit()) {
-            emit failed(QStringLiteral("failed to write library: %1").arg(dstPath));
-            return;
-        }
-        downloaded++;
+        // Absent means true: only an explicit false removes an entry from the
+        // classpath (natives-only artifacts are still downloaded).
+        const QJsonValue classpathFlag = lib.value(QStringLiteral("classpath"));
+        const bool onClasspath = classpathFlag.isUndefined() ? true : classpathFlag.toBool(true);
+        if (onClasspath)
+            m_resolvedJars << dstPath;
     }
 
-    emit logLine(QStringLiteral("Resolved libraries in %1 (%2 downloaded)")
+    emit logLine(QStringLiteral("Resolved libraries in %1 (%2 classpath jars)")
                      .arg(libDir)
-                     .arg(downloaded));
+                     .arg(m_resolvedJars.size()));
     emit readyForLaunch();
+}
+
+QStringList ResolveLibraries::resolvedJars() const
+{
+    return m_resolvedJars;
 }

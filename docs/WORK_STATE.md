@@ -1,3 +1,38 @@
+## 2026-12-06 - LAUNCH COMMAND RECONSTRUCTION (milestone 1, fix/launch-command-reconstruction)
+
+Status: GREEN. `cmake --build build-sync -j 4` succeeds and
+`ctest --test-dir build-sync` reports `100% tests passed, 0 tests failed out of
+33` (31 before this task). Qt 6.6.3 mingw_64 + MinGW g++ + Ninja, the only
+working build directory on this machine.
+
+What changed:
+- The command line is built by `LauncherPartLaunch::buildCommandLine()` and
+  fails with a message naming the missing metadata key instead of starting a
+  doomed JVM. `-cp` carries the real classpath from `GamePaths::buildClasspath`;
+  the main class comes from `version.json` `main_class`.
+- 1.21.11 argument set: `--assetIndex <id>` from `version.json`
+  `asset_index.id`; `--quickPlayMultiplayer host[:port]` replaces the removed
+  `--server`/`--port`; `--userType` is never emitted; `--versionType` is left
+  out (client default is `release`).
+- `ResolveLibraries` publishes `resolvedJars()`: the client jar first, then the
+  libraries with `"classpath"` not false. All entries passed
+  `isSafeRelativePath` / `isSha1` / `pathInside` and exist on disk.
+- `PackProfile::save()` merges: only `components` is replaced, `libraries`,
+  `asset_index`, `main_class` and `client_jar` survive.
+- The token leaves the command line. `MCSERVER_SESSION_TOKEN` in the child
+  environment carries the real value; the command line carries the fixed,
+  unusable sentinel `<redacted>` so the client's argument set stays valid.
+
+Known limitation, not hidden: the sentinel means the vanilla client starts with
+no usable session. The component that turns the environment token into a join
+ticket is the Fabric client mod from DECISION-010, which does not exist yet; this
+is the DECISION-011 ordering blocker. Nothing here claims that a vanilla server
+join authenticates.
+
+Next step: GUI Play button wiring, real native extraction, then the DECISION-010
+client mod. Load this entry, `docs/AI_CONTEXT.md` and DECISION-010/011 before
+starting.
+
 ## 2026-12-06 - DECISION-010 and DECISION-011 recorded (docs/decision-010-token-transport)
 
 Status: docs only. No product code changed. Go and Java checks were run anyway
