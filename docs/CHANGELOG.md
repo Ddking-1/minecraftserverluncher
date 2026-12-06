@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Real native extraction (2026-12-06, branch `fix/native-extraction`)
+
+- `ExtractNatives` actually unpacks the natives now. It used to create the
+  directory and return, so LWJGL died with `UnsatisfiedLinkError`; the code
+  comment blamed DECISION-005, which had long been decided.
+- `version.json` library entries accept `"natives": true`. The platform is
+  derived from the entry's `path` by one exported helper,
+  `classifyNativesPath()`, with `Windows`, `WindowsArm64`, `Linux`, `MacOS`,
+  `Other` results. The arm64 suffix is matched before the x64 one, otherwise
+  `-natives-windows-arm64` would classify as x64.
+- `ResolveLibraries::nativeJars()` publishes the jars that were downloaded,
+  exist on disk, are marked `"natives": true`, and classify to this host. The
+  extraction step never re-downloads or re-verifies.
+- `ExtractNatives` takes the `ResolveLibraries*` the way `LauncherPartLaunch`
+  already did (`MinecraftInstance::createLaunchTask` wires it), unlinks the
+  natives it owns, then writes only the host's native extension with
+  `QSaveFile`. Its log line reports how many files came from how many jars.
+- Security: every archive entry name still goes through the existing path
+  guards. `isSafeRelativePath()` and `pathInside()` moved out of the anonymous
+  namespace in `ResolveLibraries.cpp` into `launch/PathGuards.{h,cpp}`, so there
+  is still exactly one implementation, now shared with the extractor. Absolute
+  names, drive letters, `..` segments and backslash separators fail the launch;
+  an entry whose declared size exceeds 64 MiB is refused before it is read.
+- The natives directory is cleaned only after confirming it is the path
+  `nativesDir()` reports and that it lies under the instance root. Only files
+  with the host native extension are removed, so a user's own file in that
+  directory survives.
+- Dependency: Qt 6.6 has no public zip API, so `ExtractNatives.cpp` and the new
+  test use `QZipReader`/`QZipWriter` from `Qt6::CorePrivate`. That is a private
+  Qt module, not a new third-party dependency; the includes stay in `.cpp`
+  files so no public header depends on private Qt.
+- Test `extract_natives` written first, seven cases: byte-identical extraction,
+  foreign-platform exclusion, a hand-built traversal jar, a skipped `.txt`, stale
+  cleanup, all five classifications, and the size cap. The traversal jar is
+  written as raw zip bytes because `QZipWriter` strips `..` and `QZipReader`
+  normalises `../../evil.dll` to `evil.dll`; `a/../../evil.dll` survives both,
+  which is the payload the test uses.
+- Suite: 33/33 before, 34/34 after.
+
 ### Admin permission enforcement (2026-12-06, branch `fix/admin-permission-enforcement`)
 
 - Security fix: every `/api/admin/*` and `/api/server/*` route now requires a

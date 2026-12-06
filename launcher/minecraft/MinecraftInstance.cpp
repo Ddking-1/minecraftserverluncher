@@ -144,7 +144,7 @@ std::unique_ptr<LaunchTask> MinecraftInstance::createLaunchTask(AuthSessionPtr s
     auto *libraries = new ResolveLibraries(task.get(), this);
     task->appendStep(libraries);
     task->appendStep(new ResolveAssets(task.get(), this));
-    task->appendStep(new ExtractNatives(task.get(), this));
+    task->appendStep(new ExtractNatives(task.get(), this, libraries));
     task->appendStep(new VerifyJava(task.get(), this));
     task->appendStep(new LauncherPartLaunch(task.get(), this, session, target, libraries));
     return task;

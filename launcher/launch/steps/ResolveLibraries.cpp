@@ -16,6 +16,8 @@
 #include <QSaveFile>
 #include <QUrl>
 
+#include "launch/NativePlatform.h"
+#include "launch/PathGuards.h"
 #include "minecraft/MinecraftInstance.h"
 
 namespace {
@@ -24,23 +26,6 @@ bool isSha1(const QString &hash)
 {
     static const QRegularExpression re(QStringLiteral("^[A-Fa-f0-9]{40}$"));
     return re.match(hash).hasMatch();
-}
-
-bool isSafeRelativePath(const QString &path)
-{
-    if (path.isEmpty())
-        return false;
-    if (QDir::isAbsolutePath(path))
-        return false;
-    if (path.contains(QLatin1Char(':')))
-        return false;
-    const QStringList parts = path.split(QRegularExpression(QStringLiteral("[/\\\\]")),
-                                         Qt::SkipEmptyParts);
-    for (const QString &part : parts) {
-        if (part == QLatin1String(".."))
-            return false;
-    }
-    return !parts.isEmpty();
 }
 
 QString sha1File(const QString &path)
@@ -52,15 +37,6 @@ QString sha1File(const QString &path)
     if (!hash.addData(&file))
         return QString();
     return QString::fromLatin1(hash.result().toHex());
-}
-
-bool pathInside(const QString &baseDir, const QString &targetPath)
-{
-    const QDir base(baseDir);
-    const QString rel = base.relativeFilePath(QDir::cleanPath(targetPath));
-    if (rel.isEmpty() || rel == QLatin1String("."))
-        return true;
-    return !rel.startsWith(QStringLiteral("../")) && rel != QStringLiteral("..");
 }
 
 bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
@@ -108,7 +84,7 @@ QString resolveEntry(const QString &baseDir, const QJsonObject &entry, const QSt
     const QString sha1 = entry.value(QStringLiteral("sha1")).toString();
     const QUrl url(entry.value(QStringLiteral("url")).toString());
 
-    if (!isSafeRelativePath(relPath)) {
+    if (!PathGuards::isSafeRelativePath(relPath)) {
         *error = QStringLiteral("unsafe %1 path: %2").arg(label, relPath);
         return QString();
     }
@@ -122,7 +98,7 @@ QString resolveEntry(const QString &baseDir, const QJsonObject &entry, const QSt
     }
 
     const QString dstPath = QDir(baseDir).filePath(relPath);
-    if (!pathInside(baseDir, dstPath)) {
+    if (!PathGuards::pathInside(baseDir, dstPath)) {
         *error = QStringLiteral("%1 target escapes library dir: %2").arg(label, relPath);
         return QString();
     }
@@ -194,6 +170,7 @@ void ResolveLibraries::executeTask()
     // The client jar is optional, but when declared it is downloaded and
     // verified exactly like a library and goes first on the classpath.
     m_resolvedJars.clear();
+    m_nativeJars.clear();
     const QJsonValue clientValue = metadataDoc.object().value(QStringLiteral("client_jar"));
     if (!clientValue.isUndefined() && !clientValue.isNull()) {
         if (!clientValue.isObject()) {
@@ -235,15 +212,32 @@ void ResolveLibraries::executeTask()
         const bool onClasspath = classpathFlag.isUndefined() ? true : classpathFlag.toBool(true);
         if (onClasspath)
             m_resolvedJars << dstPath;
+
+        // A natives entry is published only when it actually applies to this
+        // host: the platform comes from the artefact path, and only files that
+        // are really on disk are handed to the extraction step, so it never has
+        // to re-download or re-verify anything.
+        const bool isNatives = lib.value(QStringLiteral("natives")).toBool(false);
+        if (isNatives) {
+            const QString relPath = lib.value(QStringLiteral("path")).toString();
+            if (classifyNativesPath(relPath) == hostNativePlatform() && QFileInfo::exists(dstPath))
+                m_nativeJars << dstPath;
+        }
     }
 
-    emit logLine(QStringLiteral("Resolved libraries in %1 (%2 classpath jars)")
+    emit logLine(QStringLiteral("Resolved libraries in %1 (%2 classpath jars, %3 native jars)")
                      .arg(libDir)
-                     .arg(m_resolvedJars.size()));
+                     .arg(m_resolvedJars.size())
+                     .arg(m_nativeJars.size()));
     emit readyForLaunch();
 }
 
 QStringList ResolveLibraries::resolvedJars() const
 {
     return m_resolvedJars;
+}
+
+QStringList ResolveLibraries::nativeJars() const
+{
+    return m_nativeJars;
 }

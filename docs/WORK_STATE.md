@@ -1,3 +1,54 @@
+## 2026-12-06 - Real native extraction (fix/native-extraction)
+
+Status: GREEN. Measured: `cmake --build build-sync` clean under
+`-Wall -Wextra -Werror`, `ctest --test-dir build-sync --output-on-failure`
+34/34 passed. Baseline before this change was 33/33.
+
+The defect: `ExtractNatives::executeTask()` created the natives directory and
+emitted `readyForLaunch()` without unpacking anything, so the game started with
+an empty `-Djava.library.path` and LWJGL failed with `UnsatisfiedLinkError`. The
+header blamed DECISION-005, but that decision (version.json is the metadata
+source) was already made and implemented.
+
+What exists now:
+- `launch/NativePlatform.{h,cpp}` has `classifyNativesPath()` (host independent,
+  returns Windows / WindowsArm64 / Linux / MacOS / Other), `hostNativePlatform()`
+  and `hostNativeFileSuffix()`. The arm64 suffix is matched before the x64 one.
+- `launch/PathGuards.{h,cpp}` is the single implementation of
+  `isSafeRelativePath()` and `pathInside()`. They used to live in the anonymous
+  namespace of `ResolveLibraries.cpp`; they moved here unchanged so the extractor
+  reuses them rather than forking a second predicate.
+- `ResolveLibraries` reads `"natives": true`, classifies the entry path, and
+  publishes `nativeJars()`: absolute paths of jars it downloaded, that exist on
+  disk, and that match this host. It re-downloads nothing.
+- `ExtractNatives` takes `ResolveLibraries*` (the pattern `LauncherPartLaunch`
+  already uses) and `MinecraftInstance::createLaunchTask` passes it. It cleans
+  the natives dir first, only after confirming the path is `nativesDir()` and
+  lies under the instance root, and only removes files with the host native
+  extension, so a user file in that directory survives. It then walks each jar:
+  an unsafe name or an over-64-MiB entry fails the launch, an entry with the
+  wrong extension is logged and skipped, and the rest are written atomically with
+  `QSaveFile`.
+
+Zip access: Qt 6.6 has no public zip API. `ExtractNatives.cpp` and the test use
+`QZipReader`/`QZipWriter` through `Qt6::CorePrivate`, linked PRIVATE on
+`launcher_minecraft` and the GUI executable. No third-party dependency was added
+and no public header includes private Qt.
+
+Testing note that cost real time: `QZipWriter` strips `..` from an entry name,
+and `QZipReader` also normalises `../../evil.dll` down to `evil.dll`, so a
+traversal test written either way proves nothing. The payload that survives both
+is `a/../../evil.dll`, and the test builds that jar as raw stored-zip bytes
+(local header, central directory, end record) with the name written verbatim.
+
+Not done: no real macOS or Windows-arm64 host was available, so those extraction
+branches are reasoned and classified but not executed. GUI progress display for
+extraction is not wired.
+
+Next step: none required by this task. The open items are the ones already in
+`docs/BACKLOG.md`.
+
+
 ## 2026-12-06 - Admin permission enforcement (fix/admin-permission-enforcement)
 
 Status: GREEN. Measured: `go build -buildvcs=false ./...` and `go vet ./...`

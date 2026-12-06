@@ -447,6 +447,39 @@ Branch: feat/advanced-admin-panel. Embedded static requires Go rebuild + server 
 
 Refined the large-number overflow fix on `feat/advanced-admin-panel`: `formatNumber` now inserts a ZWS after NBSP thousands separators, player detail balance uses it, `.kpi-card strong` gained wrap rules, and `.detail-showcase` stacks below 980 px. Verified at 1026x921 and 1324x931. Checks: go build/vet, go test ./web/, node --check pass.
 
+## 2026-12-06 - Real native extraction (fix/native-extraction)
+
+`ExtractNatives` now unpacks the game's native libraries instead of only creating
+the directory, so `-Djava.library.path` points at real DLLs and LWJGL can load
+them.
+
+- `launch/NativePlatform.{h,cpp}`: `classifyNativesPath()` maps a library path to
+  `Windows`, `WindowsArm64`, `Linux`, `MacOS` or `Other` from the standard
+  `-natives-*` suffixes; arm64 is matched before x64. `hostNativePlatform()` and
+  `hostNativeFileSuffix()` (`.dll` / `.so` / `.dylib`) describe the build host.
+- `launch/PathGuards.{h,cpp}`: the former `ResolveLibraries.cpp` anonymous-namespace
+  guards `isSafeRelativePath()` and `pathInside()` moved here unchanged. They are
+  the single implementation; do not add a second predicate for a new caller.
+- `ResolveLibraries` honours `"natives": true` on a library entry and exposes
+  `nativeJars()`: jars that were resolved, exist, and classify to this host.
+  Download and SHA-1 verification stay exclusively there.
+- `ExtractNatives(LaunchTask*, MinecraftInstance*, ResolveLibraries* = nullptr)`
+  cleans the natives directory first (only after confirming it is `nativesDir()`
+  under the instance root, and only files with the host native extension), then
+  extracts each jar. An unsafe entry name or an entry over 64 MiB fails the
+  launch; an entry with a non-native extension is logged and skipped.
+- Qt 6.6 has no public zip API: `QZipReader`/`QZipWriter` come from
+  `Qt6::CorePrivate`, linked `PRIVATE` on `launcher_minecraft` and the GUI
+  executable, with the private includes confined to `.cpp` files. No third-party
+  zip dependency exists and none should be added.
+- Testing hazard: both `QZipWriter` and `QZipReader` normalise `..` away, so a
+  traversal test must write a raw stored zip. The name that survives both is
+  `a/../../evil.dll`; see `launcher/tests/test_extract_natives.cpp`.
+- Suite: 34/34 (`ctest --test-dir build-sync`), was 33/33.
+
+Still open: nothing was executed on a real macOS or Windows-arm64 host, and the
+GUI does not show extraction progress.
+
 ## 2026-12-06 - Admin permissions enforced server-side (fix/admin-permission-enforcement)
 
 The admin permission model is now real. `RequirePermission` used to be defined
