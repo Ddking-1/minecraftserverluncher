@@ -1070,3 +1070,13 @@ Done:
 - `formatNumber` inserts ZWS after NBSP thousands separators; players detail balance uses it.
 - `.kpi-card strong` wrap rules; `.detail-showcase` stacks below 980 px.
 - Rebuilt and restarted auth-server.exe; verified new CSS/JS served.
+## 2026-12-06 - Admin overflow guard completion (fix/admin-panel-overflow)
+
+Status: GREEN for build and automated checks; visual verification on the second machine still open.
+
+- The second development machine (`\\APAPC`) had two uncommitted CSS overflow guards (components.css, pages.css). They were committed here so the master merge would not discard them.
+- Additions are layout-only: min-width: 0 on flex/grid containers, overflow-wrap: anywhere and word-break: break-word on stat, tab and account text, and a flexible max-width for the account e-mail.
+- No server or API behaviour changed; no migration, no config change.
+- Checks: go build -buildvcs=false ./..., go vet, go test ./web/ pass.
+
+Next step: load the admin dashboard and player detail at a narrow width on the second machine and confirm the long values wrap instead of clipping.

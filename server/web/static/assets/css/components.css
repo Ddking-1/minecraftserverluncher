@@ -6,6 +6,8 @@
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .panel-head {
@@ -359,12 +361,17 @@
 
 .stat-modules {
   padding: 18px 24px 22px;
+  min-width: 0;
 }
 
 .stat-group + .stat-group {
   margin-top: 22px;
   padding-top: 20px;
   border-top: 1px solid var(--border);
+}
+
+.stat-group {
+  min-width: 0;
 }
 
 .stat-group-head {
@@ -435,6 +442,10 @@
   font-size: 11.5px;
   font-weight: 550;
   color: var(--text-muted);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .stat-value {
@@ -452,6 +463,10 @@
 .stat-hint {
   font-size: 10.5px;
   color: var(--text-faint);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .stat-note {
@@ -472,12 +487,14 @@
 
 .tab-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 16px 24px 8px;
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-2);
+  min-width: 0;
 }
 
 .tab {
@@ -488,7 +505,9 @@
   color: var(--text-muted);
   font-size: 11.5px;
   font-weight: 650;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
   cursor: pointer;
   border: 1px solid transparent;

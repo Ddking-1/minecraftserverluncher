@@ -487,6 +487,7 @@
   display: grid;
   gap: 0;
   padding: 10px 22px 18px;
+  min-width: 0;
 }
 
 .account-list > div {
@@ -496,6 +497,7 @@
   gap: 12px;
   padding: 9px 0;
   border-bottom: 1px solid var(--border);
+  min-width: 0;
 }
 
 .account-list > div:last-child {
@@ -520,10 +522,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 216px;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-soft);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .account-email .chip {
@@ -1055,12 +1060,13 @@
 }
 
 .kpi-card small {
-  overflow: hidden;
   margin-top: 1px;
   color: var(--text-faint);
   font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .admin-users {

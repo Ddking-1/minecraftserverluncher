@@ -1589,3 +1589,12 @@ Manual user action: None.
 - formatNumber inserts ZWS after NBSP thousands separators; player detail balance uses it.
 - .kpi-card strong wrap rules; .detail-showcase stacks below 980 px.
 - Verified at 1026x921 and 1324x931; go build/vet, go test ./web/, node --check pass.
+
+## 2026-12-06 - Admin overflow guard completion (fix/admin-panel-overflow)
+
+- Uncommitted CSS overflow guards found on the second development machine (`\\APAPC`) are now committed instead of being lost during the master merge.
+- .panel, .stat-modules, .stat-group, .stat-group > *, .stat-hint, .tab-row gain min-width: 0; stat/tab text wraps with overflow-wrap: anywhere and word-break: break-word.
+- .account-list and rows gain min-width: 0; .account-email drops the fixed 216px cap for max-width: 100% and wraps instead of clipping.
+- .kpi-card small wraps instead of strict ellipsis; .tab-row uses flex-wrap.
+- Checks: go build, go vet, go test ./web/ pass. Visual check on the second machine still open.
+- Branch: fix/admin-panel-overflow.

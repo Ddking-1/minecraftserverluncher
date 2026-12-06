@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Admin overflow guard completion (2026-12-06, branch `fix/admin-panel-overflow`)
+
+- Committed the uncommitted overflow guards left on the second development machine, so the work is no longer at risk of being lost.
+- `.panel`, `.stat-modules`, `.stat-group`, `.stat-group > *`, `.stat-hint` and `.tab-row` gain `min-width: 0`; stat text uses `white-space: normal` with `overflow-wrap: anywhere` and `word-break: break-word`.
+- `.account-list` and its rows gain `min-width: 0`; `.account-email` drops the fixed `216px` cap for `max-width: 100%` and wraps instead of clipping.
+- `.kpi-card small` wraps instead of ellipsis-clipping; `.tab-row` uses `flex-wrap` and tabs wrap their label.
+- No behaviour change for normal-length content; only long unbroken values are affected.
+- Verified with `go build`, `go vet` and `go test ./web/` (pass). Visual check on the second machine still open.
+
 ### Overflow fix refinement (2026-11-21, branch `feat/advanced-admin-panel`)
 
 - `formatNumber` now inserts a zero-width space after each NBSP thousands separator, so very large values (e.g. `999 999 999 999 coin`) wrap at group boundaries instead of overflowing their card or breaking mid-digit.
