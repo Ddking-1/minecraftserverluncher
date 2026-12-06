@@ -326,7 +326,7 @@ Middleware chain (outermost first): security headers → panic recovery → requ
 | `handleRevokeSession` | `POST /api/v1/account/sessions/revoke` | Revoke one session |
 | `handleLogoutOtherDevices` | `POST /api/v1/account/sessions/logout-others` | Revoke all except current |
 | `handleUpdatesManifest` | `GET /api/v1/updates/manifest` | Signed update manifest |
-| `handleProxyAuth` | `POST /api/v1/proxy/auth` | Velocity access-token validation |
+| `handleProxyAuth` | `POST /api/v1/proxy/auth` | Velocity access-token + player-identity validation |
 | `handleBanHWID` / `handleUnbanHWID` / `handleListHWIDBans` | `/api/admin/hwid/*` | HWID ban administration |
 | `handleStartServer` | `POST /api/server/start` | Pterodactyl server start (admin) |
 | `handleReadyz` | `GET /readyz` | DB-ping readiness probe |
@@ -401,7 +401,7 @@ Retry: exponential backoff with jitter on 429/5xx, max 4 retries, 15s default ti
 
 #### `BackendAuthClient` (Java) — [`BackendAuthClient.java`](file:///d:/projektek/ai/minecraftserverluncher/velocity/src/main/java/net/minecraftserverlauncher/velocity/auth/BackendAuthClient.java)
 
-`validateAccessToken(token)` → `POST /api/v1/proxy/auth` with `X-Admin-Token`. 3s connect timeout, 5s request timeout. Returns `CompletableFuture<Boolean>`.
+`validateAccessToken(token, username)` → `POST /api/v1/proxy/auth` with `X-Admin-Token`. 3s connect timeout, 5s request timeout. Returns `CompletableFuture<AuthResult>`. The username travels with the token so the backend can reject a valid token presented under another player's name.
 
 ---
 

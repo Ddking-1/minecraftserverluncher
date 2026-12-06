@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Proxy identity binding fix (2026-12-06, branch `fix/proxy-identity-binding`)
+
+- Security fix: `POST /api/v1/proxy/auth` now checks that the access token belongs to the account whose name the player joins as. Before the fix any valid token authorized any username, so one account could join as another.
+- `proxyAuthRequest` gains `username`; the handler fails closed on a missing name, a lookup error, or a mismatch (case-insensitive compare).
+- The Velocity plugin sends the joining player's username with the token, so the identity decision stays server-side.
+- Regression tests `TestProxyAuthBindsIdentityToPlayer` and `TestProxyAuthFailsClosedWithoutUsername` were observed failing before the fix and pass after it.
+- Measured: `go build`, `go vet`, `go test -count=1 ./...` (11 packages ok), `./gradlew build` on JDK 25, plus a compiled-server check on a throwaway DB (impersonation denied, own identity ok).
+- Open: how the token reaches the proxy at all is still undecided; see `docs/tasks/TASK-decision-010-token-transport.md`.
+
 ### Admin overflow guard completion (2026-12-06, branch `fix/admin-panel-overflow`)
 
 - Committed the uncommitted overflow guards left on the second development machine, so the work is no longer at risk of being lost.

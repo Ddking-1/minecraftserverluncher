@@ -930,6 +930,7 @@ func TestSessionRevocationPropagatesToProxyAuthEndpoint(t *testing.T) {
 		t.Helper()
 		req := newJSONRequest(t, http.MethodPost, "/api/v1/proxy/auth", map[string]any{
 			"access_token": access,
+			"username":     "proxy-user",
 		})
 		req.Header.Set("X-Admin-Token", "session-admin")
 		rec := serveStatusRecorder(h, req)

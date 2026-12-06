@@ -1590,6 +1590,14 @@ Manual user action: None.
 - .kpi-card strong wrap rules; .detail-showcase stacks below 980 px.
 - Verified at 1026x921 and 1324x931; go build/vet, go test ./web/, node --check pass.
 
+## 2026-12-06 - Proxy identity binding fix (fix/proxy-identity-binding)
+
+- Security fix: `/api/v1/proxy/auth` binds the access token to the joining player's account name; a valid token under another name is denied.
+- Measured impersonation before the fix (Alice token as Bob: `200 ok`) and denial after it.
+- New regression tests, `TestProxyAuthBindsIdentityToPlayer` and `TestProxyAuthFailsClosedWithoutUsername`, both seen failing first.
+- Checks: `go build`, `go vet`, `go test -count=1 ./...` (11 packages ok), `./gradlew build` (JDK 25), compiled-server check on a throwaway DB.
+- Branch: fix/proxy-identity-binding.
+
 ## 2026-12-06 - Admin overflow guard completion (fix/admin-panel-overflow)
 
 - Uncommitted CSS overflow guards found on the second development machine (`\\APAPC`) are now committed instead of being lost during the master merge.
