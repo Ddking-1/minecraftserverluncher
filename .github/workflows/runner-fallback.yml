@@ -53,18 +53,25 @@ jobs:
 
           # Guard 1: is there any runner that could satisfy the Option B labels?
           # If yes, a queued run may just be waiting for a free runner -- leave it.
-          $runners = (Invoke-RestMethod -Uri "$base/actions/runners?per_page=100" -Headers $headers).runners
-          $windowsRunner = $runners | Where-Object {
-            $labels = @($_.labels | ForEach-Object { $_.name.ToLowerInvariant() })
-            ($labels -contains 'windows') -and ($labels -contains 'launcher') -and
-            ($_.status -eq 'online' -or $_.status -eq 'offline')
+          # GITHUB_TOKEN cannot list runners without admin permission (HTTP 403
+          # "Resource not accessible by integration"), so this is best-effort:
+          # Guard 2 below is what actually decides, because the job's own labels
+          # say whether a run is hosted or waiting for a self-hosted runner.
+          try {
+            $runners = (Invoke-RestMethod -Uri "$base/actions/runners?per_page=100" -Headers $headers).runners
+            $windowsRunner = $runners | Where-Object {
+              $labels = @($_.labels | ForEach-Object { $_.name.ToLowerInvariant() })
+              ($labels -contains 'windows') -and ($labels -contains 'launcher') -and
+              ($_.status -eq 'online' -or $_.status -eq 'offline')
+            }
+            if ($windowsRunner) {
+              $names = ($windowsRunner | ForEach-Object { "$($_.name) [$($_.status)]" }) -join ', '
+              Write-Host "Self-hosted Windows runner is registered ($names); nothing to fail over."
+              exit 0
+            }
+          } catch {
+            Write-Host "Runner list unavailable ($($_.Exception.Message)); relying on job labels."
           }
-          if ($windowsRunner) {
-            $names = ($windowsRunner | ForEach-Object { "$($_.name) [$($_.status)]" }) -join ', '
-            Write-Host "Self-hosted Windows runner is registered ($names); nothing to fail over."
-            exit 0
-          }
-          Write-Host 'No self-hosted Windows runner with the "windows"+"launcher" labels is registered.'
 
           $stale = [double]$env:STALE_MINUTES
           $runs = Invoke-RestMethod -Uri "$base/actions/runs?per_page=50" -Headers $headers
