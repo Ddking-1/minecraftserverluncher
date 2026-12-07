@@ -84,6 +84,40 @@ redirect, a `cmd /c` redirect and a pipe. A `freopen("CONOUT$")` version broke
 folders are stale MSVC builds missing `Qt6Gui.dll` and cannot be started; build
 fresh instead of reusing them. CTest is still 36/36.
 
+## Launcher window structure (task branch `feat/launcher-pages`, 2026-12-07)
+
+The window is an application shell, not one long form. A sidebar
+(`buildSidebar`) switches a `QStackedWidget` between four pages, and the public
+API is `MainWindow::showPage(Page)` / `currentPage()` with
+`Page::Play/Account/Settings/Tools` in sidebar order.
+
+- **Play** (`buildPlayPage`) — instance list, instance detail, launch status,
+  Java status, the Play button, and the launch log. The list is a bounded picker;
+  the log takes the remaining height.
+- **Account** (`buildAccountPage`) — a `QStackedWidget` with three states: login,
+  registration, and the profile of the signed-in account (username, logout, skin
+  upload). `LoginDialog` no longer exists. Registration goes through
+  `SessionManager::registerAccount` to `POST /api/v1/auth/register`.
+- **Settings** (`buildSettingsPage`) — backend URL, memory slider with the
+  machine-derived ceiling, offline mode. Scrolls, and sits in a bounded column.
+- **Tools** (`buildToolsPage`) — news, crash report, modpack import, version and
+  device info.
+
+Client-side credential rules live in `core/CredentialRules` and mirror the
+backend (`server/api/handlers.go`: `validUsername` 3-32 ASCII letters/digits/_/-,
+`validPassword` at least 8 characters). They exist so the form can explain a
+problem before a request is sent; the client is never the authority and the
+backend re-validates everything.
+
+Long, space-free file paths are one word to Qt's line breaker, so they used to be
+clipped in the Java status label. `core/PathDisplay::withSoftBreaks` inserts
+U+200B after every separator; the label text stays complete and selectable, and
+the exact path is in the tooltip.
+
+Not implemented on the Account page: password change, session management, and a
+dedicated "waiting for approval" state (the server message is shown verbatim
+through `FriendlyError::explain`).
+
 ## Web frontend foundation (task branch, 2026-11-18)
 
 An alpha web UI now lives in `server/web/static` and is embedded by

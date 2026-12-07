@@ -1,3 +1,49 @@
+## 2026-12-07 - Launcher multi-page shell (feat/launcher-pages)
+
+Status: GREEN. Measured: `ctest` 36/36 offscreen; the built binary reports PE
+subsystem 2; five screenshots from the real window (Play, Account login, Account
+registration, Settings, Tools); a junction-backed long JDK path
+(`.../opencode/deep/averylongfoldernamewithoutspaces/anotherlongsegment/jdk-25.0.5.103-hotspot`)
+wraps onto two lines inside its panel.
+
+What changed: `MainWindow::buildUi` is now a shell — `buildSidebar`,
+`buildPlayPage`, `buildAccountPage`, `buildSettingsPage`, `buildToolsPage` — with
+`showPage()`/`currentPage()` as the public API and an exclusive
+`QButtonGroup` behind the sidebar. `LoginDialog` is gone; login and registration
+are stacked forms on the Account page, and `SessionManager::registerAccount`
+wires the existing backend endpoint. `core/CredentialRules` mirrors the backend
+`validUsername`/`validPassword` so the form can explain an input error before a
+request; the backend still re-validates. `core/PathDisplay` inserts U+200B after
+every path separator, which is what lets a long unbreakable path wrap; the whole
+path stays in the tooltip.
+
+Second pass on the same day: forms, settings and tool actions were still
+stretching across the window. They now sit in bounded columns
+(`accountColumn`, `settingsColumn`, `max 420-620 px`), the instance list got a
+bounded height, the launch log takes the remaining space, action buttons keep
+their label width, and the check box sits in a left-aligned row so its focus
+rectangle no longer surrounds empty space. The Account page also explains why its
+forms are disabled when no backend URL is saved, and hides that hint once one is.
+
+Measurement note: `sizeHint()` is not a valid width assertion in offscreen Qt —
+without a real font a wrapped label still reports its unwrapped width
+(700 px vs a 676 px column, measured). The test therefore asserts the soft-break
+characters and the tooltip, and the actual wrapping is verified by screenshot.
+
+Known limits:
+- The account page has no password change, session list or "waiting for
+  approval" state; the server message is shown verbatim through
+  `FriendlyError`.
+- Skin upload lives on the Account page and is disabled offline, but there is no
+  skin library yet.
+- Two dead files remain in the repo root, `web/static/admin.html` and
+  `web/static/skin-manager.html`; nothing serves them. Owner decision needed
+  before deleting.
+
+Next step: none for this branch. Candidate follow-ups: password change and
+session management on the Account page; decide the fate of the two dead HTML
+files.
+
 ## 2026-12-07 - Launcher window and the stale build folder (fix/launcher-windows-subsystem)
 
 Status: GREEN. Measured: `ctest` 36/36, the built binary reports PE subsystem 2

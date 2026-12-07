@@ -4,21 +4,25 @@
 #include "auth/BackendAuthClient.h"
 #include "auth/SessionManager.h"
 #include "auth/TokenStorage.h"
+#include "core/CredentialRules.h"
 #include "core/FriendlyError.h"
 #include "core/InstanceList.h"
+#include "core/PathDisplay.h"
 #include "core/SystemMemory.h"
 #include "core/Version.h"
 #include "game/JavaDetector.h"
 #include "gui/CrashReportDialog.h"
-#include "gui/LoginDialog.h"
 #include "launch/LaunchTask.h"
 #include "minecraft/MinecraftInstance.h"
 #include "ui/SkinPreviewWidget.h"
 
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QFileDialog>
 #include <QFile>
 #include <QFileInfo>
+#include <QFormLayout>
+#include <QFrame>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,8 +34,10 @@
 #include <QNetworkRequest>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSlider>
+#include <QStackedWidget>
 #include <QStyle>
 #include <QSysInfo>
 
@@ -93,202 +99,26 @@ MainWindow::~MainWindow() = default;
 
 void MainWindow::buildUi()
 {
+    // A small application shell: sidebar navigation on the left, one page at a
+    // time on the right. This replaces the single long form where the account
+    // fields, the memory slider and the Play button competed for the same
+    // column.
     auto *central = new QWidget(this);
     central->setObjectName(QStringLiteral("centralWidget"));
-    auto *layout = new QVBoxLayout(central);
-    // The spacing scale lives in the stylesheet; the margins here only make the
-    // window breathe before the QSS is applied.
-    layout->setContentsMargins(20, 16, 20, 16);
-    layout->setSpacing(12);
+    auto *root = new QHBoxLayout(central);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
-    // --- header: product identity, no invented logo ---------------------------
-    auto *titleLabel = new QLabel(QStringLiteral("Minecraft"), central);
-    titleLabel->setObjectName(QStringLiteral("productTitleLabel"));
-    auto *subtitleLabel = new QLabel(QStringLiteral("privát szerver kliens"), central);
-    subtitleLabel->setObjectName(QStringLiteral("productSubtitleLabel"));
-    auto *titleColumn = new QVBoxLayout();
-    titleColumn->setSpacing(0);
-    titleColumn->addWidget(titleLabel);
-    titleColumn->addWidget(subtitleLabel);
+    m_pages = new QStackedWidget(central);
+    m_pages->setObjectName(QStringLiteral("pageStack"));
+    m_pages->addWidget(buildPlayPage());
+    m_pages->addWidget(buildAccountPage());
+    m_pages->addWidget(buildSettingsPage());
+    m_pages->addWidget(buildToolsPage());
 
-    m_authStatusLabel = new QLabel(tr("Nincs bejelentkezve"), central);
-    m_authStatusLabel->setObjectName(QStringLiteral("authStatusLabel"));
-    m_authStatusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    auto *headerLayout = new QHBoxLayout();
-    headerLayout->setSpacing(12);
-    headerLayout->addLayout(titleColumn);
-    headerLayout->addStretch(1);
-    headerLayout->addWidget(m_authStatusLabel);
-    layout->addLayout(headerLayout);
-
-    // --- two columns: play on the left, account and settings on the right -----
-    auto *columns = new QHBoxLayout();
-    columns->setSpacing(16);
-
-    auto *playColumn = new QVBoxLayout();
-    playColumn->setSpacing(12);
-
-    auto *playBox = new QGroupBox(tr("Játék indítása"), central);
-    playBox->setObjectName(QStringLiteral("playPanel"));
-    auto *playLayout = new QVBoxLayout(playBox);
-    playLayout->setSpacing(8);
-
-    m_instanceView = new QListView(playBox);
-    m_instanceView->setObjectName(QStringLiteral("instanceListView"));
-    m_instanceView->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_instanceView->setUniformItemSizes(true);
-    m_instanceView->setMinimumHeight(140);
-
-    m_instanceDetailLabel = new QLabel(playBox);
-    m_instanceDetailLabel->setObjectName(QStringLiteral("instanceDetailLabel"));
-    m_instanceDetailLabel->setWordWrap(true);
-    m_instanceDetailLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
-    m_launchStatusLabel = new QLabel(playBox);
-    m_launchStatusLabel->setObjectName(QStringLiteral("launchStatusLabel"));
-    m_launchStatusLabel->setWordWrap(true);
-    m_launchStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    // The status label carries a state, not just text: the stylesheet keys the
-    // error and running variants off this property.
-    m_launchStatusLabel->setProperty("state", QStringLiteral("idle"));
-
-    m_playButton = new QPushButton(tr("Játék indítása"), playBox);
-    m_playButton->setObjectName(QStringLiteral("playButton"));
-    m_playButton->setDefault(true);
-    m_playButton->setMinimumHeight(40);
-    m_playButton->setCursor(Qt::PointingHandCursor);
-    m_playButton->setEnabled(false);
-
-    playLayout->addWidget(m_instanceView, 1);
-    playLayout->addWidget(m_instanceDetailLabel);
-    playLayout->addWidget(m_launchStatusLabel);
-    playLayout->addWidget(m_playButton);
-
-    auto *logBox = new QGroupBox(tr("Indítási napló"), central);
-    logBox->setObjectName(QStringLiteral("launchLogPanel"));
-    auto *logLayout = new QVBoxLayout(logBox);
-    logLayout->setSpacing(8);
-    m_launchLogView = new QPlainTextEdit(logBox);
-    m_launchLogView->setObjectName(QStringLiteral("launchLogView"));
-    m_launchLogView->setReadOnly(true);
-    m_launchLogView->setPlaceholderText(tr("Az indítás lépései itt jelennek meg."));
-    m_launchLogView->setMinimumHeight(110);
-    logLayout->addWidget(m_launchLogView);
-
-    playColumn->addWidget(playBox, 1);
-    playColumn->addWidget(logBox, 1);
-
-    auto *sideColumn = new QVBoxLayout();
-    sideColumn->setSpacing(12);
-
-    auto *accountBox = new QGroupBox(tr("Fiók"), central);
-    accountBox->setObjectName(QStringLiteral("accountPanel"));
-    auto *accountLayout = new QVBoxLayout(accountBox);
-    accountLayout->setSpacing(8);
-    m_loginButton = new QPushButton(tr("Bejelentkezés"), accountBox);
-    m_loginButton->setObjectName(QStringLiteral("loginButton"));
-    m_logoutButton = new QPushButton(tr("Kijelentkezés"), accountBox);
-    m_logoutButton->setObjectName(QStringLiteral("logoutButton"));
-    auto *accountButtons = new QHBoxLayout();
-    accountButtons->setSpacing(8);
-    accountButtons->addWidget(m_loginButton);
-    accountButtons->addWidget(m_logoutButton);
-    accountLayout->addLayout(accountButtons);
-
-    // Offline mode (F6) belongs with the account: it disables network features.
-    m_offlineModeCheckBox = new QCheckBox(tr("Offline mód"), accountBox);
-    m_offlineModeCheckBox->setObjectName(QStringLiteral("offlineModeCheckBox"));
-    m_offlineModeCheckBox->setToolTip(
-        tr("Hálózati funkciók (bejelentkezés, skin, hírek) kikapcsolása."));
-    accountLayout->addWidget(m_offlineModeCheckBox);
-
-    auto *backendBox = new QGroupBox(tr("Backend"), central);
-    backendBox->setObjectName(QStringLiteral("backendPanel"));
-    auto *backendLayout = new QVBoxLayout(backendBox);
-    backendLayout->setSpacing(8);
-    m_backendUrlEdit = new QLineEdit(backendBox);
-    m_backendUrlEdit->setObjectName(QStringLiteral("backendUrlEdit"));
-    m_backendUrlEdit->setPlaceholderText(QStringLiteral("https://api.example.com"));
-    m_backendUrlEdit->setClearButtonEnabled(true);
-    m_saveBackendButton = new QPushButton(tr("Mentés"), backendBox);
-    m_saveBackendButton->setObjectName(QStringLiteral("saveBackendButton"));
-    auto *backendRow = new QHBoxLayout();
-    backendRow->setSpacing(8);
-    backendRow->addWidget(m_backendUrlEdit, 1);
-    backendRow->addWidget(m_saveBackendButton);
-    backendLayout->addLayout(backendRow);
-
-    // RAM slider (F5)
-    auto *ramBox = new QGroupBox(tr("Memória"), central);
-    ramBox->setObjectName(QStringLiteral("memoryPanel"));
-    auto *ramOuter = new QVBoxLayout(ramBox);
-    ramOuter->setSpacing(8);
-    auto *ramLayout = new QHBoxLayout();
-    ramLayout->setSpacing(12);
-    m_ramSlider = new QSlider(Qt::Horizontal, ramBox);
-    m_ramSlider->setObjectName(QStringLiteral("ramSlider"));
-    // The upper bound comes from the machine, not from a fixed 64 GB guess.
-    m_ramSlider->setRange(SystemMemory::kMinMb, m_allowedMaxMemoryMb);
-    m_ramSlider->setValue(m_settings.maxMemoryMb);
-    m_ramSlider->setSingleStep(256);
-    m_ramSlider->setPageStep(512);
-    m_ramSlider->setToolTip(tr("A játéknak adott memória. A felső korlát a gép memóriája "
-                              "mínusz %1, amit a rendszernek hagyunk.")
-                               .arg(formatMb(SystemMemory::kReservedMb)));
-    m_ramLabel = new QLabel(tr("4096"), ramBox);
-    m_ramLabel->setObjectName(QStringLiteral("ramValueLabel"));
-    m_ramLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_ramLabel->setMinimumWidth(64);
-    ramLayout->addWidget(m_ramSlider, 1);
-    ramLayout->addWidget(m_ramLabel);
-    ramOuter->addLayout(ramLayout);
-
-    // Short, plain-language statistics: what the machine has, what we allow.
-    m_ramInfoLabel = new QLabel(ramBox);
-    m_ramInfoLabel->setObjectName(QStringLiteral("ramInfoLabel"));
-    m_ramInfoLabel->setWordWrap(true);
-    m_ramInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    ramOuter->addWidget(m_ramInfoLabel);
-    updateRamInfo();
-
-    // Java state is part of the launch decision, so it sits next to the panel
-    // that explains why Play is blocked.
-    m_javaStatusLabel = new QLabel(central);
-    m_javaStatusLabel->setObjectName(QStringLiteral("javaStatusLabel"));
-    m_javaStatusLabel->setWordWrap(true);
-    m_javaStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
-    // Action buttons (F2, F3, F10)
-    auto *actionBox = new QGroupBox(tr("Eszközök"), central);
-    actionBox->setObjectName(QStringLiteral("toolsPanel"));
-    auto *actionLayout = new QVBoxLayout(actionBox);
-    actionLayout->setSpacing(8);
-    m_newsButton = new QPushButton(tr("Hírek"), actionBox);
-    m_newsButton->setObjectName(QStringLiteral("newsButton"));
-    m_crashButton = new QPushButton(tr("Crash jelentés"), actionBox);
-    m_crashButton->setObjectName(QStringLiteral("crashButton"));
-    m_importModpackButton = new QPushButton(tr("Modpack import"), actionBox);
-    m_importModpackButton->setObjectName(QStringLiteral("importModpackButton"));
-    actionLayout->addWidget(m_newsButton);
-    actionLayout->addWidget(m_crashButton);
-    actionLayout->addWidget(m_importModpackButton);
-
-    m_skinPreview = new SkinPreviewWidget(central);
-    m_skinPreview->setObjectName(QStringLiteral("skinPreview"));
-
-    sideColumn->addWidget(accountBox);
-    sideColumn->addWidget(backendBox);
-    sideColumn->addWidget(ramBox);
-    sideColumn->addWidget(m_javaStatusLabel);
-    sideColumn->addWidget(m_skinPreview);
-    sideColumn->addWidget(actionBox);
-    sideColumn->addStretch(1);
-
-    columns->addLayout(playColumn, 3);
-    columns->addLayout(sideColumn, 2);
-    layout->addLayout(columns, 1);
-
-    central->setLayout(layout);
+    root->addWidget(buildSidebar());
+    root->addWidget(m_pages, 1);
+    central->setLayout(root);
     setCentralWidget(central);
 
     m_statusLabel = new QLabel(tr("Kész"), this);
@@ -296,12 +126,15 @@ void MainWindow::buildUi()
     m_statusLabel->setWordWrap(true);
     statusBar()->addPermanentWidget(m_statusLabel);
 
+    // Wiring that is not page-specific.
     connect(m_saveBackendButton, &QPushButton::clicked,
             this, &MainWindow::onSaveBackendUrl);
     connect(m_backendUrlEdit, &QLineEdit::returnPressed,
             this, &MainWindow::onSaveBackendUrl);
     connect(m_loginButton, &QPushButton::clicked,
             this, &MainWindow::onLoginClicked);
+    connect(m_registerButton, &QPushButton::clicked,
+            this, &MainWindow::onRegisterClicked);
     connect(m_logoutButton, &QPushButton::clicked,
             this, &MainWindow::onLogoutClicked);
     connect(m_skinPreview, &SkinPreviewWidget::skinUploadFinished,
@@ -341,6 +174,549 @@ void MainWindow::buildUi()
             showStatus(tr("Offline mód kikapcsolva."));
         }
     });
+
+    showPage(Page::Play);
+    setMinimumSize(900, 600);
+}
+
+QWidget *MainWindow::buildSidebar()
+{
+    auto *bar = new QWidget(this);
+    bar->setObjectName(QStringLiteral("sidebar"));
+    bar->setFixedWidth(196);
+    auto *layout = new QVBoxLayout(bar);
+    layout->setContentsMargins(16, 18, 16, 16);
+    layout->setSpacing(4);
+
+    auto *titleLabel = new QLabel(QStringLiteral("Minecraft"), bar);
+    titleLabel->setObjectName(QStringLiteral("productTitleLabel"));
+    auto *subtitleLabel = new QLabel(tr("privát szerver kliens"), bar);
+    subtitleLabel->setObjectName(QStringLiteral("productSubtitleLabel"));
+    layout->addWidget(titleLabel);
+    layout->addWidget(subtitleLabel);
+    layout->addSpacing(18);
+
+    // One exclusive group, so exactly one page is ever marked as current.
+    auto *group = new QButtonGroup(bar);
+    group->setExclusive(true);
+
+    const auto addNav = [&](Page page, const QString &text, const QString &name) {
+        auto *button = new QPushButton(text, bar);
+        button->setObjectName(name);
+        button->setCheckable(true);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setProperty("nav", true);
+        group->addButton(button);
+        layout->addWidget(button);
+        m_navButtons.append(button);
+        connect(button, &QPushButton::clicked, this, [this, page]() { showPage(page); });
+        return button;
+    };
+
+    addNav(Page::Play, tr("Játék"), QStringLiteral("navPlayButton"));
+    addNav(Page::Account, tr("Fiók"), QStringLiteral("navAccountButton"));
+    addNav(Page::Settings, tr("Beállítások"), QStringLiteral("navSettingsButton"));
+    addNav(Page::Tools, tr("Eszközök"), QStringLiteral("navToolsButton"));
+
+    layout->addStretch(1);
+
+    layout->addWidget(new QLabel(tr("Munkamenet"), bar));
+    m_authStatusLabel = new QLabel(tr("Nincs bejelentkezve"), bar);
+    m_authStatusLabel->setObjectName(QStringLiteral("authStatusLabel"));
+    m_authStatusLabel->setWordWrap(true);
+    m_authStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(m_authStatusLabel);
+
+    return bar;
+}
+
+QWidget *MainWindow::buildPlayPage()
+{
+    auto *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("playPage"));
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+
+    auto *heading = new QLabel(tr("Játék"), page);
+    heading->setObjectName(QStringLiteral("pageTitleLabel"));
+    auto *subheading = new QLabel(tr("Válassz példányt, majd indítsd el a játékot."), page);
+    subheading->setObjectName(QStringLiteral("pageSubtitleLabel"));
+    layout->addWidget(heading);
+    layout->addWidget(subheading);
+
+    auto *playBox = new QGroupBox(tr("Példány"), page);
+    playBox->setObjectName(QStringLiteral("playPanel"));
+    auto *playLayout = new QVBoxLayout(playBox);
+    playLayout->setSpacing(8);
+
+    m_instanceView = new QListView(playBox);
+    m_instanceView->setObjectName(QStringLiteral("instanceListView"));
+    m_instanceView->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_instanceView->setUniformItemSizes(true);
+    // The list is a picker, not the page: a bounded height keeps an empty or
+    // short list from turning the page into a large void.
+    m_instanceView->setMinimumHeight(132);
+    m_instanceView->setMaximumHeight(248);
+
+    m_instanceDetailLabel = new QLabel(playBox);
+    m_instanceDetailLabel->setObjectName(QStringLiteral("instanceDetailLabel"));
+    m_instanceDetailLabel->setWordWrap(true);
+    m_instanceDetailLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    m_launchStatusLabel = new QLabel(playBox);
+    m_launchStatusLabel->setObjectName(QStringLiteral("launchStatusLabel"));
+    m_launchStatusLabel->setWordWrap(true);
+    m_launchStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    // The status label carries a state, not just text: the stylesheet keys the
+    // error and running variants off this property.
+    m_launchStatusLabel->setProperty("state", QStringLiteral("idle"));
+
+    m_javaStatusLabel = new QLabel(playBox);
+    m_javaStatusLabel->setObjectName(QStringLiteral("javaStatusLabel"));
+    m_javaStatusLabel->setWordWrap(true);
+    m_javaStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    m_playButton = new QPushButton(tr("Játék indítása"), playBox);
+    m_playButton->setObjectName(QStringLiteral("playButton"));
+    m_playButton->setDefault(true);
+    m_playButton->setMinimumHeight(44);
+    m_playButton->setCursor(Qt::PointingHandCursor);
+    m_playButton->setEnabled(false);
+    // The primary action keeps its own width instead of spanning the window.
+    m_playButton->setMaximumWidth(280);
+
+    playLayout->addWidget(m_instanceView);
+    playLayout->addWidget(m_instanceDetailLabel);
+    playLayout->addWidget(m_launchStatusLabel);
+    playLayout->addWidget(m_javaStatusLabel);
+    playLayout->addWidget(m_playButton);
+
+    auto *logBox = new QGroupBox(tr("Indítási napló"), page);
+    logBox->setObjectName(QStringLiteral("launchLogPanel"));
+    auto *logLayout = new QVBoxLayout(logBox);
+    logLayout->setSpacing(8);
+    m_launchLogView = new QPlainTextEdit(logBox);
+    m_launchLogView->setObjectName(QStringLiteral("launchLogView"));
+    m_launchLogView->setReadOnly(true);
+    m_launchLogView->setPlaceholderText(tr("Az indítás lépései itt jelennek meg."));
+    m_launchLogView->setMinimumHeight(120);
+    logLayout->addWidget(m_launchLogView);
+
+    // The log takes the remaining height: during a launch it is the part that
+    // grows, while the instance panel stays a fixed, readable block.
+    layout->addWidget(playBox);
+    layout->addWidget(logBox, 1);
+    return page;
+}
+
+QWidget *MainWindow::buildAccountPage()
+{
+    auto *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("accountPage"));
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+
+    auto *heading = new QLabel(tr("Fiók"), page);
+    heading->setObjectName(QStringLiteral("pageTitleLabel"));
+    auto *subheading = new QLabel(tr("Jelentkezz be, regisztrálj, vagy kezeld a profilod."), page);
+    subheading->setObjectName(QStringLiteral("pageSubtitleLabel"));
+    layout->addWidget(heading);
+    layout->addWidget(subheading);
+
+    // Says why the forms are blocked when no backend is configured. A disabled
+    // button with no explanation is a dead end.
+    m_accountBackendHint = new QLabel(
+        tr("A bejelentkezéshez előbb add meg a szerver címét a Beállítások oldalon."), page);
+    m_accountBackendHint->setObjectName(QStringLiteral("accountBackendHint"));
+    m_accountBackendHint->setWordWrap(true);
+    layout->addWidget(m_accountBackendHint);
+
+    // Shared feedback line for both forms: one place, so login and registration
+    // cannot show two different errors at once.
+    m_authMessageLabel = new QLabel(page);
+    m_authMessageLabel->setObjectName(QStringLiteral("authMessageLabel"));
+    m_authMessageLabel->setWordWrap(true);
+    m_authMessageLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_authMessageLabel->hide();
+
+    // The forms live in a fixed-width column instead of stretching across the
+    // whole window: a 40-character text field on a 1600 px display is not a
+    // form, it is a line. Left-aligned, so the eye follows one vertical axis.
+    auto *column = new QWidget(page);
+    column->setObjectName(QStringLiteral("accountColumn"));
+    column->setMinimumWidth(420);
+    column->setMaximumWidth(520);
+    auto *columnLayout = new QVBoxLayout(column);
+    columnLayout->setContentsMargins(0, 0, 0, 0);
+    columnLayout->setSpacing(12);
+    columnLayout->addWidget(m_authMessageLabel);
+
+    m_accountStack = new QStackedWidget(page);
+    m_accountStack->setObjectName(QStringLiteral("accountStack"));
+
+    // --- page 0: login -------------------------------------------------------
+    auto *loginPage = new QWidget(m_accountStack);
+    auto *loginOuter = new QVBoxLayout(loginPage);
+    loginOuter->setContentsMargins(0, 0, 0, 0);
+    auto *loginBox = new QGroupBox(tr("Bejelentkezés"), loginPage);
+    auto *loginLayout = new QFormLayout(loginBox);
+    loginLayout->setSpacing(10);
+
+    m_loginUserEdit = new QLineEdit(loginBox);
+    m_loginUserEdit->setObjectName(QStringLiteral("loginUsernameEdit"));
+    m_loginUserEdit->setPlaceholderText(tr("Felhasználónév"));
+    m_loginUserEdit->setClearButtonEnabled(true);
+    m_loginPassEdit = new QLineEdit(loginBox);
+    m_loginPassEdit->setObjectName(QStringLiteral("loginPasswordEdit"));
+    m_loginPassEdit->setEchoMode(QLineEdit::Password);
+    m_loginPassEdit->setPlaceholderText(tr("Jelszó"));
+
+    m_loginButton = new QPushButton(tr("Bejelentkezés"), loginBox);
+    m_loginButton->setObjectName(QStringLiteral("loginButton"));
+    m_loginButton->setDefault(true);
+    m_loginButton->setMinimumHeight(36);
+    // Not stretched over the whole field column: an action keeps the width of
+    // its own label group.
+    m_loginButton->setMaximumWidth(220);
+
+    loginLayout->addRow(tr("Felhasználónév"), m_loginUserEdit);
+    loginLayout->addRow(tr("Jelszó"), m_loginPassEdit);
+    loginLayout->addRow(QString(), m_loginButton);
+
+    auto *toRegister = new QPushButton(tr("Még nincs fiókod? Regisztráció"), loginBox);
+    toRegister->setObjectName(QStringLiteral("showRegisterButton"));
+    toRegister->setFlat(true);
+    toRegister->setCursor(Qt::PointingHandCursor);
+    toRegister->setProperty("link", true);
+    connect(toRegister, &QPushButton::clicked, this, [this]() {
+        clearAuthMessage();
+        m_accountStack->setCurrentIndex(1);
+        m_registerUserEdit->setFocus();
+    });
+    loginLayout->addRow(QString(), toRegister);
+    loginOuter->addWidget(loginBox);
+    loginOuter->addStretch(1);
+
+    connect(m_loginPassEdit, &QLineEdit::returnPressed,
+            this, &MainWindow::onLoginClicked);
+    connect(m_loginUserEdit, &QLineEdit::returnPressed,
+            this, [this]() { m_loginPassEdit->setFocus(); });
+
+    // --- page 1: registration ------------------------------------------------
+    auto *registerPage = new QWidget(m_accountStack);
+    auto *registerOuter = new QVBoxLayout(registerPage);
+    registerOuter->setContentsMargins(0, 0, 0, 0);
+    auto *registerBox = new QGroupBox(tr("Regisztráció"), registerPage);
+    auto *registerLayout = new QFormLayout(registerBox);
+    registerLayout->setSpacing(10);
+
+    m_registerUserEdit = new QLineEdit(registerBox);
+    m_registerUserEdit->setObjectName(QStringLiteral("registerUsernameEdit"));
+    m_registerUserEdit->setPlaceholderText(tr("pl. Steve_01"));
+    m_registerUserEdit->setClearButtonEnabled(true);
+    m_registerPassEdit = new QLineEdit(registerBox);
+    m_registerPassEdit->setObjectName(QStringLiteral("registerPasswordEdit"));
+    m_registerPassEdit->setEchoMode(QLineEdit::Password);
+    m_registerPassEdit->setPlaceholderText(tr("Legalább 8 karakter"));
+    m_registerPass2Edit = new QLineEdit(registerBox);
+    m_registerPass2Edit->setObjectName(QStringLiteral("registerPasswordAgainEdit"));
+    m_registerPass2Edit->setEchoMode(QLineEdit::Password);
+    m_registerPass2Edit->setPlaceholderText(tr("Jelszó újra"));
+
+    m_registerButton = new QPushButton(tr("Fiók létrehozása"), registerBox);
+    m_registerButton->setObjectName(QStringLiteral("registerButton"));
+    m_registerButton->setMinimumHeight(36);
+    m_registerButton->setMaximumWidth(220);
+
+    registerLayout->addRow(tr("Felhasználónév"), m_registerUserEdit);
+    registerLayout->addRow(tr("Jelszó"), m_registerPassEdit);
+    registerLayout->addRow(tr("Jelszó újra"), m_registerPass2Edit);
+    registerLayout->addRow(QString(), m_registerButton);
+
+    auto *toLogin = new QPushButton(tr("Már van fiókod? Bejelentkezés"), registerBox);
+    toLogin->setObjectName(QStringLiteral("showLoginButton"));
+    toLogin->setFlat(true);
+    toLogin->setCursor(Qt::PointingHandCursor);
+    toLogin->setProperty("link", true);
+    connect(toLogin, &QPushButton::clicked, this, [this]() {
+        clearAuthMessage();
+        m_accountStack->setCurrentIndex(0);
+        m_loginPassEdit->setFocus();
+    });
+    registerLayout->addRow(QString(), toLogin);
+    registerOuter->addWidget(registerBox);
+    registerOuter->addStretch(1);
+
+    connect(m_registerPass2Edit, &QLineEdit::returnPressed,
+            this, &MainWindow::onRegisterClicked);
+
+    // --- page 2: profile -----------------------------------------------------
+    auto *profilePage = new QWidget(m_accountStack);
+    auto *profileLayout = new QVBoxLayout(profilePage);
+    profileLayout->setContentsMargins(0, 0, 0, 0);
+    profileLayout->setSpacing(12);
+
+    auto *profileBox = new QGroupBox(tr("Profil"), profilePage);
+    auto *profileBoxLayout = new QVBoxLayout(profileBox);
+    profileBoxLayout->setSpacing(10);
+    m_accountSummaryLabel = new QLabel(profileBox);
+    m_accountSummaryLabel->setObjectName(QStringLiteral("accountSummaryLabel"));
+    m_accountSummaryLabel->setWordWrap(true);
+    m_accountSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_logoutButton = new QPushButton(tr("Kijelentkezés"), profileBox);
+    m_logoutButton->setObjectName(QStringLiteral("logoutButton"));
+    profileBoxLayout->addWidget(m_accountSummaryLabel);
+    profileBoxLayout->addWidget(m_logoutButton);
+
+    auto *skinBox = new QGroupBox(tr("Skin"), profilePage);
+    auto *skinLayout = new QVBoxLayout(skinBox);
+    m_skinPreview = new SkinPreviewWidget(skinBox);
+    m_skinPreview->setObjectName(QStringLiteral("skinPreview"));
+    skinLayout->addWidget(m_skinPreview);
+
+    profileLayout->addWidget(profileBox);
+    profileLayout->addWidget(skinBox, 1);
+
+    m_accountStack->addWidget(loginPage);
+    m_accountStack->addWidget(registerPage);
+    m_accountStack->addWidget(profilePage);
+    m_accountStack->setCurrentIndex(0);
+    columnLayout->addWidget(m_accountStack, 1);
+
+    // Left rail plus a stretch on the right: the column keeps its width on a
+    // wide window instead of being centred in empty space.
+    auto *row = new QHBoxLayout();
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    row->addWidget(column, 0);
+    row->addStretch(1);
+    layout->addLayout(row, 1);
+
+    return page;
+}
+
+QWidget *MainWindow::buildSettingsPage()
+{
+    auto *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("settingsPage"));
+    auto *outer = new QVBoxLayout(page);
+    outer->setContentsMargins(24, 20, 24, 20);
+    outer->setSpacing(12);
+
+    auto *heading = new QLabel(tr("Beállítások"), page);
+    heading->setObjectName(QStringLiteral("pageTitleLabel"));
+    auto *subheading = new QLabel(tr("Szerver, memória és offline mód."), page);
+    subheading->setObjectName(QStringLiteral("pageSubtitleLabel"));
+    outer->addWidget(heading);
+    outer->addWidget(subheading);
+
+    // The settings page can be taller than a small window, so it scrolls
+    // instead of squeezing the inputs.
+    auto *scroll = new QScrollArea(page);
+    scroll->setObjectName(QStringLiteral("settingsScroll"));
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+
+    auto *content = new QWidget(scroll);
+    auto *layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 8, 0);
+    layout->setSpacing(12);
+
+    // Settings are tall and narrow, like every preferences form: full-width
+    // inputs and a slider stretched across a 1600 px window are unreadable.
+    auto *column = new QWidget(content);
+    column->setObjectName(QStringLiteral("settingsColumn"));
+    // Minimum as well as maximum: with only a maximum the column collapses to
+    // its content hint and the URL field is clipped to a few characters.
+    column->setMinimumWidth(520);
+    column->setMaximumWidth(620);
+    auto *settingsLayout = new QVBoxLayout(column);
+    settingsLayout->setContentsMargins(0, 0, 0, 0);
+    settingsLayout->setSpacing(12);
+
+    auto *backendBox = new QGroupBox(tr("Szerver"), content);
+    backendBox->setObjectName(QStringLiteral("backendPanel"));
+    auto *backendLayout = new QVBoxLayout(backendBox);
+    backendLayout->setSpacing(8);
+    auto *backendHint = new QLabel(
+        tr("A backend címe, ahová a launcher bejelentkezik (https://…)."), backendBox);
+    backendHint->setObjectName(QStringLiteral("fieldHintLabel"));
+    backendHint->setWordWrap(true);
+    m_backendUrlEdit = new QLineEdit(backendBox);
+    m_backendUrlEdit->setObjectName(QStringLiteral("backendUrlEdit"));
+    m_backendUrlEdit->setPlaceholderText(QStringLiteral("https://api.example.com"));
+    m_backendUrlEdit->setClearButtonEnabled(true);
+    m_saveBackendButton = new QPushButton(tr("Mentés"), backendBox);
+    m_saveBackendButton->setObjectName(QStringLiteral("saveBackendButton"));
+    auto *backendRow = new QHBoxLayout();
+    backendRow->setSpacing(8);
+    backendRow->addWidget(m_backendUrlEdit, 1);
+    backendRow->addWidget(m_saveBackendButton);
+    backendLayout->addWidget(backendHint);
+    backendLayout->addLayout(backendRow);
+
+    auto *ramBox = new QGroupBox(tr("Memória"), content);
+    ramBox->setObjectName(QStringLiteral("memoryPanel"));
+    auto *ramOuter = new QVBoxLayout(ramBox);
+    ramOuter->setSpacing(8);
+    auto *ramLayout = new QHBoxLayout();
+    ramLayout->setSpacing(12);
+    m_ramSlider = new QSlider(Qt::Horizontal, ramBox);
+    m_ramSlider->setObjectName(QStringLiteral("ramSlider"));
+    // The upper bound comes from the machine, not from a fixed 64 GB guess.
+    m_ramSlider->setRange(SystemMemory::kMinMb, m_allowedMaxMemoryMb);
+    m_ramSlider->setValue(m_settings.maxMemoryMb);
+    m_ramSlider->setSingleStep(256);
+    m_ramSlider->setPageStep(512);
+    m_ramSlider->setToolTip(tr("A játéknak adott memória. A felső korlát a gép memóriája "
+                               "mínusz %1, amit a rendszernek hagyunk.")
+                                .arg(formatMb(SystemMemory::kReservedMb)));
+    m_ramLabel = new QLabel(tr("4096"), ramBox);
+    m_ramLabel->setObjectName(QStringLiteral("ramValueLabel"));
+    m_ramLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_ramLabel->setMinimumWidth(64);
+    ramLayout->addWidget(m_ramSlider, 1);
+    ramLayout->addWidget(m_ramLabel);
+    ramOuter->addLayout(ramLayout);
+
+    // Short, plain-language statistics: what the machine has, what we allow.
+    m_ramInfoLabel = new QLabel(ramBox);
+    m_ramInfoLabel->setObjectName(QStringLiteral("ramInfoLabel"));
+    m_ramInfoLabel->setWordWrap(true);
+    m_ramInfoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    ramOuter->addWidget(m_ramInfoLabel);
+    updateRamInfo();
+
+    auto *modeBox = new QGroupBox(tr("Kapcsolók"), content);
+    auto *modeLayout = new QVBoxLayout(modeBox);
+    modeLayout->setSpacing(8);
+    m_offlineModeCheckBox = new QCheckBox(tr("Offline mód"), modeBox);
+    m_offlineModeCheckBox->setObjectName(QStringLiteral("offlineModeCheckBox"));
+    m_offlineModeCheckBox->setToolTip(
+        tr("Hálózati funkciók (bejelentkezés, skin, hírek) kikapcsolása."));
+    // A check box stretched across the panel puts its focus rectangle around
+    // empty space; it keeps the width of its label.
+    auto *offlineRow = new QHBoxLayout();
+    offlineRow->setContentsMargins(0, 0, 0, 0);
+    offlineRow->addWidget(m_offlineModeCheckBox, 0);
+    offlineRow->addStretch(1);
+    modeLayout->addLayout(offlineRow);
+
+    settingsLayout->addWidget(backendBox);
+    settingsLayout->addWidget(ramBox);
+    settingsLayout->addWidget(modeBox);
+
+    // Left-aligned with a trailing stretch, so the column keeps its width.
+    auto *row = new QHBoxLayout();
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    row->addWidget(column, 0);
+    row->addStretch(1);
+    layout->addLayout(row);
+    layout->addStretch(1);
+
+    scroll->setWidget(content);
+    outer->addWidget(scroll, 1);
+    return page;
+}
+
+QWidget *MainWindow::buildToolsPage()
+{
+    auto *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("toolsPage"));
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(24, 20, 24, 20);
+    layout->setSpacing(12);
+
+    auto *heading = new QLabel(tr("Eszközök"), page);
+    heading->setObjectName(QStringLiteral("pageTitleLabel"));
+    auto *subheading = new QLabel(tr("Hírek, hibajelentés és modpack import."), page);
+    subheading->setObjectName(QStringLiteral("pageSubtitleLabel"));
+    layout->addWidget(heading);
+    layout->addWidget(subheading);
+
+    auto *actionBox = new QGroupBox(tr("Műveletek"), page);
+    actionBox->setObjectName(QStringLiteral("toolsPanel"));
+    // Panels size to their content; a group box stretched across the window
+    // reads as an empty container, not as a tool.
+    actionBox->setMaximumWidth(420);
+    auto *actionLayout = new QVBoxLayout(actionBox);
+    actionLayout->setSpacing(8);
+    m_newsButton = new QPushButton(tr("Hírek"), actionBox);
+    m_newsButton->setObjectName(QStringLiteral("newsButton"));
+    m_crashButton = new QPushButton(tr("Crash jelentés"), actionBox);
+    m_crashButton->setObjectName(QStringLiteral("crashButton"));
+    m_importModpackButton = new QPushButton(tr("Modpack import"), actionBox);
+    m_importModpackButton->setObjectName(QStringLiteral("importModpackButton"));
+    // Action buttons sit on one vertical axis at a readable width.
+    for (QPushButton *button : {m_newsButton, m_crashButton, m_importModpackButton})
+        button->setMaximumWidth(280);
+    actionLayout->addWidget(m_newsButton);
+    actionLayout->addWidget(m_crashButton);
+    actionLayout->addWidget(m_importModpackButton);
+
+    auto *infoBox = new QGroupBox(tr("Névjegy"), page);
+    infoBox->setObjectName(QStringLiteral("aboutPanel"));
+    infoBox->setMaximumWidth(420);
+    auto *infoLayout = new QVBoxLayout(infoBox);
+    auto *versionLabel = new QLabel(
+        tr("Verzió: %1 (%2)").arg(QLatin1String(LauncherVersion::kVersion),
+                                  QLatin1String(LauncherVersion::kBuildInfo)),
+        infoBox);
+    versionLabel->setObjectName(QStringLiteral("aboutVersionLabel"));
+    auto *deviceLabel = new QLabel(tr("Eszköz: %1").arg(deviceName()), infoBox);
+    deviceLabel->setObjectName(QStringLiteral("aboutDeviceLabel"));
+    deviceLabel->setWordWrap(true);
+    infoLayout->addWidget(versionLabel);
+    infoLayout->addWidget(deviceLabel);
+
+    layout->addWidget(actionBox);
+    layout->addWidget(infoBox);
+    layout->addStretch(1);
+    return page;
+}
+
+void MainWindow::showPage(Page page)
+{
+    if (m_pages == nullptr)
+        return;
+    const int index = static_cast<int>(page);
+    if (index < 0 || index >= m_pages->count())
+        return;
+    m_pages->setCurrentIndex(index);
+    for (int i = 0; i < m_navButtons.size(); ++i)
+        m_navButtons.at(i)->setChecked(i == index);
+}
+
+MainWindow::Page MainWindow::currentPage() const
+{
+    if (m_pages == nullptr)
+        return Page::Play;
+    const int index = m_pages->currentIndex();
+    if (index < 0 || index > static_cast<int>(Page::Tools))
+        return Page::Play;
+    return static_cast<Page>(index);
+}
+
+void MainWindow::setAuthMessage(const QString &message, bool isError)
+{
+    if (m_authMessageLabel == nullptr)
+        return;
+    m_authMessageLabel->setText(message);
+    m_authMessageLabel->setProperty("state",
+                                    isError ? QStringLiteral("error") : QStringLiteral("ok"));
+    m_authMessageLabel->style()->unpolish(m_authMessageLabel);
+    m_authMessageLabel->style()->polish(m_authMessageLabel);
+    m_authMessageLabel->setVisible(!message.isEmpty());
+}
+
+void MainWindow::clearAuthMessage()
+{
+    setAuthMessage(QString(), false);
+    if (m_authMessageLabel != nullptr)
+        m_authMessageLabel->hide();
 }
 
 void MainWindow::loadSettings()
@@ -372,6 +748,10 @@ void MainWindow::loadSettings()
     }
 
     m_backendUrlEdit->setText(m_settings.backendUrl);
+    // Remember the last account in the login form so a returning player does
+    // not retype it. The password field is always empty.
+    if (!m_settings.username.isEmpty() && m_loginUserEdit->text().isEmpty())
+        m_loginUserEdit->setText(m_settings.username);
     if (m_ramSlider != nullptr)
         m_ramSlider->setValue(m_settings.maxMemoryMb);
     if (m_ramLabel != nullptr)
@@ -423,8 +803,30 @@ void MainWindow::updateAuthUi()
     const bool offline = m_settings.offlineMode;
     m_backendUrlEdit->setEnabled(!loggedIn && !m_busy && !offline);
     m_saveBackendButton->setEnabled(!loggedIn && !m_busy && !offline);
+
+    // The account page shows one of three states: the login form, the
+    // registration form, or the profile of the signed-in account. The decision
+    // lives here so the sidebar caption and the page cannot disagree.
+    if (m_accountStack != nullptr) {
+        if (loggedIn)
+            m_accountStack->setCurrentIndex(2);
+        else if (m_accountStack->currentIndex() == 2)
+            m_accountStack->setCurrentIndex(0);
+    }
+
     m_loginButton->setEnabled(!loggedIn && !m_busy && hasBackend && !offline);
+    m_registerButton->setEnabled(!loggedIn && !m_busy && hasBackend && !offline);
+    if (m_accountBackendHint != nullptr)
+        m_accountBackendHint->setVisible(!loggedIn && (!hasBackend || offline));
     m_logoutButton->setEnabled(loggedIn && !m_busy);
+    m_loginUserEdit->setEnabled(!loggedIn && !m_busy && !offline);
+    m_loginPassEdit->setEnabled(!loggedIn && !m_busy && !offline);
+    m_registerUserEdit->setEnabled(!loggedIn && !m_busy && !offline);
+    m_registerPassEdit->setEnabled(!loggedIn && !m_busy && !offline);
+    m_registerPass2Edit->setEnabled(!loggedIn && !m_busy && !offline);
+    if (loggedIn && m_accountSummaryLabel != nullptr)
+        m_accountSummaryLabel->setText(tr("Bejelentkezve: %1").arg(session->username));
+
     // Offline mode must actually disable network-backed features, not just the
     // login button: skin upload requires a live backend session.
     m_skinPreview->setEnabled(loggedIn && !offline);
@@ -501,23 +903,26 @@ void MainWindow::onSaveBackendUrl()
 void MainWindow::onLoginClicked()
 {
     if (m_settings.offlineMode) {
-        showStatus(tr("Offline módban nem lehet bejelentkezni."));
+        setAuthMessage(tr("Offline módban nem lehet bejelentkezni."), true);
         return;
     }
     if (m_authClient->backendUrl().isEmpty()) {
-        showStatus(tr("Előbb add meg és mentsd a backend URL-t."));
+        setAuthMessage(tr("Előbb add meg és mentsd a backend URL-t a Beállítások oldalon."), true);
         return;
     }
 
-    LoginDialog dialog(this);
-    if (!m_settings.username.isEmpty())
-        dialog.setUsername(m_settings.username);
-    if (dialog.exec() != QDialog::Accepted)
+    const QString username = m_loginUserEdit->text().trimmed();
+    const QString password = m_loginPassEdit->text();
+    if (!CredentialRules::isValidUsername(username)) {
+        setAuthMessage(tr("A felhasználónév 3-32 karakter lehet (betű, szám, '-' vagy '_')."), true);
         return;
+    }
+    if (!CredentialRules::isValidPassword(password)) {
+        setAuthMessage(tr("A jelszó legalább 8 karakter legyen."), true);
+        return;
+    }
 
-    const QString username = dialog.username().trimmed();
-    const QString password = dialog.password();
-
+    clearAuthMessage();
     setBusy(true);
     showStatus(tr("Bejelentkezés: %1...").arg(username));
     m_sessions->login(username, password, deviceId(), deviceName(),
@@ -525,19 +930,84 @@ void MainWindow::onLoginClicked()
                           setBusy(false);
                           if (!ok) {
                               qWarning() << "Login failed:" << error;
-                              showStatus(tr("Bejelentkezés sikertelen: %1")
-                                             .arg(FriendlyError::explain(error)));
+                              const QString message =
+                                  tr("Bejelentkezés sikertelen: %1")
+                                      .arg(FriendlyError::explain(error));
+                              setAuthMessage(message, true);
+                              showStatus(message);
                               return;
                           }
+                          m_loginPassEdit->clear();
                           m_settings.username = username;
                           if (!saveSettings())
                               showStatus(tr("Bejelentkezve, de a beállítások mentése sikertelen. "
                                             "Ellenőrizd, hogy a launcher mappája írható-e."));
                           else
                               showStatus(tr("Bejelentkezve: %1").arg(username));
+                          setAuthMessage(tr("Sikeres bejelentkezés: %1").arg(username), false);
                           updateAuthUi();
                       });
 }
+
+void MainWindow::onRegisterClicked()
+{
+    if (m_settings.offlineMode) {
+        setAuthMessage(tr("Offline módban nem lehet fiókot létrehozni."), true);
+        return;
+    }
+    if (m_authClient->backendUrl().isEmpty()) {
+        setAuthMessage(tr("Előbb add meg és mentsd a backend URL-t a Beállítások oldalon."), true);
+        return;
+    }
+
+    const QString username = m_registerUserEdit->text().trimmed();
+    const QString password = m_registerPassEdit->text();
+    const QString again = m_registerPass2Edit->text();
+    if (!CredentialRules::isValidUsername(username)) {
+        setAuthMessage(tr("A felhasználónév 3-32 karakter lehet (betű, szám, '-' vagy '_')."), true);
+        return;
+    }
+    if (!CredentialRules::isValidPassword(password)) {
+        setAuthMessage(tr("A jelszó legalább 8 karakter legyen."), true);
+        return;
+    }
+    // Catching a typo here is cheaper than a failed registration request.
+    if (password != again) {
+        setAuthMessage(tr("A két jelszó nem egyezik. Írd be újra mindkettőt."), true);
+        m_registerPass2Edit->clear();
+        m_registerPass2Edit->setFocus();
+        return;
+    }
+
+    clearAuthMessage();
+    setBusy(true);
+    showStatus(tr("Fiók létrehozása: %1...").arg(username));
+    m_sessions->registerAccount(username, password, deviceId(), deviceName(),
+                                [this, username](bool ok, const QString &error) {
+                                    setBusy(false);
+                                    if (!ok) {
+                                        qWarning() << "Registration failed:" << error;
+                                        const QString message =
+                                            tr("Regisztráció sikertelen: %1")
+                                                .arg(FriendlyError::explain(error));
+                                        setAuthMessage(message, true);
+                                        showStatus(message);
+                                        return;
+                                    }
+                                    m_registerPassEdit->clear();
+                                    m_registerPass2Edit->clear();
+                                    m_settings.username = username;
+                                    if (!saveSettings())
+                                        showStatus(tr("Fiók létrehozva, de a beállítások mentése "
+                                                      "sikertelen. Ellenőrizd, hogy a launcher "
+                                                      "mappája írható-e."));
+                                    else
+                                        showStatus(tr("Fiók létrehozva: %1").arg(username));
+                                    setAuthMessage(tr("Fiók létrehozva: %1").arg(username), false);
+                                    updateAuthUi();
+                                });
+}
+
 
 void MainWindow::onLogoutClicked()
 {
@@ -1017,7 +1487,12 @@ void MainWindow::refreshJavaStatus()
     m_javaStatusLabel->setText(m_javaPath.isEmpty()
         ? tr("Nem található Java 21 vagy újabb. Telepíts egyet (pl. Eclipse Temurin 21), "
              "majd indítsd újra a launchert. Indítás csak Java nélkül nem lehetséges.")
-        : tr("Java rendben: %1").arg(QDir::toNativeSeparators(m_javaPath)));
+        : tr("Java rendben: %1").arg(PathDisplay::withSoftBreaks(
+              QDir::toNativeSeparators(m_javaPath))));
+    // The full path stays available even when the label has to wrap it.
+    m_javaStatusLabel->setToolTip(m_javaPath.isEmpty()
+                                      ? QString()
+                                      : QDir::toNativeSeparators(m_javaPath));
     // Re-polish so the property-based QSS rule takes effect immediately.
     m_javaStatusLabel->style()->unpolish(m_javaStatusLabel);
     m_javaStatusLabel->style()->polish(m_javaStatusLabel);
