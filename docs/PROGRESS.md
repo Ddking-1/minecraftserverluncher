@@ -1,5 +1,28 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - Launcher GUI foundation + backend preparation (feat/launcher-gui-foundation)
+
+- Backend: `accounts` gains `email` and `display_name` (idempotent migration);
+  registration validates and stores them, refuses malformed and disposable
+  addresses and a duplicate e-mail; login accepts an e-mail identifier;
+  `/api/v1/account/me` returns `display_name`, `email` and an `admin` flag.
+- New public `GET /api/v1/launcher/config` (file `AUTH_LAUNCHER_CONFIG`): the
+  server list, banner/background, accent pair, play-button label, links, cards
+  and minimum launcher version. Sanitized: https-only assets, accent pair only,
+  blur 0-24, scrim 0-100, 20 servers / 8 links maximum.
+- Launcher GUI foundation, new and tested: `gui/Theme` (exact dark/light tokens,
+  WCAG contrast helper, generated stylesheet), `gui/WindowGeometry` (first-open
+  and restore clamping of 5.4/5.5), `gui/AuthView` (7.1 auth card with one form
+  at a time, eye toggle, local password strength, per-field errors, disposable
+  e-mail rule), `gui/ServerConfig` (client re-validation of the 10.2 model).
+- NOT wired into the running window yet: `MainWindow` still shows the sidebar
+  shell, so the new auth screen is not visible in the launcher. Next: hub
+  composition (7.2), settings overlay (7.3), then delete the old pages.
+- Checks: `ctest` 37/37 (new `launcher_gui` suite, 15 cases); `go build`,
+  `go vet`, `go test -count=1 ./...` all packages ok.
+- Open risk: `MainWindow` still uses `launcher.qss` with the old `#3F8F6E`
+  accent (3.9:1); the token switch lands when the hub replaces the pages.
+
 ## 2026-12-07 - LAUNCHER GUI DESIGN SPECIFICATION (design only)
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)

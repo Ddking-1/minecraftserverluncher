@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Launcher GUI foundation and backend preparation (2026-12-08, branch `feat/launcher-gui-foundation`)
+
+- Backend accounts now carry `email` and `display_name`. Registration accepts
+  both, refuses malformed and disposable addresses and a duplicate e-mail;
+  login accepts the e-mail in the `username` field; `/api/v1/account/me` returns
+  them plus an `admin` flag for presentation. Existing databases pick the two
+  columns up through the idempotent migration.
+- New public `GET /api/v1/launcher/config` serves the server list, banner,
+  backgrounds, accent pair, play-button label, links, cards and minimum launcher
+  version from the `AUTH_LAUNCHER_CONFIG` JSON file. The payload is bounded and
+  sanitized, and an unset file means "default theme".
+- New launcher GUI components, each covered by the `launcher_gui` suite:
+  `Theme` (exact specification tokens, WCAG contrast check, generated
+  stylesheet), `WindowGeometry` (first-open 1024x576 16:9, 90% shrink, 480x300
+  minimum, restore clamping with a 160x48 visible strip), `AuthView` (the 7.1
+  welcome card with one form at a time, eye toggles, local strength meter and
+  per-field validation) and `ServerConfig` (client re-validation of the 10.2
+  data model).
+- Not wired into `MainWindow` yet: the running window still uses the sidebar
+  shell and `launcher.qss`, so the new auth screen is not visible and the old
+  `#3F8F6E` accent is still applied. The next task composes the hub and settings
+  overlay and removes the old pages.
+- Checks: `ctest` 37/37; `go build ./...`, `go vet ./...`,
+  `go test -count=1 ./...` (all packages ok).
+
 ### Launcher GUI design specification and mockup (2026-12-07, branch `docs/launcher-gui-design`)
 
 - Added `docs/LAUNCHER_GUI_DESIGN.md`: the complete, coding-ready design of the

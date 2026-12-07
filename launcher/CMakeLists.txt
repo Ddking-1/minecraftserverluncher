@@ -591,3 +591,22 @@ foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_n
         target_compile_options(${_late_test} PRIVATE -Wall -Wextra -Werror)
     endif()
 endforeach()
+
+# GUI foundation of the redesigned launcher (docs/LAUNCHER_GUI_DESIGN.md):
+# design tokens, window sizing rules, the server-config data model and the auth
+# card. Offscreen and network-free, like the rest of the launcher tests.
+add_executable(test_launcher_gui
+    tests/test_launcher_gui.cpp
+    gui/Theme.cpp
+    gui/Theme.h
+    gui/WindowGeometry.cpp
+    gui/WindowGeometry.h
+    gui/ServerConfig.cpp
+    gui/ServerConfig.h
+    gui/AuthView.cpp
+    gui/AuthView.h
+)
+target_include_directories(test_launcher_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_launcher_gui PRIVATE Qt6::Widgets Qt6::Core Qt6::Test)
+add_test(NAME launcher_gui COMMAND test_launcher_gui)
+set_tests_properties(launcher_gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

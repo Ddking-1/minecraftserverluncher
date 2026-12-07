@@ -29,6 +29,10 @@ var ErrConflict = errors.New("conflict")
 // existing callers that treat every duplicate as a conflict keep working.
 var ErrUsernameCaseConflict = fmt.Errorf("%w: username differs only in case", ErrConflict)
 
+// ErrEmailConflict is returned when the e-mail address already belongs to an
+// account. E-mail is optional, so it is only unique when present.
+var ErrEmailConflict = fmt.Errorf("%w: email already registered", ErrConflict)
+
 // ErrForbidden is returned when an operation is not permitted for the
 // current caller (for example, deleting your own admin account).
 var ErrForbidden = errors.New("forbidden")
@@ -61,6 +65,8 @@ type Invite struct {
 type Account struct {
 	ID           int64
 	Username     string
+	Email        string
+	DisplayName  string
 	PasswordHash string
 	CreatedAt    time.Time
 	// IsAdmin (AdminRole row present) is not exposed on Account for now;
@@ -204,6 +210,8 @@ func (db *DB) migrate() error {
 CREATE TABLE IF NOT EXISTS accounts (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     username         TEXT    NOT NULL UNIQUE,
+    email            TEXT    NOT NULL DEFAULT '',
+    display_name     TEXT    NOT NULL DEFAULT '',
     password_hash    TEXT    NOT NULL,
     created_at       TEXT    NOT NULL,
     minecraft_banned INTEGER NOT NULL DEFAULT 0,
@@ -383,6 +391,8 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
 	for _, stmt := range []string{
 		`ALTER TABLE accounts ADD COLUMN minecraft_banned INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE accounts ADD COLUMN approved INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE accounts ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE accounts ADD COLUMN display_name TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.sql.Exec(stmt); err != nil {
 			// Ignore "duplicate column" errors; any other error is fatal.
@@ -495,15 +505,28 @@ func parseTime(s string) (time.Time, error) {
 // The insert is a single conditional statement so two concurrent case-variant
 // registrations cannot both succeed; SQLite evaluates it atomically.
 func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
+	return db.CreateAccountWithProfile(username, passwordHash, "", "")
+}
+
+// CreateAccountWithProfile creates an account with the optional launcher
+// profile fields. Email is unique when present (case-insensitively); an empty
+// email keeps the legacy behaviour where only the username is stored.
+func (db *DB) CreateAccountWithProfile(username, passwordHash, email, displayName string) (*Account, error) {
 	now := nowText()
+	email = strings.TrimSpace(email)
+	displayName = strings.TrimSpace(displayName)
 	res, err := db.sql.Exec(
-		`INSERT INTO accounts (username, password_hash, created_at)
-		 SELECT ?, ?, ?
+		`INSERT INTO accounts (username, password_hash, email, display_name, created_at)
+		 SELECT ?, ?, ?, ?, ?
 		 WHERE NOT EXISTS (
 		   SELECT 1 FROM accounts
 		   WHERE username = ? OR lower(username) = lower(?)
+		 )
+		 AND NOT EXISTS (
+		   SELECT 1 FROM accounts
+		   WHERE ? <> '' AND lower(email) = lower(?)
 		 )`,
-		username, passwordHash, now, username, username,
+		username, passwordHash, email, displayName, now, username, username, email, email,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -527,13 +550,38 @@ func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
 		if exists > 0 {
 			return nil, ErrConflict
 		}
+		if email != "" {
+			if err := db.sql.QueryRow(
+				`SELECT COUNT(*) FROM accounts WHERE lower(email) = lower(?)`, email,
+			).Scan(&exists); err != nil {
+				return nil, fmt.Errorf("database: create account email check: %w", err)
+			}
+			if exists > 0 {
+				return nil, ErrEmailConflict
+			}
+		}
 		return nil, ErrUsernameCaseConflict
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
 		return nil, fmt.Errorf("database: create account id: %w", err)
 	}
-	return &Account{ID: id, Username: username, PasswordHash: passwordHash, CreatedAt: mustParse(now)}, nil
+	return &Account{
+		ID: id, Username: username, Email: email, DisplayName: displayName,
+		PasswordHash: passwordHash, CreatedAt: mustParse(now),
+	}, nil
+}
+
+// AccountByEmail returns the account with the given e-mail address, or
+// ErrNotFound. Matching is case-insensitive because e-mail is not case
+// sensitive in practice and the registration check stores it lower-folded.
+func (db *DB) AccountByEmail(email string) (*Account, error) {
+	row := db.sql.QueryRow(
+		`SELECT id, username, email, display_name, password_hash, created_at
+		 FROM accounts WHERE lower(email) = lower(?) AND email <> ''`,
+		strings.TrimSpace(email),
+	)
+	return scanAccount(row)
 }
 
 // AccountsByUsernameFold returns every account whose username equals name when
@@ -543,7 +591,7 @@ func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
 // ambiguous and deny.
 func (db *DB) AccountsByUsernameFold(name string) ([]Account, error) {
 	rows, err := db.sql.Query(
-		`SELECT id, username, password_hash, created_at FROM accounts
+		`SELECT id, username, email, display_name, password_hash, created_at FROM accounts
 		 WHERE lower(username) = lower(?) ORDER BY id`,
 		name,
 	)
@@ -556,7 +604,7 @@ func (db *DB) AccountsByUsernameFold(name string) ([]Account, error) {
 	for rows.Next() {
 		var a Account
 		var created string
-		if err := rows.Scan(&a.ID, &a.Username, &a.PasswordHash, &created); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.Email, &a.DisplayName, &a.PasswordHash, &created); err != nil {
 			return nil, fmt.Errorf("database: scan folded account: %w", err)
 		}
 		a.CreatedAt = mustParse(created)
@@ -621,7 +669,8 @@ func (db *DB) UpdatePassword(accountID int64, passwordHash string) error {
 // ErrNotFound.
 func (db *DB) AccountByUsername(username string) (*Account, error) {
 	row := db.sql.QueryRow(
-		`SELECT id, username, password_hash, created_at FROM accounts WHERE username = ?`,
+		`SELECT id, username, email, display_name, password_hash, created_at
+		 FROM accounts WHERE username = ?`,
 		username,
 	)
 	return scanAccount(row)
@@ -630,7 +679,8 @@ func (db *DB) AccountByUsername(username string) (*Account, error) {
 // AccountByID returns the account with the given id, or ErrNotFound.
 func (db *DB) AccountByID(id int64) (*Account, error) {
 	row := db.sql.QueryRow(
-		`SELECT id, username, password_hash, created_at FROM accounts WHERE id = ?`,
+		`SELECT id, username, email, display_name, password_hash, created_at
+		 FROM accounts WHERE id = ?`,
 		id,
 	)
 	return scanAccount(row)
@@ -639,7 +689,7 @@ func (db *DB) AccountByID(id int64) (*Account, error) {
 func scanAccount(row *sql.Row) (*Account, error) {
 	var a Account
 	var created string
-	if err := row.Scan(&a.ID, &a.Username, &a.PasswordHash, &created); err != nil {
+	if err := row.Scan(&a.ID, &a.Username, &a.Email, &a.DisplayName, &a.PasswordHash, &created); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}

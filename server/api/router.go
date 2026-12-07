@@ -148,6 +148,7 @@ func (s *Server) Handler() http.Handler {
 	public.HandleFunc("POST /api/v1/analytics/event", s.handleAnalyticsEvent)
 	public.HandleFunc("GET /api/v1/updates/manifest", s.handleUpdatesManifest)
 	public.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	public.HandleFunc("GET /api/v1/launcher/config", s.handleLauncherConfig)
 	public.HandleFunc("GET /api/v1/news", s.handleNews)
 	public.HandleFunc("GET /readyz", s.handleReadyz)
 	public.HandleFunc("POST /api/v1/proxy/auth", s.handleProxyAuth)
@@ -207,6 +208,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/auth/", wrap(publicGroup))
 	mux.Handle("/api/v1/updates/", wrap(publicGroup))
 	mux.Handle("/api/v1/capabilities", wrap(publicGroup))
+	mux.Handle("/api/v1/launcher/", wrap(publicGroup))
 	mux.Handle("/api/v1/news", wrap(publicGroup))
 	mux.Handle("/api/v1/proxy/", wrap(publicGroup))
 	mux.Handle("/api/v1/webhooks/", wrap(publicGroup))
@@ -324,7 +326,12 @@ func (s *Server) CachedStats(key string, compute func() (any, error)) (any, erro
 // ---- request/response types ----
 
 type registerRequest struct {
-	Username       string `json:"username"`
+	Username string `json:"username"`
+	// Email and DisplayName are the launcher registration fields. They stay
+	// optional at the API level so the existing web form keeps working; the
+	// launcher always sends them and enforces them client-side.
+	Email          string `json:"email"`
+	DisplayName    string `json:"display_name"`
 	Password       string `json:"password"`
 	DeviceID       string `json:"device_id"`
 	DeviceName     string `json:"device_name"`

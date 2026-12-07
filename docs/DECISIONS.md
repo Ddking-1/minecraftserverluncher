@@ -589,8 +589,8 @@ Legal review required: no
 
 Date: 2026-12-07
 
-Status: PROPOSED (design complete; Q1-Q10 in `docs/LAUNCHER_GUI_DESIGN.md`
-await the owner's answers before implementation starts)
+Status: ACCEPTED (owner instructed implementation to start on 2026-12-08;
+the answers this decision needs are recorded in DECISION-014)
 
 Decision:
 The launcher GUI is redesigned around a single hub composition instead of the
@@ -646,3 +646,69 @@ Affected files:
 Reversible: yes (design only; no product code changed in this task)
 
 Legal review required: no (the mockup is original work, not third-party code)
+
+### DECISION-014 - Launcher profile fields and a server configuration endpoint
+
+Date: 2026-12-08
+
+Status: ACCEPTED (owner: "kezd el a backendet felkészíteni ... és pontosan
+kövesd a leírást")
+
+Decision:
+1. The launcher is the existing C++/Qt 6 application. The conversation's "Go
+   6.6.3" is Qt 6.6.3; Go stays the backend language. (Q1 = A)
+2. The account gains an optional `email` and `display_name`. Registration
+   stores them when present and refuses a malformed address, a throwaway
+   domain (a small built-in blocklist) and a duplicate address. Login accepts
+   either the username or the e-mail in the `username` field. `GET
+   /api/v1/account/me` returns `display_name`, `email` and an `admin` flag for
+   presentation only. (Q2)
+3. The server list, banner, background, accent pair, play-button label, links,
+   cards and minimum launcher version come from the public `GET
+   /api/v1/launcher/config`, served from the JSON file named by
+   `AUTH_LAUNCHER_CONFIG`. An unset path means "no server configured" and the
+   launcher keeps its built-in default theme. (Q3)
+4. The launcher enforces the web form's stricter username rule (3-16,
+   `[A-Za-z0-9_]`); the API keeps accepting 3-32 with `-` so existing accounts
+   remain usable. This is deliberate divergence, not an oversight. (Q4)
+5. The settings button sits in the bottom-right of the hub; server-provided
+   extra link buttons sit top-right. The attached owner specification states
+   this final decision twice, so it wins over the design document's earlier
+   top-right placement. (Q5)
+
+Reason:
+The GUI is data-driven by requirement: a theme or banner change must not need a
+new launcher binary, and the launcher must never be the security authority. The
+profile fields are needed because the registration form the owner specified
+cannot be submitted truthfully to the old API. Keeping the e-mail optional at
+the API layer preserves the existing web form and all its tests while the
+launcher always sends and enforces it.
+
+Alternatives:
+- Require e-mail at the API immediately: rejected; it breaks the web
+  registration flow, which is a different task.
+- Serve the server list from the launcher binary: rejected; that is exactly the
+  rebuild-per-theme the owner ruled out.
+- Store the server list in D1/a table with an admin editor: postponed; there is
+  no creator UI yet, and a validated read-only JSON file is enough for the
+  first launcher build.
+
+Consequences:
+- `accounts` gains two columns through the existing idempotent migration.
+- The launcher config endpoint is public, bounded and sanitized: unknown fields
+  are ignored, remote plain-http URLs and non-https assets are dropped, only
+  the accent pair may override a token, and at most 20 servers / 8 links are
+  served.
+- The GUI client re-validates the same payload (ServerConfig) because the
+  backend's filtering is not a reason to trust it.
+
+Affected files:
+`server/api/launcher_config.go`, `server/api/handlers.go`, `server/api/router.go`,
+`server/api/account.go`, `server/database/accounts.go`, `server/config/config.go`,
+`launcher/gui/Theme.*`, `launcher/gui/AuthView.*`,
+`launcher/gui/WindowGeometry.*`, `launcher/gui/ServerConfig.*`
+
+Reversible: yes (the profile columns are additive; the endpoint can be removed
+without touching stored data)
+
+Legal review required: no

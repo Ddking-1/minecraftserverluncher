@@ -34,15 +34,21 @@ Creates an account and a session.
 
 Request:
 ```json
-{ "username": "player1", "password": "supersecret", "device_id": "dev-1", "device_name": "Desktop" }
+{ "username": "player1", "password": "supersecret", "device_id": "dev-1", "device_name": "Desktop",
+  "display_name": "Kovács István", "email": "player@example.com" }
 ```
 - `username`: 3-32 chars, `[A-Za-z0-9_-]`.
 - `password`: minimum 8 chars.
+- `display_name` (optional): 2-64 characters. Stored for the launcher hub.
+- `email` (optional): a valid address, at most 254 characters. Throwaway
+  domains are refused and the address is unique case-insensitively. The web
+  form does not send it; the launcher always does.
 
 Responses:
 - `201 Created` — token response (below).
-- `400 Bad Request` — invalid username/password.
-- `409 Conflict` — username already taken.
+- `400 Bad Request` — invalid username/password/display name/e-mail, or a
+  temporary e-mail provider.
+- `409 Conflict` — username or e-mail already taken.
 
 ### POST /api/v1/auth/login
 
@@ -50,12 +56,47 @@ Request:
 ```json
 { "username": "player1", "password": "supersecret", "device_id": "dev-1", "device_name": "Desktop" }
 ```
+- `username` accepts the account name **or** the registered e-mail address; an
+  identifier containing `@` is looked up as an e-mail. Unknown identifier and
+  wrong password stay indistinguishable (one 401, dummy bcrypt comparison).
 
 Responses:
 - `200 OK` — token response.
 - `401 Unauthorized` — invalid credentials (unknown user and bad password are
   indistinguishable).
 - `403 Forbidden` — account or hardware is banned.
+
+### GET /api/v1/launcher/config
+
+Public. The server list, banner, background, accent pair, play-button label,
+extra links, hub cards and minimum launcher version. Served from the JSON file
+named by `AUTH_LAUNCHER_CONFIG` (an unset path returns an empty list and the
+launcher keeps its built-in default theme).
+
+```json
+{
+  "servers": [
+    {
+      "id": "sajat-szerver",
+      "display_name": "Saját Szerver",
+      "banner_url": "https://cdn.example.com/banner.png",
+      "background": { "light": "https://…", "dark": "https://…", "blur": 16, "scrim": 72 },
+      "theme": { "accent_fill": "#276B4C", "on_accent": "#FFFFFF" },
+      "play_button": { "label": "JÁTÉK INDÍTÁSA", "texture": null },
+      "links": [ { "id": "shop", "label": "Bolt", "icon": "cart", "url": "https://…" } ],
+      "cards": [ { "id": "status", "type": "server_status" } ],
+      "min_launcher_version": "1.4.0"
+    }
+  ]
+}
+```
+
+Rules: unknown fields are ignored; assets and links must be `https://` (plain
+`http://` only for loopback development); only `accent_fill` and `on_accent` may
+override a token; blur is clamped to 0-24 and scrim to 0-100; at most 20 servers
+and 8 links are served. A broken file answers `500` so the failure is visible
+instead of silently serving an empty list. The response is cacheable for 60
+seconds.
 
 ### POST /api/v1/auth/refresh
 
@@ -91,8 +132,15 @@ Requires bearer auth. Returns the current account profile.
 
 Response `200 OK`:
 ```json
-{ "id": 1, "username": "player1", "created_at": "2026-01-01T00:00:00Z" }
+{ "id": 1, "username": "player1", "display_name": "Kovács István",
+  "email": "player@example.com", "admin": false,
+  "created_at": "2026-01-01T00:00:00Z" }
 ```
+- `display_name` and `email` are empty for accounts created before the fields
+  existed or through the web form.
+- `admin` says whether the account holds `admin.access`. It is for showing or
+  hiding the settings "Admin" card only; every admin action is still authorised
+  by the backend.
 
 ### POST /api/v1/account/password
 

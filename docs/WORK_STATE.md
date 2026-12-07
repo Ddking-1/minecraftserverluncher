@@ -1,3 +1,35 @@
+## 2026-12-08 - Launcher GUI foundation + backend preparation (feat/launcher-gui-foundation)
+
+Status: PARTIAL, INTENTIONALLY. The backend is ready for the launcher's e-mail /
+full-name registration and for a data-driven server theme. The GUI foundation
+is built and tested as components, but it is NOT yet wired into the running
+window: `MainWindow` still shows the old sidebar shell. The new entry screen is
+therefore not visible in the launcher yet, and `launcher.qss` still carries the
+old `#3F8F6E` accent.
+
+What exists now:
+- `gui/Theme`: exact dark/light tokens from the specification (6.2/6.3), a WCAG
+  contrast helper and a stylesheet generated from the tokens.
+- `gui/WindowGeometry`: pure first-open (1024x576, 16:9, 90% shrink, 480x300
+  minimum) and restore-clamping (160x48 visible, nearest monitor) functions.
+- `gui/AuthView`: the welcome card of 7.1 - one form at a time, username-or-email,
+  eye toggles, five-criteria local strength meter, per-field errors, e-mail and
+  disposable-address rejection.
+- `gui/ServerConfig`: client-side re-validation of the 10.2 payload (https-only,
+  unknown fields ignored, minimum-version rule).
+- Backend: `email` + `display_name` columns and validation, e-mail login,
+  `/api/v1/account/me` profile fields, public `GET /api/v1/launcher/config`.
+- New suite `launcher_gui` (15 cases).
+
+Decision state: Q1-Q5 answered in DECISION-014. Q6-Q10 remain open and do not
+block the current work (alpha checkbox, skin-click panel, Enter-to-play, where
+news/crash reporting live, server-versus-instance identity).
+
+Next step: compose the hub (7.2) from the existing instance list and launch
+pipeline, move settings into the overlay of 7.3, apply the token stylesheet,
+then delete the old pages and their page-shaped tests. The native frameless
+title bar (5.2) and the 3D skin viewer (7.2.4) follow.
+
 ## 2026-12-07 - Launcher GUI design specification + visual mockup (docs/launcher-gui-design)
 
 Status: DESIGN COMPLETE, IMPLEMENTATION NOT STARTED. Nothing in the launcher or

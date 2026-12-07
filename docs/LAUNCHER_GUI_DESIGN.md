@@ -4,6 +4,32 @@
 > felületének végleges, kódolásra kész leírása.
 > **Utolsó frissítés:** 2026-12-07
 > **Branch:** `docs/launcher-gui-design`
+
+### Implementációs állapot (2026-12-08, `feat/launcher-gui-foundation`)
+
+A munka megkezdődött. A nyitott kérdések közül a Q1-Q5 eldőlt (DECISION-014):
+Qt 6 marad, a backend megkapta az e-mail/display name mezőket, a
+szerverkonfiguráció a `GET /api/v1/launcher/config` végpontról jön, a launcher a
+3-16 karakteres felhasználónevet kényszeríti, a Beállítások gomb pedig a jobb
+alsó sarokba kerül.
+
+Elkészült és tesztelt építőelemek (`launcher/gui/`):
+
+- `Theme` - a 6.2/6.3 tokenek pontos értékei, kontraszt-számítás és a tokenekből
+  generált stylesheet. A régi `#3F8F6E` akcentus nem szerepel benne.
+- `WindowGeometry` - az 5.4/5.5 szabályai tiszta függvényként: 1024x576-os 16:9
+  első megnyitás, 90%-os zsugorítás, 480x300 minimum, és a mentett geometria
+  visszavágása 160x48 látható sávval, a legközelebbi monitorra.
+- `AuthView` - a 7.1 belépő kártya: egyszerre csak egy űrlap, szem ikon, lokális
+  jelszóerősség, mezőnkénti hibák, e-mail és eldobható-cím szűrés.
+- `ServerConfig` - a 10.2 adatmodell kliensoldali újraellenőrzése (https-only,
+  ismeretlen mezők eldobása, verzió-kapu).
+
+Még NINCS bekötve a futó ablakba: a `MainWindow` egyelőre a régi sidebar-os
+felületet mutatja, tehát az új belépő képernyő a launcherben még nem látható. A
+következő lépés a hub kompozíció (7.2), a beállítás-overlay (7.3) és ezek
+bekötése, utána a régi oldalak törlése. A 3D skin (7.2.4) és a natív keret
+nélküli címsáv (5.2) szintén hátra van.
 > **Forrás:** a felhasználó és az előző tervező asszisztens közötti beszélgetés,
 > időrendben feldolgozva. Minden későbbi felhasználói mondat felülírja a
 > korábbit; ahol ez megtörtént, a dokumentum külön jelzi.

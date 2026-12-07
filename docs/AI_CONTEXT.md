@@ -633,3 +633,38 @@ admin credential could do anything. Now:
 
 Not done: the admin UI still derives the displayed role client-side; that is
 presentation, and the backend now re-checks every action.
+
+## Launcher GUI foundation + backend preparation (feat/launcher-gui-foundation, 2026-12-08)
+
+The redesigned launcher GUI has started, per `docs/LAUNCHER_GUI_DESIGN.md` and
+DECISION-014. Q1-Q5 are answered: Qt 6 stays, the backend stores an optional
+e-mail and display name, the server list/theme is data from
+`GET /api/v1/launcher/config`, the launcher enforces the 3-16 username rule and
+the settings button belongs bottom-right.
+
+New, tested building blocks in `launcher/gui/`:
+- `Theme` holds the exact dark/light tokens of chapter 6 and generates the
+  stylesheet from them, so the two themes cannot drift. `contrastRatio` is the
+  same measurement the tests pin (every text pair is >= 4.5:1).
+- `WindowGeometry` is pure geometry for 5.4/5.5: 1024x576 first open, 90% shrink
+  on small work areas, 480x300 minimum, and restore clamping that keeps a
+  160x48 strip visible on the nearest monitor.
+- `AuthView` is the 7.1 card: one form at a time, username-or-e-mail, eye
+  toggles, five-criteria local password meter, per-field errors, e-mail and
+  throwaway-address rejection. It performs no network calls; it emits
+  `loginRequested`/`registerRequested`.
+- `ServerConfig` re-validates the config payload client-side (https-only,
+  unknown fields ignored, minimum-launcher-version rule).
+
+Backend: `accounts.email` and `accounts.display_name` are added through the
+existing idempotent migration; registration validates them, refuses disposable
+domains and duplicate e-mails; login resolves an identifier containing `@` as
+an e-mail; `/api/v1/account/me` returns both plus an `admin` presentation flag.
+
+**Important state:** the new screens are NOT wired into `MainWindow` yet. The
+running launcher still shows the sidebar shell with the old `#3F8F6E` accent
+(3.9:1 with white text). Next task: build the hub (7.2) and the settings overlay
+(7.3), apply the token stylesheet, then delete the old pages and their
+page-shaped tests; afterwards the frameless title bar (5.2) and 3D skin (7.2.4).
+CTest is 37/37 (new `launcher_gui` suite, 15 cases). Go: build, vet and
+`go test -count=1 ./...` are green.

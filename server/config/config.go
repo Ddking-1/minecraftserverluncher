@@ -33,6 +33,10 @@ type Config struct {
 	// PteroScript is the path of the server-control script invoked by the
 	// admin start endpoint.
 	PteroScript string
+	// LauncherConfigPath is the JSON file listing the public launcher servers
+	// (banner, theme, links). Empty means no server is configured, so the
+	// launcher falls back to its built-in default theme.
+	LauncherConfigPath string
 	// LauncherVersion is the current launcher version reported by the update
 	// manifest.
 	LauncherVersion string
@@ -67,11 +71,11 @@ type Config struct {
 	RequireDeviceID bool
 	// Feature flags (AUTH_FEATURE_*) toggle optional capabilities without
 	// code changes. The capability manifest endpoint exposes these to clients.
-	FeatureInvites       bool
-	FeatureCaptcha       bool
-	FeatureCrashReports  bool
-	FeatureModpacks      bool
-	FeatureOfflineMode   bool
+	FeatureInvites      bool
+	FeatureCaptcha      bool
+	FeatureCrashReports bool
+	FeatureModpacks     bool
+	FeatureOfflineMode  bool
 }
 
 // Default values. These are non-secret operational defaults only.
@@ -98,29 +102,30 @@ const maxRefreshTTL = 30 * 24 * time.Hour
 // invalid.
 func Load() (*Config, error) {
 	cfg := &Config{
-		ListenAddr:         envOr("AUTH_LISTEN_ADDR", defaultListenAddr),
-		DBPath:             envOr("AUTH_DB_PATH", defaultDBPath),
-		AccessTokenTTL:     defaultAccessTTL,
-		RefreshTokenTTL:    defaultRefreshTTL,
-		BcryptCost:         defaultBcryptCost,
-		AdminToken:         os.Getenv("AUTH_ADMIN_TOKEN"),
-		PteroScript:        envOr("AUTH_PTERO_SCRIPT", defaultPteroScript),
-		LauncherVersion:    envOr("AUTH_LAUNCHER_VERSION", defaultLauncherVersion),
-		UpdateBaseURL:      os.Getenv("AUTH_UPDATE_BASE_URL"),
-		UpdateSHA256:       os.Getenv("AUTH_UPDATE_SHA256"),
-		UpdateMandatory:    os.Getenv("AUTH_UPDATE_MANDATORY") == "1",
-		UpdateSigningKey:   os.Getenv("AUTH_UPDATE_SIGNING_KEY"),
-		RateLimitPerMinute: defaultRateLimitPerMin,
-		TrustProxy:         envBool("AUTH_TRUST_PROXY"),
-		SkinStorageDir:     envOr("AUTH_SKIN_STORAGE_DIR", defaultSkinStorageDir),
-		TurnstileSiteKey:   os.Getenv("AUTH_TURNSTILE_SITE_KEY"),
-		TurnstileSecret:    os.Getenv("AUTH_TURNSTILE_SECRET"),
-		RequireDeviceID:    envBool("AUTH_REQUIRE_DEVICE_ID"),
-		FeatureInvites:     envBoolDefault("AUTH_FEATURE_INVITES", true),
-		FeatureCaptcha:     envBoolDefault("AUTH_FEATURE_CAPTCHA", true),
+		ListenAddr:          envOr("AUTH_LISTEN_ADDR", defaultListenAddr),
+		DBPath:              envOr("AUTH_DB_PATH", defaultDBPath),
+		AccessTokenTTL:      defaultAccessTTL,
+		RefreshTokenTTL:     defaultRefreshTTL,
+		BcryptCost:          defaultBcryptCost,
+		AdminToken:          os.Getenv("AUTH_ADMIN_TOKEN"),
+		PteroScript:         envOr("AUTH_PTERO_SCRIPT", defaultPteroScript),
+		LauncherConfigPath:  os.Getenv("AUTH_LAUNCHER_CONFIG"),
+		LauncherVersion:     envOr("AUTH_LAUNCHER_VERSION", defaultLauncherVersion),
+		UpdateBaseURL:       os.Getenv("AUTH_UPDATE_BASE_URL"),
+		UpdateSHA256:        os.Getenv("AUTH_UPDATE_SHA256"),
+		UpdateMandatory:     os.Getenv("AUTH_UPDATE_MANDATORY") == "1",
+		UpdateSigningKey:    os.Getenv("AUTH_UPDATE_SIGNING_KEY"),
+		RateLimitPerMinute:  defaultRateLimitPerMin,
+		TrustProxy:          envBool("AUTH_TRUST_PROXY"),
+		SkinStorageDir:      envOr("AUTH_SKIN_STORAGE_DIR", defaultSkinStorageDir),
+		TurnstileSiteKey:    os.Getenv("AUTH_TURNSTILE_SITE_KEY"),
+		TurnstileSecret:     os.Getenv("AUTH_TURNSTILE_SECRET"),
+		RequireDeviceID:     envBool("AUTH_REQUIRE_DEVICE_ID"),
+		FeatureInvites:      envBoolDefault("AUTH_FEATURE_INVITES", true),
+		FeatureCaptcha:      envBoolDefault("AUTH_FEATURE_CAPTCHA", true),
 		FeatureCrashReports: envBoolDefault("AUTH_FEATURE_CRASH_REPORTS", false),
-		FeatureModpacks:    envBoolDefault("AUTH_FEATURE_MODPACKS", false),
-		FeatureOfflineMode: envBoolDefault("AUTH_FEATURE_OFFLINE_MODE", false),
+		FeatureModpacks:     envBoolDefault("AUTH_FEATURE_MODPACKS", false),
+		FeatureOfflineMode:  envBoolDefault("AUTH_FEATURE_OFFLINE_MODE", false),
 	}
 
 	if v := os.Getenv("AUTH_ACCESS_TOKEN_TTL"); v != "" {
