@@ -141,13 +141,6 @@ set_target_properties(test_editor_settings_widget PROPERTIES QT_WIX OFF)
 add_test(NAME editor_settings_widget COMMAND test_editor_settings_widget)
 set_tests_properties(editor_settings_widget PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-add_executable(test_login_dialog tests/test_login_dialog.cpp gui/LoginDialog.cpp)
-target_include_directories(test_login_dialog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_login_dialog PRIVATE Qt6::Widgets Qt6::Core Qt6::Test)
-set_target_properties(test_login_dialog PROPERTIES QT_WIX OFF)
-add_test(NAME login_dialog COMMAND test_login_dialog)
-set_tests_properties(login_dialog PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
 add_executable(test_main_window
     tests/test_main_window.cpp
     resources.qrc
@@ -155,8 +148,6 @@ add_executable(test_main_window
     gui/MainWindow.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
-    gui/LoginDialog.cpp
-    gui/LoginDialog.h
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
     core/SkinClient.cpp
@@ -198,8 +189,6 @@ add_executable(test_launcher_play
     gui/MainWindow.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
-    gui/LoginDialog.cpp
-    gui/LoginDialog.h
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
     core/SkinClient.cpp
@@ -234,6 +223,45 @@ target_link_libraries(test_skin_upload_widget PRIVATE Qt6::Widgets Qt6::Core Qt6
 set_target_properties(test_skin_upload_widget PROPERTIES QT_WIX OFF)
 add_test(NAME skin_upload_widget COMMAND test_skin_upload_widget)
 set_tests_properties(skin_upload_widget PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The application shell: sidebar navigation, the account forms and the Java
+# path label. The window is real, so the page stack and the label geometry are
+# checked against actual layout instead of a mock.
+add_executable(test_launcher_shell
+    tests/test_launcher_shell.cpp
+    resources.qrc
+    gui/MainWindow.cpp
+    gui/MainWindow.h
+    gui/CrashReportDialog.cpp
+    gui/CrashReportDialog.h
+    ui/SkinPreviewWidget.cpp
+    ui/SkinPreviewWidget.h
+    core/SkinClient.cpp
+    core/SettingsStore.cpp
+    core/SystemMemory.cpp
+    core/FriendlyError.cpp
+    core/PathDisplay.cpp
+    core/CredentialRules.cpp
+    auth/BackendAuthClient.cpp
+    auth/SessionManager.cpp
+    auth/TokenStorage.cpp
+    core/HWIDExtractor.cpp
+    game/JavaDetector.cpp
+)
+target_include_directories(test_launcher_shell PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_launcher_shell PRIVATE
+    launcher_minecraft
+    Qt6::Widgets
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+)
+if(WIN32)
+    target_link_libraries(test_launcher_shell PRIVATE bcrypt iphlpapi crypt32)
+endif()
+set_target_properties(test_launcher_shell PROPERTIES QT_WIX OFF)
+add_test(NAME launcher_shell COMMAND test_launcher_shell)
+set_tests_properties(launcher_shell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(test_update_manager tests/test_update_manager.cpp core/UpdateManager.cpp core/UpdateManagerHMAC.cpp)
 target_sources(test_update_manager PRIVATE core/FriendlyError.cpp)
@@ -299,8 +327,6 @@ add_executable(MinecraftLauncher
     gui/MainWindow.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
-    gui/LoginDialog.cpp
-    gui/LoginDialog.h
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
     core/BaseInstance.cpp
@@ -468,10 +494,10 @@ set(LAUNCHER_TEST_TARGETS
     test_game_paths
     test_game_launcher
     test_editor_settings_widget
-    test_login_dialog
     test_main_window
     test_launcher_play
     test_skin_upload_widget
+    test_launcher_shell
     test_update_manager
     test_friendly_error
     test_friendly_error_paths

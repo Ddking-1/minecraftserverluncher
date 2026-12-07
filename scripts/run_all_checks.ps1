@@ -40,7 +40,7 @@ if (Test-Path $buildDir) {
 }
 
 cmake -B $buildDir -S launcher -G "Visual Studio 17 2022" -A x64
-cmake --build $buildDir --config Release --target MinecraftLauncher, test_hwid, test_settings, test_update_manifest, test_skin_model, test_backend_contract, test_settings_store, test_mod_scanner, test_skin_cache, test_rotating_logger, test_update_checker, test_file_integrity, test_editor_config, test_skin_client, test_download_asset, test_download_queue, test_java_detector, test_game_paths, test_game_launcher, test_editor_settings_widget, test_login_dialog, test_skin_upload_widget, test_update_manager
+cmake --build $buildDir --config Release --target MinecraftLauncher, test_hwid, test_settings, test_update_manifest, test_skin_model, test_backend_contract, test_settings_store, test_mod_scanner, test_skin_cache, test_rotating_logger, test_update_checker, test_file_integrity, test_editor_config, test_skin_client, test_download_asset, test_download_queue, test_java_detector, test_game_paths, test_game_launcher, test_editor_settings_widget, test_main_window, test_launcher_play, test_skin_upload_widget, test_launcher_shell, test_update_manager
 $env:QT_QPA_PLATFORM = "offscreen"
 ctest --test-dir $buildDir --output-on-failure -C Release
 

@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Launcher becomes a multi-page shell with in-page login and registration (2026-12-07, branch `feat/launcher-pages`)
+
+- The launcher window was a single column: account fields, the memory slider and
+  the Play button all competed for the same space, so no part of it read as the
+  main action. It is now an application shell — a sidebar switches between
+  **Játék** (Play), **Fiók** (Account), **Beállítások** (Settings) and
+  **Eszközök** (Tools) — with `MainWindow::showPage()`/`currentPage()` and an
+  exclusive button group behind the navigation.
+- Login and registration are inline forms on the Account page instead of behind a
+  modal dialog, so `LoginDialog` and its test are deleted. The page stacks three
+  states: login, registration, and the profile (username, logout, skin) once
+  signed in.
+- Registration actually creates an account: `SessionManager::registerAccount`
+  calls the existing `POST /api/v1/auth/register` and the returned token pair is
+  applied like a login. The form refuses a mismatched password confirmation and a
+  too-short password locally, with its own Hungarian message.
+- Client-side credential rules moved into `core/CredentialRules`, mirroring the
+  backend's `validUsername`/`validPassword`. They only shape the message before a
+  request; the backend remains the authority.
+- When no backend URL is saved, the Account page now says so and the forms are
+  disabled; saving a URL hides the hint and enables them.
+- A long, space-free file path (a JDK under a deeply nested folder) used to be
+  clipped in the Java status label: to the text engine it is one word, so it
+  asked for more width than its column. `core/PathDisplay::withSoftBreaks` inserts
+  U+200B after every separator — the text stays complete and selectable, wraps at
+  its own separators, and the exact path is also in the tooltip.
+- Layout pass: forms, settings and tool actions sit in bounded columns instead of
+  stretching to the window width; the instance list is a bounded picker; the
+  launch log takes the remaining height; action buttons and the offline check box
+  keep their label width.
+
+Tests: new `test_launcher_shell` (9 cases: soft breaks, username/password rules,
+the four pages and their sidebar state, the account forms and their switch,
+registration validation before sending, the backend hint, the Java label). Full
+suite `ctest` 36/36 offscreen. Mutation-checked: removing the soft breaks fails
+`softBreaksEverySeparatorButKeepsThePath`; disabling the password-mismatch check
+fails `registrationRejectsMismatchedPasswordsBeforeSending`.
+
+
 ### Launcher window no longer leaves a stray console; the old build folder was broken (2026-12-07, branch `fix/launcher-windows-subsystem`)
 
 - Every start of `MinecraftLauncher.exe` opened an empty black cmd window next

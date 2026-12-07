@@ -1,5 +1,48 @@
 ﻿# PROGRESS
 
+## 2026-12-07 — LAUNCHER MULTI-PAGE SHELL AND IN-PAGE AUTH
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: feat/launcher-pages
+Task: Replace the single-page launcher window with the structure a desktop
+application normally has: a main page, an account page with login and
+registration, a settings page, and a tools page, reachable from a sidebar.
+Started: 2026-12-07
+Completed: 2026-12-07
+Files:
+- launcher/gui/MainWindow.{h,cpp} (shell, four pages, inline auth forms, bounded columns)
+- launcher/core/CredentialRules.{h,cpp} (new; client mirror of the backend rules)
+- launcher/core/PathDisplay.{h,cpp} (new; U+200B soft breaks for long paths)
+- launcher/auth/SessionManager.{h,cpp} (registerAccount)
+- launcher/resources/launcher.qss (sidebar, page titles, auth message, columns)
+- launcher/tests/test_launcher_shell.cpp (new, 9 cases)
+- launcher/gui/LoginDialog.{h,cpp}, launcher/tests/test_login_dialog.cpp (removed)
+- launcher/CMakeLists.txt, launcher/core/CMakeLists.txt
+Tests: `ctest` 36/36 (offscreen). Mutation-checked twice: disabling the soft-break
+insertion fails softBreaksEverySeparatorButKeepsThePath, and disabling the
+password-mismatch check fails registrationRejectsMismatchedPasswordsBeforeSending.
+Visual: five page screenshots from the real window, plus a junction-backed long
+JDK path that wraps onto two lines inside its panel.
+Problem: everything lived on one column, so the account fields, the memory
+slider and the Play button competed for the same space; registering required a
+modal dialog that no longer fits that layout. Separately, a long space-free
+filesystem path is one word to the text engine, so the Java status label asked
+for more width than its column and was clipped.
+Fix: sidebar + QStackedWidget with Page::Play/Account/Settings/Tools and an
+exclusive QButtonGroup; the account page owns three stacked states (login,
+register, profile) and calls POST /api/v1/auth/register through
+SessionManager::registerAccount; forms, settings and tool actions sit in bounded
+columns. PathDisplay::withSoftBreaks inserts U+200B after each separator and the
+full path moves to the tooltip.
+Security notes: the client never trusts itself — CredentialRules only explains a
+bad input before sending, and the backend re-validates username, password, device
+and HWID. No token, DPAPI storage or authorization check changed.
+Current status: complete and pushed.
+Manual user actions: none.
+Next: the account page does not yet show password change, session management or
+the approval-waiting state the backend can return; those are separate tasks.
+
+
 ## 2026-12-07 — LAUNCHER WINDOW, SUBSYSTEM AND THE STALE BUILD FOLDER
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)

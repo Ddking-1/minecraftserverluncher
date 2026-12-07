@@ -57,6 +57,142 @@ QLabel#authStatusLabel {
     color: #a7b0bd;
 }
 
+/* --- application shell ---------------------------------------------------
+ * Sidebar navigation plus one page at a time. The sidebar is a slightly
+ * recessed surface so the page beside it reads as the content area; the
+ * selected entry uses the accent, the same signal as every other primary
+ * state in this theme.
+ */
+QWidget#sidebar {
+    background-color: #161a20;
+    border-right: 1px solid #2f3540;
+}
+
+QPushButton[nav="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 9px 12px;
+    text-align: left;
+    color: #a7b0bd;
+    font-size: 13px;
+}
+
+QPushButton[nav="true"]:hover {
+    background-color: #1f242c;
+    color: #e8ecf2;
+}
+
+QPushButton[nav="true"]:checked {
+    background-color: #232830;
+    border: 1px solid #2f3540;
+    color: #e8ecf2;
+    font-weight: 600;
+}
+
+QPushButton[nav="true"]:focus {
+    border: 1px solid #3f8f6e;
+}
+
+/* Text-style switch between login and registration ("Már van fiókod?"). */
+QPushButton[link="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    padding: 4px 0;
+    color: #a7b0bd;
+    text-align: left;
+}
+
+QPushButton[link="true"]:hover {
+    color: #e8ecf2;
+    text-decoration: underline;
+}
+
+QPushButton[link="true"]:disabled {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: #6f7885;
+}
+
+QLabel#pageTitleLabel {
+    font-size: 22px;
+    font-weight: 600;
+    color: #e8ecf2;
+}
+
+QLabel#pageSubtitleLabel {
+    font-size: 12px;
+    color: #6f7885;
+}
+
+QLabel#fieldHintLabel {
+    font-size: 11px;
+    color: #6f7885;
+}
+
+/* Explains a disabled form; stays quiet once the form works. */
+QLabel#accountBackendHint {
+    font-size: 12px;
+    color: #a7b0bd;
+    padding: 6px 10px;
+    border-left: 2px solid #414956;
+    background-color: #161a20;
+}
+
+QLabel#aboutVersionLabel,
+QLabel#aboutDeviceLabel {
+    font-size: 11px;
+    color: #a7b0bd;
+}
+
+/* Shared feedback line for the account forms: hue plus a left rule, so the
+ * state is readable without relying on colour alone. */
+QLabel#authMessageLabel {
+    font-size: 12px;
+    color: #a7b0bd;
+    padding: 8px 10px;
+    border: 1px solid #2f3540;
+    border-left: 2px solid #2f3540;
+    border-radius: 4px;
+    background-color: #161a20;
+}
+
+QLabel#authMessageLabel[state="error"] {
+    color: #e8ecf2;
+    border: 1px solid #c05a52;
+    border-left: 2px solid #c05a52;
+}
+
+QLabel#authMessageLabel[state="ok"] {
+    color: #e8ecf2;
+    border: 1px solid #3f8f6e;
+    border-left: 2px solid #3f8f6e;
+}
+
+QLabel#accountSummaryLabel {
+    font-size: 13px;
+    color: #e8ecf2;
+}
+
+QScrollArea#settingsScroll {
+    background: transparent;
+    border: none;
+}
+
+QScrollArea#settingsScroll > QWidget > QWidget {
+    background: transparent;
+}
+
+/* The account forms sit in a bounded column; the group box inside it must not
+ * paint a second full-width surface behind the fields. */
+QWidget#accountColumn {
+    background: transparent;
+}
+
+QWidget#settingsColumn {
+    background: transparent;
+}
+
 QGroupBox {
     background-color: #191d24;
     border: 1px solid #2f3540;

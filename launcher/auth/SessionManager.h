@@ -29,6 +29,11 @@ public:
     void login(const QString &username, const QString &password,
                const QString &deviceId, const QString &deviceName, Callback cb);
 
+    // Create a new account. The backend issues a session on success, so a
+    // freshly registered player is already logged in.
+    void registerAccount(const QString &username, const QString &password,
+                         const QString &deviceId, const QString &deviceName, Callback cb);
+
     // Restore a stored session for username, refreshing the access token if
     // it has expired. On success currentSession() is updated.
     void restore(const QString &username, Callback cb);

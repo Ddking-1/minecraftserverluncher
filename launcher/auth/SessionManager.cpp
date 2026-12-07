@@ -29,6 +29,24 @@ void SessionManager::login(const QString &username, const QString &password,
                     });
 }
 
+void SessionManager::registerAccount(const QString &username, const QString &password,
+                                     const QString &deviceId, const QString &deviceName,
+                                     Callback cb)
+{
+    m_client->registerAccount(username, password, deviceId, deviceName,
+                              [this, username, cb](const AuthResult &res) {
+                                  if (!res.success) {
+                                      if (cb)
+                                          cb(false, res.error);
+                                      return;
+                                  }
+                                  applyTokens(username, QString(), res.accessToken,
+                                              res.refreshToken, res.expiresIn);
+                                  if (cb)
+                                      cb(true, QString());
+                              });
+}
+
 void SessionManager::restore(const QString &username, Callback cb)
 {
     AuthSession stored;
