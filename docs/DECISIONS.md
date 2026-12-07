@@ -584,3 +584,65 @@ Affected files:
 Reversible: yes
 
 Legal review required: no
+
+### DECISION-013 - Launcher GUI: hub-plus-overlay shell, data-driven server theme
+
+Date: 2026-12-07
+
+Status: PROPOSED (design complete; Q1-Q10 in `docs/LAUNCHER_GUI_DESIGN.md`
+await the owner's answers before implementation starts)
+
+Decision:
+The launcher GUI is redesigned around a single hub composition instead of the
+current sidebar with four pages. The hub holds exactly one primary action (the
+play button) and five fixed corners: server banner and server picker at the top
+left, a rotatable 3D skin at the bottom left, the play button at bottom centre,
+and the gear plus extra buttons at the top right. Settings open as an overlay
+above the hub, not as a page. The window keeps native Win32 framing behaviour
+(DWM resize, snap, animations) while drawing its own 32 lp title bar with
+44x32 lp window buttons, has a 480x300 lp minimum and opens at 1024x576 lp
+(16:9) only when no geometry is saved. Light and dark themes are both required
+and the server supplies the theme, banner, background and play-button
+configuration as data, so a new server needs no rebuild.
+
+Reason:
+The current one-column layout makes account forms, the memory slider and the
+launch button compete for attention, so nothing reads as the main action and
+technical detail (logs, Java path, backend address) sits in front of the player.
+The product is server-centric: the player picks a server and presses play, and
+the server owner assembles the modpack. That identity has to come from the
+selected server, not from a launcher-wide skin, which is why the theme is data.
+
+Alternatives:
+- Keep the sidebar shell and restyle it: rejected, the multi-page structure is
+  the cause of the competition for attention, not the styling.
+- Embedded browser (Electron/WebView2) UI: rejected by the owner; the launcher
+  must stay native and start fast without a web runtime.
+- One hard-coded dark theme: rejected; a server-specific look requires both a
+  light and a dark variant, and it must not need a rebuild.
+- Free colour choice per server: rejected; every accent is contrast-checked
+  against its text colour, and a failing pair falls back to the token default.
+
+Consequences:
+- The existing `MainWindow` sidebar navigation and its four pages are replaced
+  by the hub plus overlay; the offscreen tests that assume pages need rework.
+- `launcher/resources/launcher.qss` grows into a two-theme token set. The accent
+  moves from `#3F8F6E` (3.9:1 with white text, below WCAG AA) to `#276B4C` for
+  fills (6.4:1) and `#63BD92` for accent text (8.0:1).
+- Registration asks for full name, username, e-mail, password and confirmation.
+  The backend does not store e-mail or display name today, so Q2 must be
+  answered before the form can submit real data.
+- The 3D skin viewer becomes a real component (`SkinViewer`), replacing the
+  64x64 `SkinPreviewWidget`; it is separable from the rest of the hub.
+- Server configuration is untrusted input: unknown fields are ignored, URLs must
+  be `https://`, and theme colours are contrast-checked in the launcher.
+
+Affected files:
+`docs/LAUNCHER_GUI_DESIGN.md`, `docs/mockups/launcher-gui-mockup.html`,
+`launcher/gui/MainWindow.h`, `launcher/gui/MainWindow.cpp`,
+`launcher/resources/launcher.qss`, `launcher/ui/SkinPreviewWidget.cpp`,
+`server/api/router.go`, `server/database/accounts.go`
+
+Reversible: yes (design only; no product code changed in this task)
+
+Legal review required: no (the mockup is original work, not third-party code)

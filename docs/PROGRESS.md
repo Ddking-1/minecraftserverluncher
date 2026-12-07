@@ -1,5 +1,67 @@
 ﻿# PROGRESS
 
+## 2026-12-07 - LAUNCHER GUI DESIGN SPECIFICATION (design only)
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: docs/launcher-gui-design
+Task: Write a detailed, coding-ready specification of the launcher GUI from the
+conversation, in chronological order, plus a visual preview. Smaller steps, in
+quarters (the owner asked for roughly quarter-sized parts).
+Started: 2026-12-07
+Completed: 2026-12-07
+
+Files:
+- docs/LAUNCHER_GUI_DESIGN.md (new, 1564 lines)
+- docs/mockups/launcher-gui-mockup.html (new)
+- docs/DECISIONS.md (DECISION-013 added)
+- docs/AI_CONTEXT.md, docs/PROGRESS.md, docs/WORK_STATE.md, docs/CHANGELOG.md
+
+Delivered:
+- Chronological decision log (D1-D44) marking which earlier decision each later
+  message overrides; the consolidated chapters 4-12 are the implementation
+  reference and win over the log when the two disagree.
+- Window handling: native Win32 frame kept, `WM_NCCALCSIZE` non-client area cut
+  to zero (the Microsoft "custom frame" route), 32 lp own title bar, 44x32 lp
+  buttons with the red close hover, 480x300 lp minimum, first-open sizing on the
+  cursor's monitor, saved geometry clamped to leave 160x48 lp visible,
+  per-monitor DPI v2, snap layout via `HTMAXBUTTON`.
+- Design tokens for dark and light, each with a measured contrast column. The
+  accent split (fill `#276B4C` / text `#63BD92`) exists because the current
+  `#3F8F6E` with white text is 3.9:1.
+- Three screens: welcome/login, separate register view, hub with five fixed
+  corners, settings as an overlay with seven cards.
+- Eight-state interaction machine including "pressed then dragged out" (no
+  click), plus the play button's own phases (check, download, launch, running,
+  error).
+- Component inventory, responsive tiers (compact/regular/wide), the server
+  configuration JSON, and hot-reload rules for theme and assets.
+- Q1-Q10 open questions, an acceptance checklist and sources.
+
+Checks performed:
+- Document structure: 1564 lines, all headings present, two typos fixed
+  ("UJRAPROBALAS", a wrong cross-reference to section 8.4).
+- Encoding: the document is UTF-8 without BOM, LF line endings; verified by
+  counting CRLF and reading the BOM bytes.
+- Mockup: valid UTF-8 with no replacement characters, balanced `<div>` tags, the
+  inline script passes `node --check`.
+- Mockup rendered with headless Chrome at 1400x900 in five configurations (hub,
+  login, register, compact tier, light theme) and visually inspected.
+
+Blocked / limitation: the desktop browser tool is not connected to this session
+(`[browser.disconnected]`), so the mockup was checked through headless Chrome
+screenshots instead of the in-app preview. The screenshots confirm layout; they
+do not prove native Qt behaviour, which needs the real build.
+
+Not done (out of scope, and waiting on the owner):
+- No launcher or backend code was changed.
+- Q1-Q10 are unanswered, so implementation has not started.
+- The server configuration authoring UI and the 3D skin renderer are specified
+  in behaviour only; neither is implemented.
+
+Next step: collect answers to Q1-Q10 (Q1 Go/Qt6, Q2 e-mail and display name in
+the backend, Q3 where the server config comes from, Q5 settings button corner),
+then open an implementation branch starting with the window shell and tokens.
+
 ## 2026-12-07 — CI: LAUNCHER WORKFLOW BACK ON OPTION A
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)

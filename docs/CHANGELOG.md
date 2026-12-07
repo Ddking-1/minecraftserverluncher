@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Launcher GUI design specification and mockup (2026-12-07, branch `docs/launcher-gui-design`)
+
+- Added `docs/LAUNCHER_GUI_DESIGN.md`: the complete, coding-ready design of the
+  launcher GUI. It records the conversation's decisions in order (D1-D44) with
+  the overridden ones marked, then gives the consolidated spec: window handling
+  on Windows 10/11, light and dark design tokens with measured contrast, the
+  welcome/login, register and hub screens, settings as an overlay, the
+  eight-state interaction machine, the component inventory, responsive tiers,
+  the server configuration model, open questions Q1-Q10 and an acceptance
+  checklist.
+- Added `docs/mockups/launcher-gui-mockup.html`: a standalone visual mockup (not
+  product code, never shipped in the launcher) with both themes, the auth and
+  register views, the hub, the compact tier, the play button's loading state,
+  the password strength meter and drag-to-rotate skin.
+- The accent colour in the specification moves from `#3F8F6E` to `#276B4C` for
+  filled controls and `#63BD92` for accent text. Reason: white text on the
+  current accent is 3.9:1, below WCAG AA 4.5:1; the replacements measure 6.4:1
+  and 8.0:1.
+- Added DECISION-013 recording the hub-plus-overlay shell and the data-driven
+  server theme, with status PROPOSED until Q1-Q10 are answered.
+- No launcher or backend code changed. The specification flags three places
+  where the conversation assumes more than the repository provides: the e-mail
+  and display name fields, the source of the server list and theme, and the
+  username rules.
+
 ### CI: launcher checks green again — Option A by default (2026-12-07, branch `fix/ci-launcher-option-a`)
 
 - Every push to `master` showed a failed check even though the launcher

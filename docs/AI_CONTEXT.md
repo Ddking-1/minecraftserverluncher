@@ -118,6 +118,38 @@ Not implemented on the Account page: password change, session management, and a
 dedicated "waiting for approval" state (the server message is shown verbatim
 through `FriendlyError::explain`).
 
+## Launcher GUI redesign (design task `docs/launcher-gui-design`, 2026-12-07)
+
+The approved design (not yet implemented) replaces the sidebar shell above with a
+single hub composition. Source of truth:
+`docs/LAUNCHER_GUI_DESIGN.md`; visual reference:
+`docs/mockups/launcher-gui-mockup.html` (design only, never shipped).
+
+- One primary action: the play button at bottom centre. Five fixed corners:
+  server banner + picker top left, 3D skin bottom left, play bottom centre, gear
+  and extra buttons top right. Settings are an overlay above the hub, not a page.
+- Window: native Win32 frame retained with the non-client area cut to zero
+  (`WM_NCCALCSIZE`), own 32 lp title bar, 44x32 lp window buttons, 480x300 lp
+  minimum, first open 1024x576 lp on the cursor's monitor, saved geometry clamped
+  so at least 160x48 lp stays visible, per-monitor DPI v2.
+- Tokens: light and dark are both required. Accent is split because the current
+  `launcher.qss` accent `#3F8F6E` gives only 3.9:1 with white text; the design
+  uses `#276B4C` for fills (6.4:1) and `#63BD92` for accent text (8.0:1).
+- Every interactive element follows one eight-state machine (enabled, hover,
+  pressed, pressed-then-dragged-out with no click, released, focus, disabled,
+  loading).
+- The server supplies banner, background, blur/scrim, accent, play-button label
+  and texture, links, cards and a minimum launcher version as data, so a new
+  server needs no rebuild. Unknown fields are ignored, URLs must be `https://`,
+  theme colours are contrast-checked in the launcher.
+
+Implementation is blocked on the ten questions at the end of the design document.
+Three come from a mismatch with today's code: the launcher is C++/Qt 6.6.3 (not
+Go, which is the backend language), the backend stores neither e-mail nor display
+name although registration asks for both, and the username rules differ between
+the web form (3-16, `[A-Za-z0-9_]`) and the backend (3-32, `[A-Za-z0-9_-]`).
+DECISION-013 records the direction with status PROPOSED until those are answered.
+
 ## Web frontend foundation (task branch, 2026-11-18)
 
 An alpha web UI now lives in `server/web/static` and is embedded by

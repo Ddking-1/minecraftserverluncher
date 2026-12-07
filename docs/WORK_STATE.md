@@ -1,3 +1,59 @@
+## 2026-12-07 - Launcher GUI design specification + visual mockup (docs/launcher-gui-design)
+
+Status: DESIGN COMPLETE, IMPLEMENTATION NOT STARTED. Nothing in the launcher or
+the backend was changed. The deliverable is a written specification plus a
+browser mockup; ten questions (Q1-Q10) need the owner's answers before code work
+begins.
+
+What exists now:
+- `docs/LAUNCHER_GUI_DESIGN.md`, 1564 lines. Chapters: how to read the document
+  (marks for VEGLEGES / FELULIRVA / NYITOTT / ELTERES), the problem, a
+  conversation-versus-repository comparison table, a chronological decision log
+  D1-D44, principles, window handling (custom frame, DPI, multi-monitor, saved
+  geometry), design tokens for both themes with measured contrast ratios, the
+  three screens (auth, hub, settings overlay), the interaction state machine
+  (8 states including "pressed then dragged out"), the component inventory,
+  responsiveness tiers, the server configuration data model, repo-specific
+  implementation notes, Q1-Q10, an acceptance checklist and sources.
+- `docs/mockups/launcher-gui-mockup.html`, a standalone HTML mockup with the dark
+  and light themes, the auth and register views, the hub, the compact tier, the
+  loading state of the play button, the password strength meter and
+  drag-to-rotate skin. Deep links: `?view=auth`, `?view=register`,
+  `?theme=light`, `?compact=1`, `?state=loading`, plus `?tall=1` for reviewing
+  the full register form. It is design reference only and must never be shipped
+  inside the launcher.
+
+Rendering check (not a substitute for the real Qt build): the mockup was
+rendered with headless Chrome at 1400x900 in five configurations (hub, auth,
+register, compact tier, light theme) and inspected. Background, corner
+placement, the 44x32 window buttons, the play button states, the password meter
+and the compact tier all render as specified. The register form is taller than
+the 16:9 window, so it scrolls inside its card - that is the specified
+behaviour (7.1), not a defect.
+
+Key numbers fixed by the specification:
+- Window: 32 lp title bar, 44x32 lp window buttons, 480x300 lp minimum, first
+  open 1024x576 lp on the monitor under the cursor, saved geometry restored with
+  at least 160x48 lp still visible.
+- Dark theme accent: fill `#276B4C` (white text 6.4:1), accent text `#63BD92`
+  (8.0:1). The current QSS accent `#3F8F6E` gives 3.9:1 with white text, below
+  WCAG AA, and is replaced for that reason.
+- Play button: 280x56 lp regular, 200x48 lp compact, 320x60 lp wide; server
+  configurable label, colours and (later) animated texture.
+
+Differences from the repository that the answers must resolve:
+- The conversation said "Go 6.6.3"; the launcher is C++/Qt 6.6.3 and Go is the
+  backend language. Q1.
+- Registration demands full name and e-mail; `registerRequest` and the
+  `accounts` table have neither. Q2.
+- Where the server list and theme come from is undefined. Q3.
+- Username rules differ: web 3-16 `[A-Za-z0-9_]`, backend 3-32 `[A-Za-z0-9_-]`.
+  Q4.
+
+Next step: get answers to Q1-Q10, then create an implementation branch and start
+with the window shell (custom frame + title bar) and the token set, since every
+screen depends on both.
+
 ## 2026-12-07 - CI green again: launcher workflow on Option A (fix/ci-launcher-option-a)
 
 Status: GREEN. Measured on GitHub: the launcher build passes on the hosted
