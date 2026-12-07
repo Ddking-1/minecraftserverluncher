@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### CI: launcher checks green again — Option A by default (2026-12-07, branch `fix/ci-launcher-option-a`)
+
+- Every push to `master` showed a failed check even though the launcher
+  build passed. The build was never the problem: `launcher.yml` asked for a
+  self-hosted Windows runner (`self-hosted, windows, x64, launcher`) that is
+  not registered for this repository — the only self-hosted runner is the
+  Linux `debian-ai-runner` — so the push run waited in the queue until
+  `runner-fallback.yml` cancelled it and dispatched a hosted run. The hosted
+  run passed (36/36 CTest), but `cancelled` is a failing conclusion, so the
+  commit kept a red mark.
+- `launcher.yml` is back on the documented Option A: `runs-on: windows-latest`
+  and `workflow_dispatch` defaults to `runner: hosted`. Option B
+  (`runner: self-hosted`) stays selectable by hand for when a Windows runner
+  with those labels exists.
+- The Qt install step is skipped only when `runner: self-hosted` is chosen. It
+  used to also skip whenever the `QT_PREFIX` repository variable was set, which
+  could have skipped Qt on a hosted run and failed the Configure step.
+- `runner-fallback.yml` is now a narrow safety net instead of a blanket reaper:
+  it acts only when no runner with the `windows` and `launcher` labels is
+  registered, it skips runs whose job already targets `windows-latest`, and it
+  polls every 20 minutes instead of every 10.
 ### Launcher becomes a multi-page shell with in-page login and registration (2026-12-07, branch `feat/launcher-pages`)
 
 - The launcher window was a single column: account fields, the memory slider and

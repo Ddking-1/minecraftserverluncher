@@ -92,13 +92,18 @@ Measured on `master`: `./gradlew clean build` (JDK 25) → `BUILD SUCCESSFUL`,
 
 - `linux-ci.yml`: self-hosted Linux runner, Go suite + Velocity build.
 - `backend.yml`: `runs-on: windows-latest` (GitHub-hosted).
-- `launcher.yml`: **self-hosted** Windows runner first, with a
-  `workflow_dispatch` input and `runner-fallback.yml` to re-dispatch on
-  `windows-latest` when that runner is offline. So the launcher build is not
-  guaranteed to run on every push; it depends on a runner this repository does
-  not control.
-- No Windows self-hosted runner is registered anywhere in this repo's config;
-  if it is not running, `launcher.yml` waits until the fallback fires.
+- `launcher.yml`: `runs-on: windows-latest` (GitHub-hosted, Option A). Push,
+  PR and every default `workflow_dispatch` run go straight to a hosted runner,
+  so the launcher build runs on every push.
+- `launcher.yml` still accepts `workflow_dispatch` with `runner: self-hosted`
+  for Option B. That path only works once a self-hosted runner with the labels
+  `self-hosted, windows, x64, launcher` is registered; none is today (the only
+  registered self-hosted runner is the Linux `debian-ai-runner`).
+- `runner-fallback.yml` is now a narrow safety net for the Option B path only:
+  it acts solely when no runner with the `windows` and `launcher` labels is
+  registered, and it skips any run already targeting `windows-latest`. Before
+  2026-12-07 it cancelled every launcher run queued for 15 minutes, which is
+  what left red `cancelled` checks on `master` while the hosted build passed.
 
 ---
 

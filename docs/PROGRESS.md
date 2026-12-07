@@ -1,5 +1,44 @@
 ﻿# PROGRESS
 
+## 2026-12-07 — CI: LAUNCHER WORKFLOW BACK ON OPTION A
+
+Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
+Branch: fix/ci-launcher-option-a
+Task: Make the launcher CI checks green. Every push to `master` produced a
+red check even though the build passed.
+Started: 2026-12-07
+Completed: 2026-12-07
+Files:
+- .github/workflows/launcher.yml (Option A `runs-on`, `workflow_dispatch` default, Qt step)
+- .github/workflows/runner-fallback.yml (narrowed to the Option B path only)
+- docs/PROJECT_STATUS.md, docs/AI_CONTEXT.md, docs/PROGRESS.md,
+  docs/WORK_STATE.md, docs/CHANGELOG.md
+Problem: the API shows the hosted build itself was green — check-runs for
+`217258a` include `build | completed | success` on `windows-latest` (log:
+"100% tests passed out of 36", MSVC `Release/MinecraftLauncher.exe`). The red
+mark came from a second, `cancelled` run: `launcher.yml` asked for
+`[self-hosted, windows, x64, launcher]`, no runner with those labels is
+registered (the only self-hosted runner is `debian-ai-runner`, Linux), so the
+push run sat queued, `runner-fallback.yml` cancelled it after 15 minutes and
+re-dispatched a hosted run. `cancelled` is a failing conclusion, so the commit
+showed a red check next to a passing build.
+Fix: `launcher.yml` is back on the documented Option A
+(`docs/PROJECT_STATUS.md` §9): `runs-on: windows-latest`, and the
+`workflow_dispatch` input now defaults to `hosted` (Option B stays selectable
+by hand). The Qt install step is skipped only for `runner: self-hosted` instead
+of also skipping when `vars.QT_PREFIX` is set, which could have silently
+skipped Qt on a hosted run. `runner-fallback.yml` now acts only when no runner
+with the `windows` and `launcher` labels is registered and never touches a run
+whose job already targets `windows-latest`; the schedule moved from 10 to 20
+minutes to halve the hosted minutes it burns.
+Tests: all four workflow files parse as YAML (`python` + `pyyaml`, every job has
+`runs-on` and well-formed steps). The effective behaviour was verified on GitHub
+itself: see WORK_STATE for the run ids and conclusions.
+Security notes: no permission change; the build job keeps `contents: read`, the
+fallback keeps `actions: write` + `contents: read`. No secret, token or runner
+credential is written to the repository.
+Current status: complete and pushed.
+
 ## 2026-12-07 — LAUNCHER MULTI-PAGE SHELL AND IN-PAGE AUTH
 
 Agent/model: Freecode (DeepSeek 4.1 Flash 10-17)
