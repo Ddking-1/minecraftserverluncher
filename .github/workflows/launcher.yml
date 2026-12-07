@@ -10,21 +10,31 @@ on:
     paths:
       - 'launcher/**'
       - '.github/workflows/launcher.yml'
-  # The runner-fallback workflow re-dispatches a stuck run with runner: hosted.
+  # runner-fallback.yml re-dispatches a stuck run with runner: hosted.
   workflow_dispatch:
     inputs:
       runner:
-        description: 'auto = self-hosted Windows runner, hosted = GitHub-hosted fallback'
+        description: 'hosted = GitHub-hosted Windows (Option A), self-hosted = Option B runner'
         type: choice
-        options: [auto, hosted]
-        default: auto
+        options: [hosted, self-hosted]
+        default: hosted
 
 jobs:
   build:
-    # Self-hosted Windows runner first (fast, has Qt and the MSVC toolset
-    # installed); runner-fallback.yml dispatches runner: hosted when it is
-    # offline or wedged.
-    runs-on: ${{ inputs.runner == 'hosted' && 'windows-latest' || fromJSON('["self-hosted","windows","x64","launcher"]') }}
+    # Option A (docs/PROJECT_STATUS.md §9): GitHub-hosted Windows.
+    #
+    # This job used to prefer a self-hosted Windows runner ([self-hosted, windows,
+    # x64, launcher]) and fall back through runner-fallback.yml. No runner with
+    # those labels is registered for this repository -- the only self-hosted
+    # runner is debian-ai-runner (self-hosted, Linux, X64, debian-13), used by
+    # linux-ci.yml -- so every push sat queued until the fallback cancelled it
+    # and dispatched a hosted run. The queue-then-cancel left a red "cancelled"
+    # check on each master commit even though the hosted build passed.
+    #
+    # Option B is still selectable by hand (workflow_dispatch runner:
+    # self-hosted) once a Windows runner with those labels is registered.
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted","windows","x64","launcher"]') || 'windows-latest' }}
+
     # Least privilege: only read contents.
     permissions:
       contents: read
@@ -33,9 +43,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install Qt
         id: install_qt
-        # Skipped on the self-hosted runner: QT_PREFIX (repository variable)
-        # points at the Qt that is already installed there.
-        if: ${{ vars.QT_PREFIX == '' || inputs.runner == 'hosted' }}
+        # Only the self-hosted runner skips this: it has Qt installed and points
+        # QT_PREFIX (repository variable) at it. Hosted runs always install Qt,
+        # regardless of whether QT_PREFIX happens to be set.
+        if: ${{ inputs.runner != 'self-hosted' }}
         uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
         with:
           version: '6.6.3'

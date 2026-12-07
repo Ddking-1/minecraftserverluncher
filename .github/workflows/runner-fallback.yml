@@ -1,17 +1,27 @@
 name: runner-fallback
 
-# The launcher build targets the self-hosted Windows runner. If that runner is
-# offline (machine asleep, runner not started), the run stays "queued" and would
-# block the PR forever. This workflow watches for that, cancels the stuck run
-# and re-dispatches launcher.yml on windows-latest, so CI always finishes.
+# Safety net for the Option B path only (see docs/PROJECT_STATUS.md §9).
 #
-# Scheduled workflows only run from the default branch, so this file has to be
-# merged to master before the failover is active. It can also be started by hand
-# (Actions -> runner-fallback) after lowering stale_minutes.
+# launcher.yml runs on GitHub-hosted windows-latest by default (Option A). A
+# self-hosted Windows runner can still be requested by hand with
+# workflow_dispatch (runner: self-hosted). If no such runner is registered, that
+# run sits in "queued" forever and would block the PR. This workflow detects
+# that exact situation and re-dispatches launcher.yml on windows-latest.
+#
+# It used to cancel every launcher run queued for more than 15 minutes. That
+# marked healthy builds as "cancelled" (a red check) whenever the self-hosted
+# Windows runner was missing, which is why the launcher checks looked broken.
+# Two guards prevent a repeat:
+#   1. it only acts when NO runner with the "windows" and "launcher" labels is
+#      registered, so an existing runner is never cancelled out from under a run;
+#   2. it skips runs that already target a GitHub-hosted runner.
+#
+# Scheduled workflows only run from the default branch. It can also be started
+# by hand (Actions -> runner-fallback) with a lower stale_minutes.
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/20 * * * *'
   workflow_dispatch:
     inputs:
       stale_minutes:
@@ -26,7 +36,7 @@ jobs:
   failover:
     runs-on: windows-latest
     steps:
-      - name: Re-dispatch stuck launcher runs on the hosted runner
+      - name: Re-dispatch stuck self-hosted launcher runs on the hosted runner
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -40,15 +50,40 @@ jobs:
             'X-GitHub-Api-Version' = '2022-11-28'
           }
           $base = "https://api.github.com/repos/$env:REPO"
+
+          # Guard 1: is there any runner that could satisfy the Option B labels?
+          # If yes, a queued run may just be waiting for a free runner -- leave it.
+          $runners = (Invoke-RestMethod -Uri "$base/actions/runners?per_page=100" -Headers $headers).runners
+          $windowsRunner = $runners | Where-Object {
+            $labels = @($_.labels | ForEach-Object { $_.name.ToLowerInvariant() })
+            ($labels -contains 'windows') -and ($labels -contains 'launcher') -and
+            ($_.status -eq 'online' -or $_.status -eq 'offline')
+          }
+          if ($windowsRunner) {
+            $names = ($windowsRunner | ForEach-Object { "$($_.name) [$($_.status)]" }) -join ', '
+            Write-Host "Self-hosted Windows runner is registered ($names); nothing to fail over."
+            exit 0
+          }
+          Write-Host 'No self-hosted Windows runner with the "windows"+"launcher" labels is registered.'
+
           $stale = [double]$env:STALE_MINUTES
           $runs = Invoke-RestMethod -Uri "$base/actions/runs?per_page=50" -Headers $headers
           $dispatched = 0
           foreach ($r in $runs.workflow_runs) {
             if ($r.status -ne 'queued') { continue }
             if ($r.name -ne 'launcher') { continue }
+
+            # Guard 2: never touch a run that is already going to a hosted runner.
+            $jobs = Invoke-RestMethod -Uri "$base/actions/runs/$($r.id)/jobs" -Headers $headers
+            $hostedJob = $jobs.jobs | Where-Object { $_.labels -contains 'windows-latest' }
+            if ($hostedJob) {
+              Write-Host "Run $($r.id) already targets windows-latest; skipping."
+              continue
+            }
+
             $age = ((Get-Date).ToUniversalTime() - ([datetime]$r.created_at).ToUniversalTime()).TotalMinutes
             if ($age -lt $stale) { continue }
-            Write-Host "Run $($r.id) has been queued for $([math]::Round($age)) min; failing over to windows-latest."
+            Write-Host "Run $($r.id) has been queued for $([math]::Round($age)) min with no matching runner; failing over to windows-latest."
             try {
               Invoke-RestMethod -Method Post -Uri "$base/actions/runs/$($r.id)/cancel" -Headers $headers | Out-Null
             } catch {

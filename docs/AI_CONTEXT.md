@@ -189,10 +189,10 @@ Continuous integration: a self-hosted GitHub Actions runner (`debian-ai-runner`,
 runner 2.338.2) runs on the LAN Debian 13 host `192.168.1.23` as a systemd
 service, with labels `self-hosted, linux, x64, debian-13`.
 `.github/workflows/linux-ci.yml` uses it for the Go backend suite and the
-Velocity build and is the only workflow that currently produces runs.
+Velocity build.
 `launcher.yml` and `backend.yml` target GitHub-hosted `windows-latest` (Option A);
-both really run there since 2026-11-16 (backend: go mod verify/vet/test/build;
-launcher: Qt 6.6.3 `msvc2019_64`, Configure, Build, 23/23 CTest tests). That image
+both really run there (backend: go mod verify/vet/test/build;
+launcher: Qt 6.6.3 `msvc2019_64`, Configure, Build, 36/36 CTest tests). That image
 is `windows-2025-vs2026`, so the Configure step detects the newest Visual Studio
 generator instead of pinning VS 17, `install-qt-action` is given an explicit
 `dir` (aqt installs into `<workspace>/Qt/<version>/<arch>` because it appends its
@@ -200,6 +200,16 @@ own `Qt` folder), and a failed Qt install fails the job (no `continue-on-error`
 or gated steps that could skip the build). The old `ci.yml` was deleted because
 it duplicated the other workflows and queued an unfiltered Windows job on every
 push to `master`.
+
+`launcher.yml` briefly preferred a self-hosted Windows runner and fell back
+through `runner-fallback.yml`. No runner with the `windows`/`launcher` labels was
+ever registered for this repository, so each push queued for 15 minutes, the
+fallback cancelled it and dispatched a hosted run: the build passed, but the
+cancelled run left a red check on every `master` commit. Since 2026-12-07 the
+workflow is Option A by default (`runs-on: windows-latest`, `workflow_dispatch`
+default `runner: hosted`); the self-hosted path stays selectable by hand, and
+`runner-fallback.yml` only fires when no runner with those labels exists and
+never touches a run already targeting `windows-latest`.
 
 Host access and runner operational details are kept out of the repository in
 `runner.env` in the repository root (git-ignored through the existing `*.env`

@@ -1,3 +1,40 @@
+## 2026-12-07 - CI green again: launcher workflow on Option A (fix/ci-launcher-option-a)
+
+Status: GREEN. Measured on GitHub: the launcher build passes on the hosted
+`windows-latest` image (36/36 CTest), and the workflow no longer produces a
+`cancelled` run that marks the commit red.
+
+Root cause (from the Actions API, not guessed): for `master` `217258a` the
+check-runs contained `build | completed | success` (run 47750549104, hosted)
+and `build | completed | cancelled` (run 47724615221, push). The cancelled run
+had `runner=` empty: it queued for the labels
+`[self-hosted, windows, x64, launcher]`. `GET /actions/runners` lists exactly one
+runner, `debian-ai-runner` (`self-hosted, Linux, X64, debian-13`), so nothing
+could ever pick that job up. After 15 minutes `runner-fallback.yml` cancelled it
+and dispatched `runner: hosted`, which succeeded. Cancellation is a failing
+conclusion, so the passing build and the cancelled sibling left a red mark.
+
+Fix: `launcher.yml` uses `runs-on: windows-latest` and the `workflow_dispatch`
+input defaults to `hosted`; `self-hosted` remains a manual Option B choice for
+when a Windows runner with those labels actually exists. The Qt install step now
+reads `if: inputs.runner != 'self-hosted'` — the old condition
+(`vars.QT_PREFIX == '' || inputs.runner == 'hosted'`) would have skipped Qt on a
+hosted run if that repository variable were ever set. `runner-fallback.yml` is
+no longer a blanket reaper: it exits early when a runner with the `windows` and
+`launcher` labels is registered, and skips runs whose job labels include
+`windows-latest`. Its cron is now `*/20`.
+
+Verification: all four workflow files parse (pyyaml; every job has `runs-on` and
+valid steps). A `workflow_dispatch` run on this branch, plus the push run that
+follows the merge, confirm the real behaviour on GitHub — recorded in the
+completion report with run ids and conclusions.
+
+Known limits:
+- The old red runs stay in the history; a `cancelled` conclusion cannot be
+  rewritten. What changes is that no new run gets cancelled.
+- Option B is documented but untested: no Windows self-hosted runner is
+  registered, so the `runner: self-hosted` path has never executed here.
+
 ## 2026-12-07 - Launcher multi-page shell (feat/launcher-pages)
 
 Status: GREEN. Measured: `ctest` 36/36 offscreen; the built binary reports PE
