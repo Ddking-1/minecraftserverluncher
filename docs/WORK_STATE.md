@@ -25,9 +25,18 @@ no longer a blanket reaper: it exits early when a runner with the `windows` and
 `windows-latest`. Its cron is now `*/20`.
 
 Verification: all four workflow files parse (pyyaml; every job has `runs-on` and
-valid steps). A `workflow_dispatch` run on this branch, plus the push run that
-follows the merge, confirm the real behaviour on GitHub — recorded in the
-completion report with run ids and conclusions.
+valid steps). Real behaviour on GitHub, measured:
+- `workflow_dispatch` on `fix/ci-launcher-option-a` (`7f00e35`, run 47870203885)
+  — job labels `windows-latest`, runner "GitHub Actions 1000000266", every
+  step success, log "100% tests passed out of 36"; the commit has exactly
+  two check-runs, `build | success` and `Supabase Preview | skipped`. No
+  `cancelled` check, and no queued wait before the job started.
+- the push-triggered run on the merge commit `6334bcc` (run 47872748067) —
+  `build | success` on `windows-latest`, log "100% tests passed out of 36".
+  All four check-runs on that commit are green (`Supabase Preview`, `go`,
+  `velocity`, `build`).
+- the cancelled-sibling pattern is gone: the push run itself is the one that
+  builds, so there is no second run left behind to be cancelled.
 
 Known limits:
 - The old red runs stay in the history; a `cancelled` conclusion cannot be
