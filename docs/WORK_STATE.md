@@ -37,12 +37,27 @@ valid steps). Real behaviour on GitHub, measured:
   `velocity`, `build`).
 - the cancelled-sibling pattern is gone: the push run itself is the one that
   builds, so there is no second run left behind to be cancelled.
+- `runner-fallback.yml` itself was dispatched twice to prove it still works.
+  The first dispatch (run 47874888278) failed: `GET /actions/runners` answers
+  403 "Resource not accessible by integration" for the workflow `GITHUB_TOKEN`,
+  which has no admin scope on runners. The probe is now best-effort inside a
+  `try`/`catch`, and the second dispatch (run 47875162700, commit `064c572`)
+  succeeded: the log shows "Runner list unavailable (403); relying on job
+  labels" and "Dispatched 0 hosted fallback run(s)." Guard 2 was checked against
+  real data — every launcher job in the recent history carries the label
+  `windows-latest`, so hosted runs are skipped by label, not by guess.
 
 Known limits:
 - The old red runs stay in the history; a `cancelled` conclusion cannot be
   rewritten. What changes is that no new run gets cancelled.
 - Option B is documented but untested: no Windows self-hosted runner is
   registered, so the `runner: self-hosted` path has never executed here.
+- The fallback cannot see the runner list with its default token. If a Windows
+  runner is registered later, guard 1 will keep answering 403 and the job-label
+  check alone decides; that is safe for hosted runs, but a queued run bound to an
+  offline self-hosted runner would then be cancelled after `stale_minutes`.
+  Granting the workflow `administration: read` (or a PAT secret) would restore
+  guard 1.
 
 ## 2026-12-07 - Launcher multi-page shell (feat/launcher-pages)
 
