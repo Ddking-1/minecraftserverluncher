@@ -39,6 +39,7 @@ class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
+class QTextBrowser;
 class QSlider;
 class QStackedWidget;
 class QTimer;
@@ -170,6 +171,8 @@ private:
     void ensureSkinEditor();
     void loadCachedSkin();
     void applyOfflineMode(bool offline);
+    void buildNewsOverlay();
+    void showNewsOverlay(bool open);
 
     void loadSettings();
     bool saveSettings();
@@ -253,6 +256,7 @@ private:
     QLabel *m_railStatusLabel = nullptr;
     QLabel *m_railNewsLabel = nullptr;
     QPushButton *m_settingsButton = nullptr;
+    QPushButton *m_themeToggleButton = nullptr;
     QWidget *m_extraButtonsRow = nullptr;
     QList<QPair<QWidget *, QWidget *>> m_linkDots;
     QWidget *m_updateGate = nullptr;
@@ -273,6 +277,12 @@ private:
     bool m_configLoaded = false;
     bool m_configFailed = false;
 
+    // News overlay: the in-app reader for GET /api/v1/news, same scrim/card
+    // pattern as settings instead of a Windows message box.
+    QWidget *m_newsOverlay = nullptr;
+    QFrame *m_newsCard = nullptr;
+    QTextBrowser *m_newsBody = nullptr;
+
     // Settings overlay.
     QWidget *m_overlay = nullptr;
     QFrame *m_settingsCard = nullptr;
@@ -282,6 +292,8 @@ private:
     QPushButton *m_themeDarkButton = nullptr;
     QPushButton *m_themeLightButton = nullptr;
     QCheckBox *m_reducedMotionCheck = nullptr;
+    QSlider *m_uiScaleSlider = nullptr;
+    QLabel *m_uiScaleValueLabel = nullptr;
     QSlider *m_ramSlider = nullptr;
     QLabel *m_ramValueLabel = nullptr;
     QLabel *m_ramInfoLabel = nullptr;
@@ -307,7 +319,6 @@ private:
     QPushButton *m_adminButton = nullptr;
     QLineEdit *m_backendUrlEdit = nullptr;
     QPushButton *m_saveBackendButton = nullptr;
-    QLabel *m_statusLabel = nullptr;
 
     // Account/session state.
     QString m_displayName;

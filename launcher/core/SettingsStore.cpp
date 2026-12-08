@@ -104,6 +104,7 @@ bool load(const QString &path, Settings &out)
     s.username = obj.value(QStringLiteral("username")).toString();
     s.offlineMode = obj.value(QStringLiteral("offline_mode")).toBool(false);
     s.theme = obj.value(QStringLiteral("theme")).toString(QStringLiteral("dark"));
+    s.uiScalePercent = qBound(100, obj.value(QStringLiteral("ui_scale_percent")).toInt(150), 200);
     s.windowGeometry = QByteArray::fromBase64(
         obj.value(QStringLiteral("window_geometry")).toString().toLatin1());
     s.windowScreen = obj.value(QStringLiteral("window_screen")).toString();
@@ -138,6 +139,7 @@ bool save(const QString &path, const Settings &in)
     obj.insert(QStringLiteral("username"), s.username);
     obj.insert(QStringLiteral("offline_mode"), s.offlineMode);
     obj.insert(QStringLiteral("theme"), s.theme);
+    obj.insert(QStringLiteral("ui_scale_percent"), s.uiScalePercent);
     obj.insert(QStringLiteral("window_geometry"),
                QString::fromLatin1(s.windowGeometry.toBase64()));
     obj.insert(QStringLiteral("window_screen"), s.windowScreen);

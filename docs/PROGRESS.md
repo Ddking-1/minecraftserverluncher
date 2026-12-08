@@ -1,5 +1,33 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - Global scale, skin fix and light-theme pass (feat/launcher-gui-motion-and-confirmations)
+
+- `SkinView`: fixed the inverted perspective divide (`kCameraDistance - z`),
+  moved the camera to 96 and set `focal = height * 2.4`; the outer layer scales
+  uniformly (1.125×) with a depth bias; head rest pitch is -9°; the nameplate
+  follows yaw/pitch, has a square pixel frame and a 2× nearest-neighbour
+  Consolas label sized to the upscaled text.
+- Hub: 12 lp grid margins, 240x400 skin stage, the play column spans the whole
+  grid so "JATEK INDITASA" is centred, the flat status bar is removed and its
+  feedback moved into the launch column. A 36x36 theme toggle sits next to a
+  solid-cog settings button.
+- Global UI scale: "Felulet merete" slider (100-200%, default 150%) in the
+  Appearance card; damped factor is `percent / 150`; `ui_scale_percent` is
+  persisted and clamped 0.55-2.1.
+- Light theme: own daylight pixel-art fallback backdrop; scrim 73%, overlay
+  veil 58%, glass panel 222; title-bar label colour fixed.
+- Auth: in-field eye icon (recoloured on theme change), password fields match
+  the username width; six-segment strength (minimum 10 chars + uppercase +
+  digit, then 12/special/16), pop animation, blur/submit-only errors, nudge and
+  a ready button with a tick. Theme toggle added to the auth footer.
+- News: in-app overlay (`QTextBrowser`, X/Esc, resize); the rail shows only the
+  first news as a word-boundary teaser.
+- Fullscreen: maximized client rect matches the monitor work area
+  (1920x1080 checked); no edge offset.
+- Tests: `test_launcher_window` 34 cases, `test_launcher_gui` 20 cases,
+  `ctest` 36/36 offscreen.
+- Not verified: true hardware DPI/4K, Go backend (no local toolchain).
+
 ## 2026-12-08 - Reduced motion and destructive confirmations (feat/launcher-gui-motion-and-confirmations)
 
 - New `core/SystemMotion` reads Windows' "Animation effects" switch; new

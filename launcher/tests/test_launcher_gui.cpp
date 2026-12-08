@@ -376,17 +376,22 @@ void TestLauncherGui::authRegistrationRules()
 void TestLauncherGui::authPasswordStrength()
 {
     QCOMPARE(AuthView::passwordScore(QStringLiteral("")), 0);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("abcdefgh")), 1);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefg1")), 3);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefgh1!")), 5);
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("abcdefgh")), 0);
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefg1")), 2);
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefgh1!")), 4);
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefghij1!")), 5);
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefghijklmn1!")), 6);
     QCOMPARE(AuthView::strengthLabel(0), QStringLiteral("Túl rövid"));
-    QCOMPARE(AuthView::strengthLabel(3), QStringLiteral("Jó"));
-    QCOMPARE(AuthView::strengthLabel(5), QStringLiteral("Kiváló"));
+    QCOMPARE(AuthView::strengthLabel(3), QStringLiteral("Megfelelő"));
+    QCOMPARE(AuthView::strengthLabel(5), QStringLiteral("Erős"));
+    QCOMPARE(AuthView::strengthLabel(6), QStringLiteral("Kiváló"));
 
-    // Acceptance is the minimum rule, not the top score.
-    QVERIFY(AuthView::isAcceptablePassword(QStringLiteral("Abcdefg1")));
-    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("abcdefg1")));
-    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("Abcdefg")));
+    // Acceptance is the minimum rule (10 characters, uppercase, digit), not
+    // the top score.
+    QVERIFY(AuthView::isAcceptablePassword(QStringLiteral("Abcdefghij1")));
+    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("Abcdefg1")));
+    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("abcdefghij1")));
+    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("Abcdefghij")));
 }
 
 void TestLauncherGui::authShowsOneFormAtATime()
@@ -492,8 +497,8 @@ void TestLauncherGui::authRefusesInvalidRegistrationBeforeEmitting()
     name->setText(QStringLiteral("Kovács István"));
     user->setText(QStringLiteral("Steve_01"));
     email->setText(QStringLiteral("not-an-email"));
-    pass->setText(QStringLiteral("Abcdefg1"));
-    again->setText(QStringLiteral("Abcdefg1"));
+    pass->setText(QStringLiteral("Abcdefghij1"));
+    again->setText(QStringLiteral("Abcdefghij1"));
     button->click();
 
     QCOMPARE(spy.count(), 0);
@@ -503,7 +508,7 @@ void TestLauncherGui::authRefusesInvalidRegistrationBeforeEmitting()
 
     // Mismatched passwords are caught locally as well.
     email->setText(QStringLiteral("player@example.com"));
-    again->setText(QStringLiteral("Different1"));
+    again->setText(QStringLiteral("Different12"));
     button->click();
     QCOMPARE(spy.count(), 0);
     QLabel *againError = view.errorLabelFor(AuthView::Field::PasswordAgain);
@@ -511,7 +516,7 @@ void TestLauncherGui::authRefusesInvalidRegistrationBeforeEmitting()
     QVERIFY(againError->text().contains(QStringLiteral("nem egyezik")));
 
     // A throwaway address is refused with its own message.
-    again->setText(QStringLiteral("Abcdefg1"));
+    again->setText(QStringLiteral("Abcdefghij1"));
     email->setText(QStringLiteral("player@mailinator.com"));
     button->click();
     QCOMPARE(spy.count(), 0);
@@ -534,9 +539,9 @@ void TestLauncherGui::authEmitsRegistrationWhenValid()
     view.findChild<QLineEdit *>(QStringLiteral("registerEmailEdit"))
         ->setText(QStringLiteral("player@example.com"));
     view.findChild<QLineEdit *>(QStringLiteral("registerPasswordEdit"))
-        ->setText(QStringLiteral("Abcdefg1"));
+        ->setText(QStringLiteral("Abcdefghij1"));
     view.findChild<QLineEdit *>(QStringLiteral("registerPasswordAgainEdit"))
-        ->setText(QStringLiteral("Abcdefg1"));
+        ->setText(QStringLiteral("Abcdefghij1"));
     view.findChild<QPushButton *>(QStringLiteral("registerButton"))->click();
 
     QCOMPARE(spy.count(), 1);
@@ -544,7 +549,7 @@ void TestLauncherGui::authEmitsRegistrationWhenValid()
     QCOMPARE(args.at(0).toString(), QStringLiteral("Kovács István"));
     QCOMPARE(args.at(1).toString(), QStringLiteral("Steve_01"));
     QCOMPARE(args.at(2).toString(), QStringLiteral("player@example.com"));
-    QCOMPARE(args.at(3).toString(), QStringLiteral("Abcdefg1"));
+    QCOMPARE(args.at(3).toString(), QStringLiteral("Abcdefghij1"));
 
     // Busy state disables the fields without losing their value.
     view.setBusy(true);

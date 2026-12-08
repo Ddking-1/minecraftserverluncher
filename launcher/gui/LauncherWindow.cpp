@@ -59,6 +59,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QTextBrowser>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStackedWidget>
@@ -158,14 +159,15 @@ void LauncherWindow::buildUi()
 
     setCentralWidget(central);
 
-    m_statusLabel = new QLabel(tr("Kész"), this);
-    m_statusLabel->setObjectName(QStringLiteral("statusLabel"));
-    statusBar()->addPermanentWidget(m_statusLabel);
+    // No QStatusBar: its flat strip ran to the window edge and showed through
+    // in full screen. Status feedback goes to the launch column instead.
 
     // The overlay lives above the screens and is resized with the window.
     buildSettingsOverlay();
     m_overlay->setParent(central);
     m_overlay->hide();
+    buildNewsOverlay();
+    m_newsOverlay->setParent(central);
 
     connect(m_titleBar, &TitleBar::minimizeRequested, this, &QWidget::showMinimized);
     connect(m_titleBar, &TitleBar::maximizeRequested, this, &LauncherWindow::onWindowMaximizeRequested);
@@ -173,6 +175,9 @@ void LauncherWindow::buildUi()
     connect(m_authView, &AuthView::loginRequested, this, &LauncherWindow::onLoginRequested);
     connect(m_authView, &AuthView::registerRequested, this, &LauncherWindow::onRegisterRequested);
     connect(m_authView, &AuthView::settingsRequested, this, [this]() { showSettings(true); });
+    connect(m_authView, &AuthView::themeToggleRequested, this, [this]() {
+        setThemeMode(m_theme == Theme::Mode::Dark ? Theme::Mode::Light : Theme::Mode::Dark);
+    });
     connect(m_playButton, &QPushButton::clicked, this, &LauncherWindow::onPlayClicked);
 
     showScreen(Screen::Auth);
@@ -190,7 +195,9 @@ QWidget *LauncherWindow::buildHub()
             [this](const QString &) { updateServerSettingsCard(); });
 
     auto *grid = new QGridLayout(hub);
-    grid->setContentsMargins(24, 16, 24, 24);
+    // Tighter left edge so the character sits close to the frame; the play
+    // column is centred against the whole grid instead of the middle cell.
+    grid->setContentsMargins(12, 12, 12, 12);
     grid->setHorizontalSpacing(16);
     grid->setVerticalSpacing(8);
 
@@ -251,7 +258,9 @@ QWidget *LauncherWindow::buildHub()
     m_nameTag->hide();
     m_skinStage = new SkinView(skinColumn);
     m_skinStage->setObjectName(QStringLiteral("skinStage"));
-    m_skinStage->setFixedSize(360, 500);
+    // A narrow stage: the character is 16:32, so a wide box only adds empty
+    // space around it. The size follows the UI scale in applyTier().
+    m_skinStage->setFixedSize(240, 400);
     m_skinStage->setNameTag(m_nameTag->text());
     m_skinEditButton = new QPushButton(tr("Szerkesztés"), skinColumn);
     m_skinEditButton->setObjectName(QStringLiteral("skinEditButton"));
@@ -342,12 +351,31 @@ QWidget *LauncherWindow::buildHub()
     railLayout->addWidget(newsFrame);
     railLayout->addStretch(1);
 
-    m_settingsButton = new QPushButton(QStringLiteral("⚙"), hub);
+    // Top-right chrome: the quick light/dark switch sits next to settings, in
+    // the same 36x36 box. Both glyphs are painted monochrome so they keep their
+    // contrast in either theme.
+    auto *topActions = new QWidget(hub);
+    topActions->setObjectName(QStringLiteral("hubTopActions"));
+    auto *topActionsLayout = new QHBoxLayout(topActions);
+    topActionsLayout->setContentsMargins(0, 0, 0, 0);
+    topActionsLayout->setSpacing(8);
+
+    m_themeToggleButton = new QPushButton(topActions);
+    m_themeToggleButton->setObjectName(QStringLiteral("themeToggleButton"));
+    m_themeToggleButton->setCursor(Qt::PointingHandCursor);
+    m_themeToggleButton->setFixedSize(36, 36);
+    m_themeToggleButton->setToolTip(tr("Világos mód"));
+    m_themeToggleButton->setAccessibleName(tr("Világos mód"));
+
+    m_settingsButton = new QPushButton(topActions);
     m_settingsButton->setObjectName(QStringLiteral("settingsButton"));
     m_settingsButton->setToolTip(tr("Beállítások"));
     m_settingsButton->setAccessibleName(tr("Beállítások"));
     m_settingsButton->setCursor(Qt::PointingHandCursor);
     m_settingsButton->setFixedSize(36, 36);
+
+    topActionsLayout->addWidget(m_themeToggleButton);
+    topActionsLayout->addWidget(m_settingsButton);
 
     // A dedicated state instead of the hub when the server needs a newer
     // launcher (design 10.2). It covers the grid and only offers "Frissítés".
@@ -379,13 +407,15 @@ QWidget *LauncherWindow::buildHub()
 
     grid->addWidget(bannerBox, 0, 0, Qt::AlignLeft | Qt::AlignTop);
     grid->addWidget(m_extraButtonsRow, 0, 1, Qt::AlignRight | Qt::AlignTop);
-    grid->addWidget(m_settingsButton, 0, 2, Qt::AlignRight | Qt::AlignTop);
+    grid->addWidget(topActions, 0, 2, Qt::AlignRight | Qt::AlignTop);
     grid->addWidget(m_serverButton, 1, 0, Qt::AlignLeft);
     grid->addWidget(m_serverDetailLabel, 2, 0, Qt::AlignLeft);
     grid->setRowStretch(3, 1);
     grid->addWidget(skinColumn, 4, 0, Qt::AlignLeft | Qt::AlignBottom);
-    grid->addWidget(playColumn, 4, 1, Qt::AlignHCenter | Qt::AlignBottom);
     grid->addWidget(m_rail, 4, 2, Qt::AlignRight | Qt::AlignBottom);
+    // Span all three columns and centre: the middle cell alone is offset by the
+    // unequal side columns, which is what pushed the launch column to the right.
+    grid->addWidget(playColumn, 4, 0, 1, 3, Qt::AlignHCenter | Qt::AlignBottom);
     grid->setColumnStretch(1, 1);
 
     m_hiddenLog = new QPlainTextEdit(hub);
@@ -394,6 +424,9 @@ QWidget *LauncherWindow::buildHub()
     m_hiddenLog->hide();
 
     connect(m_settingsButton, &QPushButton::clicked, this, [this]() { showSettings(true); });
+    connect(m_themeToggleButton, &QPushButton::clicked, this, [this]() {
+        setThemeMode(m_theme == Theme::Mode::Dark ? Theme::Mode::Light : Theme::Mode::Dark);
+    });
     connect(m_skinEditButton, &QPushButton::clicked, this, [this]() { showSkinEditor(true); });
     connect(m_skinStage, &SkinView::clicked, this, [this]() { showSkinEditor(true); });
     // A .png dropped on the character opens the editor with the file already in
@@ -494,6 +527,28 @@ void LauncherWindow::buildSettingsOverlay()
     themeRow->addWidget(m_themeLightButton);
     themeRow->addStretch(1);
     body->addLayout(themeRow);
+
+    // One scale for every screen: fonts, controls, cards and the character.
+    // 100 % is compact, 150 % is the designed default, 200 % is large.
+    auto *scaleRow = new QHBoxLayout();
+    auto *scaleCaption = new QLabel(tr("Felület mérete"), appearance);
+    scaleCaption->setObjectName(QStringLiteral("uiScaleCaption"));
+    m_uiScaleSlider = new QSlider(Qt::Horizontal, appearance);
+    m_uiScaleSlider->setObjectName(QStringLiteral("uiScaleSlider"));
+    m_uiScaleSlider->setRange(100, 200);
+    m_uiScaleSlider->setSingleStep(5);
+    m_uiScaleSlider->setPageStep(10);
+    m_uiScaleSlider->setValue(m_settings.uiScalePercent);
+    m_uiScaleSlider->setToolTip(tr("A teljes launcher mérete, 100 és 200% között."));
+    m_uiScaleValueLabel = new QLabel(QStringLiteral("%1%").arg(m_settings.uiScalePercent),
+                                     appearance);
+    m_uiScaleValueLabel->setObjectName(QStringLiteral("uiScaleValueLabel"));
+    m_uiScaleValueLabel->setMinimumWidth(48);
+    m_uiScaleValueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    scaleRow->addWidget(scaleCaption);
+    scaleRow->addWidget(m_uiScaleSlider, 1);
+    scaleRow->addWidget(m_uiScaleValueLabel);
+    body->addLayout(scaleRow);
 
     // Design 6.7: the switch parks the character animation and the short
     // transitions. Until the player touches it, the OS preference decides.
@@ -659,6 +714,18 @@ void LauncherWindow::buildSettingsOverlay()
             [this]() { setThemeMode(Theme::Mode::Dark); });
     connect(m_themeLightButton, &QPushButton::clicked, this,
             [this]() { setThemeMode(Theme::Mode::Light); });
+    connect(m_uiScaleSlider, &QSlider::valueChanged, this, [this](int value) {
+        if (m_uiScaleValueLabel != nullptr)
+            m_uiScaleValueLabel->setText(QStringLiteral("%1%").arg(value));
+        if (m_settings.uiScalePercent == value)
+            return;
+        m_settings.uiScalePercent = value;
+        applyUiScale();
+        applyTier();
+        // A drag emits a handful of steps; persisting each keeps the slider
+        // truthful if the launcher is closed mid-drag.
+        (void)saveSettings();
+    });
     connect(m_ramSlider, &QSlider::valueChanged, this, &LauncherWindow::onRamSliderChanged);
     connect(m_autoRamButton, &QPushButton::clicked, this, &LauncherWindow::onAutoRamClicked);
     connect(m_logoutButton, &QPushButton::clicked, this, &LauncherWindow::onLogoutClicked);
@@ -684,6 +751,69 @@ void LauncherWindow::buildSettingsOverlay()
             &LauncherWindow::onDeleteLauncherClicked);
 }
 
+void LauncherWindow::buildNewsOverlay()
+{
+    m_newsOverlay = new QWidget(this);
+    m_newsOverlay->setObjectName(QStringLiteral("newsOverlay"));
+    m_newsOverlay->setAttribute(Qt::WA_StyledBackground, true);
+    m_newsOverlay->hide();
+
+    auto *scrimLayout = new QVBoxLayout(m_newsOverlay);
+    scrimLayout->setContentsMargins(24, 24, 24, 24);
+    scrimLayout->setAlignment(Qt::AlignCenter);
+
+    m_newsCard = new QFrame(m_newsOverlay);
+    m_newsCard->setObjectName(QStringLiteral("newsCard"));
+    auto *cardLayout = new QVBoxLayout(m_newsCard);
+    cardLayout->setContentsMargins(24, 20, 24, 20);
+    cardLayout->setSpacing(12);
+
+    auto *header = new QHBoxLayout();
+    auto *title = new QLabel(tr("Hírek"), m_newsCard);
+    title->setObjectName(QStringLiteral("settingsTitle"));
+    auto *close = new QPushButton(QStringLiteral("✕"), m_newsCard);
+    close->setObjectName(QStringLiteral("newsCloseButton"));
+    close->setFixedSize(28, 28);
+    close->setFlat(true);
+    close->setCursor(Qt::PointingHandCursor);
+    close->setToolTip(tr("Bezárás"));
+    header->addWidget(title);
+    header->addStretch(1);
+    header->addWidget(close);
+    cardLayout->addLayout(header);
+
+    m_newsBody = new QTextBrowser(m_newsCard);
+    m_newsBody->setObjectName(QStringLiteral("newsBody"));
+    m_newsBody->setFrameShape(QFrame::NoFrame);
+    m_newsBody->setOpenExternalLinks(false);
+    m_newsBody->setTextInteractionFlags(Qt::TextSelectableByMouse
+                                        | Qt::TextSelectableByKeyboard);
+    cardLayout->addWidget(m_newsBody, 1);
+    scrimLayout->addWidget(m_newsCard, 1, Qt::AlignCenter);
+
+    connect(close, &QPushButton::clicked, this, [this]() { showNewsOverlay(false); });
+}
+
+void LauncherWindow::showNewsOverlay(bool open)
+{
+    if (m_newsOverlay == nullptr)
+        return;
+    if (!open) {
+        m_newsOverlay->hide();
+        return;
+    }
+    QWidget *central = centralWidget();
+    if (central != nullptr) {
+        m_newsOverlay->setGeometry(central->rect());
+        if (m_newsCard != nullptr) {
+            m_newsCard->setFixedSize(qMin(qRound(680.0 * m_uiScale), central->width() - 48),
+                                     qMin(qRound(540.0 * m_uiScale), central->height() - 48));
+        }
+    }
+    m_newsOverlay->show();
+    m_newsOverlay->raise();
+}
+
 void LauncherWindow::loadSettings()
 {
     SettingsStore::Settings loaded;
@@ -702,6 +832,12 @@ void LauncherWindow::loadSettings()
     if (m_reducedMotionCheck != nullptr) {
         QSignalBlocker blocker(m_reducedMotionCheck);
         m_reducedMotionCheck->setChecked(m_settings.reducedMotion);
+    }
+
+    if (m_uiScaleSlider != nullptr) {
+        QSignalBlocker blocker(m_uiScaleSlider);
+        m_uiScaleSlider->setValue(m_settings.uiScalePercent);
+        m_uiScaleValueLabel->setText(QStringLiteral("%1%").arg(m_settings.uiScalePercent));
     }
 
     const int allowed = SystemMemory::allowedMaxMb();
@@ -777,6 +913,19 @@ void LauncherWindow::applyTheme()
     if (m_themeDarkButton != nullptr) {
         m_themeDarkButton->setChecked(m_theme == Theme::Mode::Dark);
         m_themeLightButton->setChecked(m_theme == Theme::Mode::Light);
+    }
+    if (m_themeToggleButton != nullptr) {
+        const bool light = m_theme == Theme::Mode::Light;
+        // The icon shows the target mode: a moon while running light, a sun
+        // while running dark.
+        m_themeToggleButton->setIcon(Theme::themeToggleIcon(!light, palette.textPrimary, 20));
+        m_themeToggleButton->setIconSize(QSize(20, 20));
+        m_themeToggleButton->setToolTip(light ? tr("Sötét mód") : tr("Világos mód"));
+        m_themeToggleButton->setAccessibleName(m_themeToggleButton->toolTip());
+    }
+    if (m_settingsButton != nullptr) {
+        m_settingsButton->setIcon(Theme::settingsIcon(palette.textPrimary, 20));
+        m_settingsButton->setIconSize(QSize(20, 20));
     }
     refreshHub();
     update();
@@ -1438,9 +1587,17 @@ void LauncherWindow::onSkinUploadFinished(bool success, const QString &skinId, c
 void LauncherWindow::onNewsClicked()
 {
     if (m_authClient == nullptr || m_authClient->backendUrl().isEmpty()) {
-        showStatus(tr("Előbb add meg a backend URL-t."));
+        if (m_newsBody != nullptr)
+            m_newsBody->setPlainText(tr("Előbb add meg a backend URL-t a beállításokban."));
+        showNewsOverlay(true);
         return;
     }
+    // Open the in-app reader immediately with a loading line, instead of
+    // blocking the window with a native message box.
+    if (m_newsBody != nullptr)
+        m_newsBody->setPlainText(tr("Hírek betöltése…"));
+    showNewsOverlay(true);
+
     auto *manager = new QNetworkAccessManager(this);
     QNetworkRequest request(QUrl(m_authClient->backendUrl() + QStringLiteral("/api/v1/news")));
     request.setTransferTimeout(15000);
@@ -1449,23 +1606,42 @@ void LauncherWindow::onNewsClicked()
         if (reply->error() == QNetworkReply::NoError) {
             const QJsonDocument doc = QJsonDocument::fromJson(reply->read(512 * 1024));
             QString text;
+            QString teaser;
             const QJsonArray items = doc.object().value(QStringLiteral("items")).toArray();
             for (const QJsonValue &value : items) {
                 const QJsonObject object = value.toObject();
                 const QString title = object.value(QStringLiteral("title")).toString().left(200);
                 const QString body = object.value(QStringLiteral("body")).toString().left(500);
-                text += QStringLiteral("• %1\n%2\n\n").arg(title, body);
+                text += QStringLiteral("%1\n%2\n\n").arg(title, body);
+                if (teaser.isEmpty()) {
+                    // Cut on a word boundary and mark the omission; a hard
+                    // left(90) ended mid-word ("eles rends").
+                    QString preview = body.left(120).simplified();
+                    if (preview.size() < body.simplified().size()) {
+                        const int lastSpace = preview.lastIndexOf(QLatin1Char(' '));
+                        if (lastSpace > 40)
+                            preview.truncate(lastSpace);
+                        preview += QChar(0x2026);
+                    }
+                    teaser = QStringLiteral("%1\n%2").arg(title, preview);
+                }
                 if (text.size() > 4000)
                     break;
             }
-            m_railNewsLabel->setText(text.isEmpty() ? tr("Nincs új hír.") : text.left(300));
-            QMessageBox box(QMessageBox::Information, tr("Hírek"),
-                            text.isEmpty() ? tr("Nincs új hír.") : text, QMessageBox::Ok, this);
-            box.setTextFormat(Qt::PlainText);
-            (void)box.exec();
+            const QString empty = tr("Nincs új hír.");
+            // The rail is a teaser only; the whole feed lives in the overlay.
+            m_railNewsLabel->setText(teaser.isEmpty() ? empty : teaser);
+            if (m_newsBody != nullptr)
+                m_newsBody->setPlainText(text.isEmpty() ? empty : text);
+            showNewsOverlay(true);
         } else {
-            showStatus(tr("Hírek betöltése sikertelen: %1")
-                           .arg(FriendlyError::explain(reply->errorString())));
+            const QString message =
+                tr("Hírek betöltése sikertelen: %1")
+                    .arg(FriendlyError::explain(reply->errorString()));
+            if (m_newsBody != nullptr)
+                m_newsBody->setPlainText(message);
+            showNewsOverlay(true);
+            showStatus(message);
         }
         reply->deleteLater();
         manager->deleteLater();
@@ -1542,8 +1718,10 @@ void LauncherWindow::onOpenAdminClicked()
 
 void LauncherWindow::showStatus(const QString &message)
 {
-    if (m_statusLabel != nullptr)
-        m_statusLabel->setText(message);
+    // The status bar is gone; the launch column is the one place that already
+    // reports progress and errors, so transient feedback lands there.
+    if (m_launchStatusLabel != nullptr && !m_launching)
+        m_launchStatusLabel->setText(message);
 }
 
 void LauncherWindow::showUpdateAvailable(const QString &version)
@@ -2246,8 +2424,8 @@ void LauncherWindow::applyTier()
     // window scale, so a wide window gets a larger character without the layout
     // jumping 1:1 with every pixel of resize.
     const qreal stageScale = m_uiScale * (m_tier == Tier::Compact ? 0.72 : 1.0);
-    const int skinWidth = qRound(360.0 * stageScale);
-    const int skinHeight = qRound(500.0 * stageScale);
+    const int skinWidth = qRound(240.0 * stageScale);
+    const int skinHeight = qRound(400.0 * stageScale);
     m_skinStage->setFixedSize(skinWidth, skinHeight);
     const QSize playBase = m_tier == Tier::Compact
                                ? QSize(200, 48)
@@ -2305,11 +2483,15 @@ qreal LauncherWindow::computeUiScale() const
     constexpr qreal kBaseWidth = 1024.0;
     constexpr qreal kBaseHeight = 576.0;
     constexpr qreal kDamping = 0.42;
-    constexpr qreal kMinScale = 0.92;
-    constexpr qreal kMaxScale = 1.45;
     const qreal windowScale =
         qMin(width() / kBaseWidth, height() / kBaseHeight);
-    return qBound(kMinScale, 1.0 + kDamping * (windowScale - 1.0), kMaxScale);
+    const qreal responsive = 1.0 + kDamping * (windowScale - 1.0);
+    // The settings slider is relative to the designed 150 %: at 150 % the
+    // launcher looks exactly as it did, 100 % shrinks it and 200 % doubles the
+    // growth without ever letting a small window collapse.
+    const int percent = qBound(100, m_settings.uiScalePercent, 200);
+    const qreal chosen = percent / 150.0;
+    return qBound(0.55, responsive * chosen, 2.0);
 }
 
 void LauncherWindow::applyUiScale()
@@ -2429,6 +2611,8 @@ void LauncherWindow::resizeEvent(QResizeEvent *event)
     QMainWindow::resizeEvent(event);
     if (m_overlay != nullptr && centralWidget() != nullptr)
         m_overlay->setGeometry(centralWidget()->rect());
+    if (m_newsOverlay != nullptr && m_newsOverlay->isVisible())
+        showNewsOverlay(true);
     if (m_skinEditor != nullptr && m_skinEditor->isVisible() && centralWidget() != nullptr)
         m_skinEditor->setGeometry(centralWidget()->rect());
     applyUiScale();
@@ -2460,6 +2644,12 @@ void LauncherWindow::keyPressEvent(QKeyEvent *event)
         event->accept();
         return;
     }
+    if (event->key() == Qt::Key_Escape && m_newsOverlay != nullptr
+        && m_newsOverlay->isVisible()) {
+        showNewsOverlay(false);
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape && isSettingsOpen()) {
         showSettings(false);
         event->accept();
@@ -2476,6 +2666,19 @@ bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qin
         switch (msg->message) {
         case WM_NCCALCSIZE:
             if (msg->wParam == TRUE) {
+                // A maximized frameless window is sized to the work area plus
+                // the invisible resize border by Windows, so the content hangs a
+                // few pixels off every edge. Pin the client rect to the work
+                // area while zoomed and the full-screen view lines up.
+                if (IsZoomed(msg->hwnd)) {
+                    MONITORINFO monitor{};
+                    monitor.cbSize = sizeof(MONITORINFO);
+                    if (GetMonitorInfoW(MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST),
+                                        &monitor)) {
+                        auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
+                        params->rgrc[0] = monitor.rcWork;
+                    }
+                }
                 if (result != nullptr)
                     *result = 0;
                 return true;

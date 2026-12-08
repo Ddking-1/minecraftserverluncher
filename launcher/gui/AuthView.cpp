@@ -17,6 +17,7 @@
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
 
 
@@ -133,9 +134,16 @@ void AuthView::buildUi()
     m_versionLabel = new QLabel(this);
     m_versionLabel->setObjectName(QStringLiteral("authVersion"));
 
-    // Bottom-right settings gear (design 7.1 implementation note): without it a
+    // Bottom-right chrome (design 7.1 implementation note): without settings a
     // first-run or offline player cannot reach the backend URL / offline switch.
-    m_settingsButton = new QPushButton(QStringLiteral("⚙"), this);
+    // The light/dark switch sits in the same 36x36 box next to it.
+    m_themeButton = new QPushButton(this);
+    m_themeButton->setObjectName(QStringLiteral("authThemeToggle"));
+    m_themeButton->setCursor(Qt::PointingHandCursor);
+    m_themeButton->setFixedSize(36, 36);
+    connect(m_themeButton, &QPushButton::clicked, this, &AuthView::themeToggleRequested);
+
+    m_settingsButton = new QPushButton(this);
     m_settingsButton->setObjectName(QStringLiteral("settingsButton"));
     m_settingsButton->setToolTip(tr("Beállítások"));
     m_settingsButton->setAccessibleName(tr("Beállítások"));
@@ -146,37 +154,50 @@ void AuthView::buildUi()
     auto *footer = new QHBoxLayout();
     footer->addWidget(m_versionLabel, 0, Qt::AlignLeft);
     footer->addStretch(1);
+    footer->addWidget(m_themeButton, 0, Qt::AlignRight);
     footer->addWidget(m_settingsButton, 0, Qt::AlignRight);
     root->addLayout(footer);
+    refreshChromeIcons();
 }
 
 QWidget *AuthView::buildPasswordField(QLineEdit *edit, const QString &objectPrefix)
 {
-    auto *container = new QWidget(m_card);
-    auto *row = new QHBoxLayout(container);
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(4);
-    row->addWidget(edit, 1);
-
-    auto *eye = new QPushButton(tr("Mutat"), container);
+    // The eye lives inside the field, so the password box keeps exactly the
+    // username box's width. A text "Mutat/Elrejt" label used to steal a slice
+    // of the row.
+    edit->setTextMargins(0, 0, 30, 0);
+    auto *eye = new QPushButton(edit);
     eye->setObjectName(objectPrefix + QStringLiteral("PasswordToggle"));
     eye->setProperty("class", QStringLiteral("eye"));
     eye->setCheckable(true);
+    eye->setFlat(true);
+    eye->setFocusPolicy(Qt::NoFocus);
     eye->setCursor(Qt::PointingHandCursor);
-    eye->setToolTip(tr("Jelszó megjelenítése"));
-    eye->setAccessibleName(tr("Jelszó megjelenítése"));
-    connect(eye, &QPushButton::toggled, this, [edit, eye](bool visible) {
+    eye->setFixedSize(26, 22);
+    eye->setIconSize(QSize(18, 18));
+    const QString showTip = tr("Jelszó megjelenítése");
+    eye->setToolTip(showTip);
+    eye->setAccessibleName(showTip);
+    eye->setIcon(Theme::eyeIcon(false, Theme::palette(m_mode).textSecondary, 18));
+
+    connect(eye, &QPushButton::toggled, this, [this, edit, eye](bool visible) {
         edit->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
-        // Plain text rather than an emoji: the emoji came from a colour font
-        // and ignored the theme colour.
-        eye->setText(visible ? AuthView::tr("Elrejt") : AuthView::tr("Mutat"));
-        eye->setToolTip(visible ? AuthView::tr("Jelszó elrejtése") : AuthView::tr("Jelszó megjelenítése"));
+        eye->setIcon(Theme::eyeIcon(visible, Theme::palette(m_mode).textSecondary, 18));
+        eye->setToolTip(visible ? AuthView::tr("Jelszó elrejtése")
+                                : AuthView::tr("Jelszó megjelenítése"));
         eye->setAccessibleName(eye->toolTip());
         // Keep focus and cursor where the player left them.
         edit->setFocus(Qt::OtherFocusReason);
     });
-    row->addWidget(eye, 0, Qt::AlignBottom);
-    return container;
+
+    // A layout on the line edit itself pins the button to the right edge and
+    // keeps it vertically centred without a wrapper widget.
+    auto *inner = new QHBoxLayout(edit);
+    inner->setContentsMargins(0, 0, 4, 0);
+    inner->addStretch(1);
+    inner->addWidget(eye, 0, Qt::AlignVCenter);
+    m_eyeButtons.append(eye);
+    return edit;
 }
 
 QWidget *AuthView::buildLoginPage()
@@ -297,15 +318,18 @@ QWidget *AuthView::buildRegisterPage()
 
     m_registerPassword = new QLineEdit(page);
     m_registerPassword->setObjectName(QStringLiteral("registerPasswordEdit"));
-    m_registerPassword->setPlaceholderText(tr("Legalább 8 karakter"));
+    m_registerPassword->setPlaceholderText(tr("Legalább 10 karakter"));
     m_registerPassword->setEchoMode(QLineEdit::Password);
     m_registerPasswordError = new QLabel(page);
     m_registerPasswordError->setObjectName(QStringLiteral("authFieldError"));
     m_registerPasswordError->hide();
+    buildPasswordField(m_registerPassword, QStringLiteral("register"));
     addField(tr("Jelszó"), m_registerPassword, m_registerPasswordError);
 
-    // Strength meter: five segments, a label and the live criteria list. It
-    // runs completely locally; no request is sent while typing.
+    // Strength meter: six segments, a label and a progressive criteria list.
+    // The three requirements show first; once they are met the optional steps
+    // (12 characters, a special character, 16 characters) appear. Everything
+    // runs locally, no request is sent while typing.
     auto *meter = new QWidget(page);
     meter->setObjectName(QStringLiteral("strengthMeter"));
     auto *meterLayout = new QVBoxLayout(meter);
@@ -315,7 +339,7 @@ QWidget *AuthView::buildRegisterPage()
     auto *segmentsRow = new QHBoxLayout();
     segmentsRow->setContentsMargins(0, 0, 0, 0);
     segmentsRow->setSpacing(4);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         auto *segment = new QFrame(meter);
         segment->setObjectName(QStringLiteral("strengthSegment"));
         segment->setFixedHeight(4);
@@ -331,8 +355,9 @@ QWidget *AuthView::buildRegisterPage()
     meterLayout->addWidget(m_strengthLabel);
 
     const QStringList criteria = {
-        tr("Legalább 8 karakter"), tr("Tartalmaz számot"), tr("Tartalmaz nagybetűt"),
-        tr("Legalább 10 karakter"), tr("Tartalmaz speciális karaktert"),
+        tr("Legalább 10 karakter"),    tr("Tartalmaz nagybetűt"),
+        tr("Tartalmaz számot"),        tr("Legalább 12 karakter"),
+        tr("Tartalmaz speciális karaktert"), tr("Legalább 16 karakter"),
     };
     for (int i = 0; i < criteria.size(); ++i) {
         auto *criterion = new QLabel(QStringLiteral("✗ ") + criteria.at(i), meter);
@@ -350,7 +375,15 @@ QWidget *AuthView::buildRegisterPage()
     m_registerPasswordAgainError = new QLabel(page);
     m_registerPasswordAgainError->setObjectName(QStringLiteral("authFieldError"));
     m_registerPasswordAgainError->hide();
+    buildPasswordField(m_registerPasswordAgain, QStringLiteral("registerAgain"));
     addField(tr("Jelszó újra"), m_registerPasswordAgain, m_registerPasswordAgainError);
+
+    // A quiet nudge, shown only when a single required field is still missing.
+    m_registerNudge = new QLabel(page);
+    m_registerNudge->setObjectName(QStringLiteral("authNudge"));
+    m_registerNudge->setWordWrap(true);
+    m_registerNudge->hide();
+    layout->addWidget(m_registerNudge);
 
     m_registerButton = new QPushButton(tr("Fiók létrehozása"), page);
     m_registerButton->setObjectName(QStringLiteral("registerButton"));
@@ -371,11 +404,21 @@ QWidget *AuthView::buildRegisterPage()
     connect(m_registerButton, &QPushButton::clicked, this, &AuthView::submitRegistration);
     connect(m_registerPassword, &QLineEdit::textChanged, this, &AuthView::updateStrength);
     connect(m_registerPasswordAgain, &QLineEdit::returnPressed, this, &AuthView::submitRegistration);
+    // Errors appear when a field is left (editingFinished also fires on Enter),
+    // never on the first keystroke, so typing is not interrupted by red marks.
+    for (QLineEdit *edit : {m_registerName, m_registerUsername, m_registerEmail,
+                            m_registerPassword, m_registerPasswordAgain}) {
+        connect(edit, &QLineEdit::editingFinished, this,
+                [this, edit]() { validateRegisterField(edit); });
+        connect(edit, &QLineEdit::textChanged, this,
+                &AuthView::updateRegistrationState);
+    }
     connect(switchToLogin, &QPushButton::clicked, this, [this]() {
         clearError();
         setView(View::Login);
     });
     updateStrength();
+    updateRegistrationState();
     return page;
 }
 
@@ -564,7 +607,7 @@ void AuthView::submitRegistration()
     else if (isDisposableEmail(email))
         reject(Field::Email, tr("Használj állandó e-mail címet."));
     if (!isAcceptablePassword(password))
-        reject(Field::Password, tr("Legalább 8 karakter, egy nagybetű és egy szám."));
+        reject(Field::Password, tr("Legalább 10 karakter, egy nagybetű és egy szám."));
     if (again != password)
         reject(Field::PasswordAgain, tr("A két jelszó nem egyezik."));
 
@@ -610,22 +653,27 @@ int AuthView::passwordScore(const QString &password)
     static const QRegularExpression digit(QStringLiteral("[0-9]"));
     static const QRegularExpression special(QStringLiteral("[^A-Za-z0-9]"));
     int score = 0;
-    if (password.size() >= 8)
-        ++score;
-    if (password.contains(digit))
+    // Requirements: 10 characters, an uppercase letter and a digit. The three
+    // optional steps add a segment each: 12 characters, a special character
+    // and 16 characters.
+    if (password.size() >= 10)
         ++score;
     if (password.contains(upper))
         ++score;
-    if (password.size() >= 10)
+    if (password.contains(digit))
+        ++score;
+    if (password.size() >= 12)
         ++score;
     if (password.contains(special))
+        ++score;
+    if (password.size() >= 16)
         ++score;
     return score;
 }
 
 QString AuthView::strengthLabel(int score)
 {
-    switch (qBound(0, score, 5)) {
+    switch (qBound(0, score, 6)) {
     case 0:
         return tr("Túl rövid");
     case 1:
@@ -633,8 +681,10 @@ QString AuthView::strengthLabel(int score)
     case 2:
         return tr("Közepes");
     case 3:
-        return tr("Jó");
+        return tr("Megfelelő");
     case 4:
+        return tr("Jó");
+    case 5:
         return tr("Erős");
     default:
         return tr("Kiváló");
@@ -645,7 +695,7 @@ bool AuthView::isAcceptablePassword(const QString &password)
 {
     static const QRegularExpression upper(QStringLiteral("[A-Z]"));
     static const QRegularExpression digit(QStringLiteral("[0-9]"));
-    return password.size() >= 8 && password.contains(upper) && password.contains(digit);
+    return password.size() >= 10 && password.contains(upper) && password.contains(digit);
 }
 
 void AuthView::updateStrength()
@@ -664,21 +714,138 @@ void AuthView::updateStrength()
 
     const bool empty = password.isEmpty();
     m_strengthLabel->setText(tr("Erősség: %1").arg(empty ? tr("–") : strengthLabel(score)));
+    // A short pop when the password gets better. The QSS pop rule changes the
+    // font size for a moment; the property is reset on the next event loop turn.
+    if (!empty && score > m_lastStrengthScore && m_lastStrengthScore >= 0) {
+        m_strengthLabel->setProperty("pop", true);
+        m_strengthLabel->style()->unpolish(m_strengthLabel);
+        m_strengthLabel->style()->polish(m_strengthLabel);
+        QTimer::singleShot(170, m_strengthLabel, [label = m_strengthLabel]() {
+            label->setProperty("pop", false);
+            label->style()->unpolish(label);
+            label->style()->polish(label);
+        });
+    }
+    m_lastStrengthScore = empty ? -1 : score;
 
     static const QRegularExpression upper(QStringLiteral("[A-Z]"));
     static const QRegularExpression digit(QStringLiteral("[0-9]"));
     static const QRegularExpression special(QStringLiteral("[^A-Za-z0-9]"));
-    const bool met[5] = {password.size() >= 8, password.contains(digit), password.contains(upper),
-                         password.size() >= 10, password.contains(special)};
-    for (int i = 0; i < 5; ++i) {
+    const bool met[6] = {password.size() >= 10, password.contains(upper), password.contains(digit),
+                         password.size() >= 12, password.contains(special),
+                         password.size() >= 16};
+    const bool requiredMet = met[0] && met[1] && met[2];
+    for (int i = 0; i < 6; ++i) {
         QLabel *criterion = m_criteriaLabels[i];
         if (criterion == nullptr)
             continue;
+        // Progressive disclosure: the three requirements first, the optional
+        // steps only once those are met.
+        criterion->setVisible(requiredMet ? i >= 3 : i <= 2);
         criterion->setText((met[i] ? QStringLiteral("✓ ") : QStringLiteral("✗ "))
                            + criterion->text().mid(2));
         criterion->setProperty("met", met[i]);
         criterion->style()->unpolish(criterion);
         criterion->style()->polish(criterion);
+    }
+}
+
+void AuthView::updateRegistrationState()
+{
+    if (m_registerButton == nullptr)
+        return;
+
+    const QString name = m_registerName->text().trimmed();
+    const QString username = m_registerUsername->text().trimmed();
+    const QString email = m_registerEmail->text().trimmed();
+    const QString password = m_registerPassword->text();
+    const QString again = m_registerPasswordAgain->text();
+    const bool emailOk = isValidEmail(email) && !isDisposableEmail(email);
+
+    struct Requirement
+    {
+        QLineEdit *edit;
+        QLabel *label;
+        bool met;
+        QString nudge;
+    };
+    const Requirement requirements[5] = {
+        {m_registerName, m_registerNameError, isValidDisplayName(name),
+         tr("Már csak a neved hiányzik.")},
+        {m_registerUsername, m_registerUsernameError, isValidUsername(username),
+         tr("Már csak a felhasználóneved hiányzik.")},
+        {m_registerEmail, m_registerEmailError, emailOk,
+         tr("Már csak az e-mail címed hiányzik.")},
+        {m_registerPassword, m_registerPasswordError, isAcceptablePassword(password),
+         tr("Már csak egy megfelelő jelszó hiányzik.")},
+        {m_registerPasswordAgain, m_registerPasswordAgainError,
+         !again.isEmpty() && again == password, tr("Már csak a jelszó megerősítése hiányzik.")},
+    };
+
+    int missing = 0;
+    const Requirement *lastMissing = nullptr;
+    bool anyInput = false;
+    for (const Requirement &requirement : requirements) {
+        anyInput = anyInput || !requirement.edit->text().isEmpty();
+        if (!requirement.met) {
+            ++missing;
+            lastMissing = &requirement;
+        } else if (requirement.edit->property("invalid").toBool()) {
+            // The player fixed a field they had already left: drop the red
+            // mark immediately instead of waiting for the next blur.
+            setFieldError(requirement.edit, requirement.label, QString());
+        }
+    }
+
+    const bool ready = missing == 0;
+    m_registerButton->setText(ready ? tr("Fiók létrehozása ✓") : tr("Fiók létrehozása"));
+    m_registerButton->setProperty("ready", ready);
+    m_registerButton->style()->unpolish(m_registerButton);
+    m_registerButton->style()->polish(m_registerButton);
+
+    if (m_registerNudge != nullptr) {
+        const bool show = missing == 1 && anyInput && !ready;
+        m_registerNudge->setVisible(show);
+        if (show)
+            m_registerNudge->setText(lastMissing->nudge);
+    }
+}
+
+void AuthView::validateRegisterField(QLineEdit *edit)
+{
+    if (edit == nullptr || edit->text().isEmpty())
+        return; // an untouched empty field is not an error yet
+    const QString text = edit->text();
+    if (edit == m_registerName) {
+        if (!isValidDisplayName(text))
+            setFieldError(edit, m_registerNameError, tr("Add meg a neved (2–64 karakter)."));
+        else
+            setFieldError(edit, m_registerNameError, QString());
+    } else if (edit == m_registerUsername) {
+        if (!isValidUsername(text))
+            setFieldError(edit, m_registerUsernameError,
+                          tr("3–16 karakter, csak betű, szám és aláhúzás."));
+        else
+            setFieldError(edit, m_registerUsernameError, QString());
+    } else if (edit == m_registerEmail) {
+        if (!isValidEmail(text))
+            setFieldError(edit, m_registerEmailError, tr("Érvényes e-mail címet adj meg."));
+        else if (isDisposableEmail(text))
+            setFieldError(edit, m_registerEmailError, tr("Használj állandó e-mail címet."));
+        else
+            setFieldError(edit, m_registerEmailError, QString());
+    } else if (edit == m_registerPassword) {
+        if (!isAcceptablePassword(text))
+            setFieldError(edit, m_registerPasswordError,
+                          tr("Legalább 10 karakter, egy nagybetű és egy szám."));
+        else
+            setFieldError(edit, m_registerPasswordError, QString());
+    } else if (edit == m_registerPasswordAgain) {
+        if (text != m_registerPassword->text())
+            setFieldError(edit, m_registerPasswordAgainError,
+                          tr("A két jelszó nem egyezik."));
+        else
+            setFieldError(edit, m_registerPasswordAgainError, QString());
     }
 }
 
@@ -766,7 +933,7 @@ void AuthView::refreshPageGeometry()
 
 void AuthView::setUiScale(qreal scale)
 {
-    const qreal bounded = qBound(0.85, scale, 1.5);
+    const qreal bounded = qBound(0.55, scale, 2.0);
     if (qFuzzyCompare(bounded, m_uiScale))
         return;
     m_uiScale = bounded;
@@ -779,5 +946,29 @@ void AuthView::setThemeMode(Theme::Mode mode)
 {
     m_mode = mode;
     setStyleSheet(Theme::styleSheet(mode, m_uiScale));
+    refreshChromeIcons();
     update();
+}
+
+void AuthView::refreshChromeIcons()
+{
+    const Theme::Palette palette = Theme::palette(m_mode);
+    if (m_settingsButton != nullptr) {
+        m_settingsButton->setIcon(Theme::settingsIcon(palette.textSecondary, 20));
+        m_settingsButton->setIconSize(QSize(20, 20));
+    }
+    if (m_themeButton != nullptr) {
+        const bool light = m_mode == Theme::Mode::Light;
+        m_themeButton->setIcon(Theme::themeToggleIcon(!light, palette.textSecondary, 20));
+        m_themeButton->setIconSize(QSize(20, 20));
+        m_themeButton->setToolTip(light ? tr("Sötét mód") : tr("Világos mód"));
+        m_themeButton->setAccessibleName(m_themeButton->toolTip());
+    }
+    // The eye sits inside the password boxes, so it was built before the theme
+    // was known; repaint it in the current colour on every switch.
+    for (QPushButton *eye : m_eyeButtons) {
+        if (eye == nullptr)
+            continue;
+        eye->setIcon(Theme::eyeIcon(eye->isChecked(), palette.textSecondary, 18));
+    }
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QColor>
+#include <QIcon>
 #include <QString>
 
 // Design tokens from docs/LAUNCHER_GUI_DESIGN.md chapter 6. The whole GUI is
@@ -61,6 +62,13 @@ struct Palette
 
 // Opaque colour for a token, ready for QSS.
 [[nodiscard]] QString css(const QColor &color);
+
+// Monochrome chrome icons. Emoji carry their own colours and ignore the
+// theme, so the settings gear and the quick light/dark switch are painted in
+// the current text colour instead. Both are crisp at 2x device pixels.
+[[nodiscard]] QIcon themeToggleIcon(bool showSun, const QColor &color, int size = 20);
+[[nodiscard]] QIcon settingsIcon(const QColor &color, int size = 20);
+[[nodiscard]] QIcon eyeIcon(bool open, const QColor &color, int size = 18);
 
 // Stylesheet for the components that use the tokens directly (the auth card
 // today). It is generated from the palette, so light and dark cannot drift

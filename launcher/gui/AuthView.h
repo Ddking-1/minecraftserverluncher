@@ -73,6 +73,9 @@ signals:
     // and offline mode live there, and the auth screen is exactly where a
     // first-run player needs them.
     void settingsRequested();
+    // The quick light/dark switch, mirrored from the hub so the theme can be
+    // flipped from the sign-in and registration pages too.
+    void themeToggleRequested();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -89,10 +92,13 @@ private:
     // Re-ask the scroll area and the card for their size hints after the
     // visible page or one of its error labels changed height.
     void refreshPageGeometry();
+    void refreshChromeIcons();
 
     void submitLogin();
     void submitRegistration();
     void updateStrength();
+    void updateRegistrationState();
+    void validateRegisterField(QLineEdit *edit);
     void setFieldError(QLineEdit *edit, QLabel *label, const QString &message);
     void clearFieldErrors();
     QLineEdit *fieldFor(Field field) const;
@@ -105,6 +111,7 @@ private:
     QLabel *m_backendHint = nullptr;
     QLabel *m_versionLabel = nullptr;
     QPushButton *m_settingsButton = nullptr;
+    QPushButton *m_themeButton = nullptr;
     QLayout *m_cardLayout = nullptr;
     QScrollArea *m_scroll = nullptr;
     QStackedWidget *m_stack = nullptr;
@@ -121,8 +128,11 @@ private:
     QPushButton *m_registerButton = nullptr;
 
     QList<QFrame *> m_strengthSegments;
+    QList<QPushButton *> m_eyeButtons;
     QLabel *m_strengthLabel = nullptr;
-    QLabel *m_criteriaLabels[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    QLabel *m_criteriaLabels[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    QLabel *m_registerNudge = nullptr;
+    int m_lastStrengthScore = -1;
 
     QLabel *m_loginIdentifierError = nullptr;
     QLabel *m_loginPasswordError = nullptr;

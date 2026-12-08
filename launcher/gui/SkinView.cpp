@@ -24,11 +24,17 @@
 namespace {
 
 // Model units follow the vanilla skin: legs 12, body 12, head 8. The camera
-// looks at the middle of the body from a fixed distance, so a 140 lp widget
-// shows the whole character at roughly 120 lp.
-constexpr float kCameraDistance = 48.0f;
+// sits far away with a long lens: a close camera bends the boxes while they
+// turn (near parts grow, far parts shrink) and the outer layer inherits the
+// same bend, which reads as a deformed skin. A distant camera keeps the
+// magnification almost constant across the body.
+constexpr float kCameraDistance = 96.0f;
 constexpr float kLookAtY = 16.0f;
 constexpr float kWalkCycleSeconds = 1.6f;
+
+// Eye line: the rest pose looks slightly upwards instead of staring straight
+// ahead. Only the head tips back; the body stays upright.
+constexpr float kHeadRestPitchDegrees = -9.0f;
 
 // Interaction numbers from design 7.2.4: 0.35 deg/lp, a 3 lp click threshold,
 // 3 s without interaction before the angle eases back over 1.2 s.
@@ -47,9 +53,10 @@ constexpr double kSpinDecayPerFrame = 0.90;
 constexpr double kMaxSpinSeconds = 1.5;
 constexpr float kSpinStopVelocity = 1.2f; // deg/s, below this the spin is over
 
-// The outer skin layer sits half a model unit proud of the base box on every
-// axis, which is the vanilla hat/jacket offset at this scale.
-constexpr float kOverlayInflate = 1.0f;
+// Vanilla grows the outer layer uniformly: 4 -> 4.5, 8 -> 9. A fixed additive
+// offset would fatten the thin arms and legs far more than the head, which is
+// what made the second layer look detached while the model turned.
+constexpr float kOverlayScale = 1.125f;
 
 const QColor kDefaultHead(QStringLiteral("#C8977D"));
 const QColor kDefaultBody(QStringLiteral("#2F8F86"));
@@ -111,12 +118,12 @@ SkinView::SkinView(QWidget *parent)
 
 QSize SkinView::sizeHint() const
 {
-    return QSize(360, 500);
+    return QSize(280, 430);
 }
 
 void SkinView::setUiScale(qreal scale)
 {
-    const qreal bounded = qBound(0.75, scale, 1.8);
+    const qreal bounded = qBound(0.55, scale, 2.1);
     if (qFuzzyCompare(bounded, m_uiScale))
         return;
     m_uiScale = bounded;
@@ -514,12 +521,15 @@ SkinView::Vec3 SkinView::rotateY(const Vec3 &point, float angle)
 
 QPointF SkinView::project(const Vec3 &point) const
 {
-    const float focal = width() > height() ? height() * 1.15f : width() * 1.15f;
-    const float depth = point.z + kCameraDistance;
+    // The camera looks down -z from +z, so a larger z is closer and gets the
+    // bigger magnification. Using z + distance instead inverted the depth: the
+    // side turning away grew while the side turning towards the viewer shrank.
+    const float focal = height() * 2.4f;
+    const float depth = kCameraDistance - point.z;
     if (depth < 1.0f)
         return QPointF(width() * 0.5, height() * 0.5);
     return QPointF(width() * 0.5 + point.x * focal / depth,
-                   height() * 0.55 - (point.y - kLookAtY) * focal / depth);
+                   height() * 0.575 - (point.y - kLookAtY) * focal / depth);
 }
 
 QColor SkinView::shade(const QColor &base, float factor)
@@ -590,12 +600,13 @@ bool SkinView::faceTexture(int u, int v, int faceIndex, int w, int h, int d, int
     return true;
 }
 
-void SkinView::appendPartFaces(QVector<Face> &faces, const Part &part, float inflate,
-                               bool overlay, float yawRadians, float headYaw,
-                               float pitchRadians) const
+void SkinView::appendPartFaces(QVector<Face> &faces, const Part &part, bool overlay,
+                               float yawRadians, float headYaw, float pitchRadians) const
 {
-    const Vec3 size{qMax(0.5f, part.size.x + inflate), qMax(0.5f, part.size.y + inflate),
-                    qMax(0.5f, part.size.z + inflate)};
+    const float grow = overlay ? kOverlayScale : 1.0f;
+    const Vec3 size{qMax(0.5f, part.size.x * grow), qMax(0.5f, part.size.y * grow),
+                    qMax(0.5f, part.size.z * grow)};
+    const float headRestPitch = qDegreesToRadians(kHeadRestPitchDegrees);
     const float x0 = part.center.x - size.x / 2.0f;
     const float x1 = part.center.x + size.x / 2.0f;
     const float y0 = part.center.y - size.y / 2.0f;
@@ -635,7 +646,9 @@ void SkinView::appendPartFaces(QVector<Face> &faces, const Part &part, float inf
         for (int i = 0; i < 4; ++i) {
             Vec3 point = rotateX(rawFace.p[i], part.pivot, part.swing);
             if (part.isHead) {
-                // The head looks slightly towards the middle of the screen.
+                // Rest pose: chin up a little. The head yaw then looks slightly
+                // towards the middle of the screen.
+                point = rotateX(point, part.pivot, headRestPitch);
                 point = rotateY(point, headYaw);
             }
             point = rotateY(point, yawRadians);
@@ -644,11 +657,14 @@ void SkinView::appendPartFaces(QVector<Face> &faces, const Part &part, float inf
             depth += point.z;
             out.points[i] = project(point);
         }
-        out.depth = depth / 4.0f + (overlay ? 0.01f : 0.0f); // outer layer wins ties
+        // Face.depth keeps the raw model z; larger z is nearer to the camera.
+        out.depth = depth / 4.0f + (overlay ? 0.02f : 0.0f); // outer layer wins ties
         out.overlay = overlay;
 
         // Light from the upper left, front. Normals rotate with the model.
-        const Vec3 normal = rotateY(Vec3{rawFace.nx, rawFace.ny, rawFace.nz}, yawRadians);
+        const Vec3 normal = rotateY(rotateX(Vec3{rawFace.nx, rawFace.ny, rawFace.nz},
+                                            Vec3{0.0f, 0.0f, 0.0f}, pitchRadians),
+                                    yawRadians);
         const float lambert =
             qMax(0.0f, normal.x * -0.30f + normal.y * 0.62f + normal.z * 0.72f);
         out.factor = 0.68f + 0.42f * lambert;
@@ -683,16 +699,16 @@ void SkinView::paintEvent(QPaintEvent *event)
     const float pitchRadians = qDegreesToRadians(m_pitch);
 
     for (const Part &part : parts()) {
-        appendPartFaces(faces, part, 0.0f, false, yawRadians, headYaw, pitchRadians);
-        // Vanilla 1.8 outer layer: hat, jacket, sleeves and pant legs, half a
-        // model unit proud of the base box, depth sorted with everything else.
+        appendPartFaces(faces, part, false, yawRadians, headYaw, pitchRadians);
+        // Vanilla 1.8 outer layer: hat, jacket, sleeves and pant legs, scaled
+        // 1.125 around the part centre, depth sorted with everything else.
         if (part.hasOverlay && !m_legacySkin)
-            appendPartFaces(faces, part, kOverlayInflate, true, yawRadians, headYaw,
-                            pitchRadians);
+            appendPartFaces(faces, part, true, yawRadians, headYaw, pitchRadians);
     }
 
-    // Painter's algorithm. Stable, so equal depths keep the build order and the
-    // overlay bias always wins its tie against the base face it covers.
+    // Painter's algorithm, far to near. Stable, so equal depths keep the build
+    // order and the overlay bias always wins its tie against the base face it
+    // covers. The camera sits at +z, so the smaller model z is farther away.
     std::stable_sort(faces.begin(), faces.end(), [](const Face &a, const Face &b) {
         return a.depth < b.depth;
     });
@@ -720,50 +736,85 @@ void SkinView::paintEvent(QPaintEvent *event)
 void SkinView::paintNameTag(QPainter &painter, float yawRadians, float headYaw,
                             float pitchRadians)
 {
-    // Anchor on the centre of the head's top face, transformed by the same yaw
-    // and pitch as the geometry, so the tag stays glued to the character and
-    // does not float in a fixed screen spot.
+    // Anchor on the centre of the head's top face, transformed by the same rest
+    // tilt, yaw and pitch as the geometry, so the tag stays glued to the
+    // character instead of floating in a fixed screen spot.
     Vec3 anchor{0.0f, 32.5f, 0.0f};
+    anchor = rotateX(anchor, Vec3{0.0f, 28.0f, 0.0f}, qDegreesToRadians(kHeadRestPitchDegrees));
     anchor = rotateY(anchor, headYaw);
     anchor = rotateY(anchor, yawRadians);
     const QPointF projected = project(rotateX(anchor, Vec3{0.0f, 18.0f, 0.0f}, pitchRadians));
 
+    // The plate belongs to the character: it narrows as the head turns away
+    // and tips with the same yaw, so it reads as attached rather than a sticker.
+    const float yawDegrees = qRadiansToDegrees(headYaw + yawRadians);
+    const qreal yawCos = qAbs(qCos(qDegreesToRadians(yawDegrees)));
+    const qreal squeeze = 0.45 + 0.55 * yawCos;
+    const qreal tilt = qBound(-16.0f, yawDegrees * 0.22f, 16.0f);
+    const qreal foreshorten = 0.78 + 0.22 * qCos(pitchRadians);
+
+    const int pixel = qBound(7, qRound(9.0 * m_uiScale), 13);
     QFont font = painter.font();
-    const int pixelSize = qBound(10, qRound(height() / 26.0 * m_uiScale), 22);
-    font.setPixelSize(pixelSize);
-    font.setWeight(QFont::DemiBold);
-    painter.setFont(font);
+    font.setFamily(QStringLiteral("Consolas"));
+    font.setStyleHint(QFont::Monospace);
+    font.setPixelSize(pixel);
+    font.setWeight(QFont::Bold);
+    font.setLetterSpacing(QFont::AbsoluteSpacing, 1.0);
     const QFontMetrics metrics(font);
 
-    const int maxWidth = qMax(40, width() - 24);
-    const QString text = metrics.elidedText(m_nameTag, Qt::ElideRight, maxWidth);
+    // Render the label once at its tiny native size and blow it up with
+    // nearest-neighbour sampling. The result is genuinely blocky, the in-game
+    // look, without shipping a Minecraft font (its licence does not allow that).
+    constexpr qreal upscale = 2.0;
+    // The label is drawn at twice its native size, so the width budget is
+    // divided by the upscale as well; otherwise a long name would grow past the
+    // widget once the image was blown up.
+    const int maxTextWidth = qMax(30, qRound((width() - 32) / (squeeze * upscale)));
+    const QString text = metrics.elidedText(m_nameTag, Qt::ElideRight, maxTextWidth);
     const int textWidth = metrics.horizontalAdvance(text);
-    const int padX = qMax(6, pixelSize / 2);
-    const int padY = qMax(3, pixelSize / 4);
-    // Keep the plate clear of the visible top face: a tag touching the head
-    // reads as clipped, especially while the character turns.
-    const qreal gap = qMax(6.0, pixelSize * 0.7);
-    const qreal plateHeight = metrics.height() + padY * 2.0;
-    const QRectF plate(-textWidth / 2.0 - padX, -gap - plateHeight,
-                       textWidth + padX * 2.0, plateHeight);
+    const int padX = pixel;
+    const int padY = qMax(3, pixel / 2);
+    const qreal drawnW = qMax(1, textWidth + 2) * upscale;
 
-    // A nametag in game is a black translucent plate with white text. The tilt
-    // follows a damped share of the head angle so it stays readable.
-    const float tilt = qBound(-14.0f, qRadiansToDegrees(headYaw + yawRadians) * 0.5f, 14.0f);
+    QImage textImage(QSize(qMax(1, textWidth + 2), qMax(1, metrics.height() + 2)),
+                     QImage::Format_ARGB32_Premultiplied);
+    textImage.fill(Qt::transparent);
+    {
+        QPainter tp(&textImage);
+        tp.setFont(font);
+        tp.setRenderHint(QPainter::TextAntialiasing, false);
+        tp.setPen(Qt::white);
+        tp.drawText(QRectF(-1.0, -1.0, textImage.width() + 2.0, textImage.height() + 2.0),
+                    Qt::AlignCenter, text);
+    }
+
+    const qreal gap = qMax(5.0, pixel * 1.4);
+    const qreal drawnH = textImage.height() * upscale;
+    // The plate wraps the upscaled text, not the native one: the previous
+    // height only fitted the small image, so the letters bled over the frame.
+    const qreal plateWidth = drawnW + padX * 2.0;
+    const qreal plateHeight = drawnH + padY * 2.0;
 
     painter.save();
-    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::Antialiasing, false);
     painter.translate(projected);
     painter.rotate(tilt);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0, 0, 0, 102));
-    painter.drawRoundedRect(plate, 4.0, 4.0);
+    painter.scale(squeeze, foreshorten);
 
-    const QRectF textRect = plate.adjusted(padX, padY, -padX, -padY);
-    painter.setPen(QColor(0, 0, 0, 160));
-    painter.drawText(textRect.translated(1.0, 1.0), Qt::AlignCenter, text);
-    painter.setPen(QColor(255, 255, 255));
-    painter.drawText(textRect, Qt::AlignCenter, text);
+    const QRectF plate(-plateWidth / 2.0, -gap - plateHeight, plateWidth, plateHeight);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 150));
+    painter.drawRect(plate);
+    // A square, two-step frame: the plate is the only pixelated frame in the
+    // hub, the surrounding cards keep their smooth corners.
+    QPen frame(QColor(255, 255, 255, 70));
+    frame.setWidth(2);
+    frame.setJoinStyle(Qt::MiterJoin);
+    painter.setPen(frame);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(plate.adjusted(1.0, 1.0, -1.0, -1.0));
+
+    painter.drawImage(QRectF(-drawnW / 2.0, plate.top() + padY, drawnW, drawnH), textImage);
     painter.restore();
 }
 

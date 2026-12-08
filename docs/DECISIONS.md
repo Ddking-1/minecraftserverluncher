@@ -825,3 +825,90 @@ Affected files:
 Reversible: yes
 
 Legal review required: no
+
+## DECISION-017: One global UI scale owned by the launcher window
+
+Date: 2026-12-08
+Status: ACCEPTED
+Task branch: `feat/launcher-gui-motion-and-confirmations`
+
+Context:
+The player asked for one slider that enlarges the whole interface, with a
+default around 150% and a 100–200% range. The GUI already has a damped
+`uiScale` used by the play button, skin stage, settings card, confirm dialog
+and skin editor; per-widget font sliders would fragment the layout.
+
+Decision:
+- `LauncherWindow::uiScale()` stays the single source. The stored value is
+  `ui_scale_percent` (100–200, default 150); the applied factor is
+  `percent / 150.0`, clamped to 0.55–2.1, so 150% reproduces the designed size.
+- `applyUiScale()`/`applyTier()` drive the stylesheet, the fixed-size widgets
+  and the two skin previews. The Appearance slider writes the setting on every
+  step, so closing the launcher mid-drag keeps the last value.
+- The scale is independent of the OS DPI scale: Qt's device pixel ratio still
+  applies on top, so a 4K display with Windows scaling keeps crisp rendering.
+
+Alternatives:
+- Scaling the window itself: rejected, it would resize the saved geometry and
+  the screen position.
+- A separate font-size token: rejected, it would not scale the play button,
+  the skin stage or the overlays consistently.
+- Persisting only on slider release: rejected, a crash or close mid-drag would
+  silently lose the choice.
+
+Consequences:
+- New screens must build their fixed sizes from `uiScale()` and call
+  `applyTier()` on scale changes.
+- The saved `ui_scale_percent` is a user setting; it is not server-controlled.
+
+Affected files:
+`launcher/gui/LauncherWindow.*`, `launcher/core/SettingsStore.*`,
+`launcher/gui/AuthView.*`, `launcher/gui/SkinView.*`, `launcher/gui/Theme.*`,
+`launcher/tests/test_launcher_window.cpp`
+
+Reversible: yes
+
+Legal review required: no
+
+## DECISION-018: The skin nameplate uses a system font, not the Minecraft font
+
+Date: 2026-12-08
+Status: ACCEPTED
+Task branch: `feat/launcher-gui-motion-and-confirmations`
+
+Context:
+The nameplate above the 3D character is the only place that should read like
+the in-game label. Shipping the Minecraft font with the launcher would copy a
+third-party font asset into the product, and the repository has no documented
+license decision allowing that (AGENTS.md, third-party rule). The tag still
+needs a pixel-art look that survives rotation.
+
+Decision:
+- Render the name with the system `Consolas` (monospace) at a small pixel size,
+  then blow it up 2× with nearest-neighbour sampling. The result is blocky and
+  crisp without shipping a third-party font.
+- The plate is drawn with square corners and a two-step border; the text image
+  size, not the native font metrics, defines the plate so the label cannot
+  bleed over the frame.
+- The tag is a child of the head transform: it follows yaw (squeeze/tilt) and
+  pitch (foreshorten) instead of staying screen-aligned.
+
+Alternatives:
+- The original Minecraft font: rejected without a license decision and a
+  distribution notice; it would also need a separate public-source review.
+- A bundled open pixel font: deferred; it would add another asset and license
+  file for a purely decorative label.
+- Keeping the tag screen-aligned: rejected, it detached from the rotating head.
+
+Consequences:
+- The tag is not pixel-identical to the game; it is a deliberate near-match.
+- Any future font swap must keep the 2× nearest-neighbour path and the
+  plate-sizing rule.
+
+Affected files:
+`launcher/gui/SkinView.cpp`, `launcher/gui/SkinView.h`,
+`docs/LAUNCHER_GUI_DESIGN.md`
+
+Reversible: yes
+
+Legal review required: no

@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Launcher: global UI scale, skin projection fix and light-theme pass (2026-12-08, branch `feat/launcher-gui-motion-and-confirmations`)
+
+- `gui/SkinView`: the perspective divide no longer inverts depth
+  (`kCameraDistance - z`), the camera moved to 96 with `focal = height * 2.4`,
+  the outer skin layer is scaled uniformly (1.125×) with a depth bias, and the
+  head rests 9° up. The nameplate follows the character's yaw/pitch, uses a
+  square pixel frame and a 2× nearest-neighbour Consolas label; the plate is
+  sized from the upscaled text.
+- Hub: 12 lp margins, 240x400 skin stage, the launch column is centred across
+  the whole grid, and the flat status bar is gone (its message moved into the
+  launch column). The 36x36 theme toggle and the solid-cog settings button sit
+  in one top-right row.
+- Settings: "Felulet merete" slider (100-200%, default 150%) drives every
+  widget through the damped `uiScale` (`percent / 150`); `ui_scale_percent` is
+  persisted and clamped 0.55-2.1.
+- Light theme: a new daylight pixel-art fallback backdrop (sky, clouds, hills,
+  grass), scrim 73%, overlay veil 58%, glass panel 222, and a readable
+  title-bar label.
+- `gui/AuthView`: in-field eye icon, password fields as wide as the username
+  field; six-segment strength meter (minimum 10 chars + uppercase + digit, then
+  12/special/16), pop animation, blur/submit-only errors, one-field nudge and a
+  ready button with a tick. The footer gets the same 36x36 theme toggle.
+- News: the rail button opens an in-app overlay (`QTextBrowser`, X/Esc,
+  resize); the rail itself only shows the first news as a word-boundary teaser.
+- Window: a maximized client rect is aligned to the monitor work area
+  (`WM_NCCALCSIZE` + `IsZoomed`); measured 1920x1080 with no edge offset.
+- Tests: `test_launcher_window` 34 cases, `test_launcher_gui` 20 cases,
+  `ctest` 36/36 offscreen.
+
 ### Launcher: reduced motion, destructive confirmations and a settings gear before sign-in (2026-12-08, branch `feat/launcher-gui-motion-and-confirmations`)
 
 - New `core/SystemMotion` reads `SPI_GETCLIENTAREAANIMATION`, and

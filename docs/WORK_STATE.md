@@ -1,3 +1,63 @@
+## 2026-12-08 - Global scale, skin fix and light-theme pass COMPLETE (feat/launcher-gui-motion-and-confirmations)
+
+Status: the round is finished on this branch. The code builds and
+`ctest --test-dir build` is 36/36 offscreen (`test_launcher_window` 34 cases,
+`test_launcher_gui` 20 cases). The real window was driven with the mock backend
+in both themes: hub layout, skin rotation/pitch/outer layer/nameplate, global
+scale at 150% and 200%, registration strength meter and ready button, news
+overlay and a maximized 1920x1080 client.
+
+Done:
+- `gui/SkinView`: `project()` now uses `kCameraDistance - point.z` (the old
+  `z + distance` inverted depth), camera 96, `focal = height * 2.4`, camera
+  line 0.575. The outer layer is 1.125× instead of additively inflated and
+  gets a 0.02 depth bias. Head rest pitch is -9°. Nameplate is anchored to the
+  rotated head, squeezes/tilts/shortens with yaw/pitch, has a square pixel
+  frame and a 2× nearest-neighbour Consolas label; the plate wraps the
+  upscaled text. `sizeHint` 280x430, uiScale clamp 0.55-2.1.
+- `gui/LauncherWindow`: hub grid margins 12 lp; skin stage 240x400 (also in
+  `applyTier`); play column added with a 3-column span and `AlignHCenter` so it
+  is centred; `topActions` holds the 36x36 theme toggle and the settings cog;
+  `QStatusBar` removed, `showStatus()` writes into `m_launchStatusLabel`.
+- Global UI scale: `uiScaleSlider` (100-200, step 5) + value label in the
+  Appearance card; `m_settings.uiScalePercent`, `applyUiScale()`/`applyTier()`,
+  `saveSettings()` on every change; `SettingsStore` persists `ui_scale_percent`.
+- Fullscreen edge: `WM_NCCALCSIZE` with `IsZoomed` adjusts the client rect to
+  the monitor `rcWork`; the maximized window measured a 1920x1080 client with
+  no offset.
+- News: `buildNewsOverlay()`/`showNewsOverlay()`; `QTextBrowser#newsBody`,
+  X/Esc close, resize repositions, 680x540 x uiScale; the rail teaser is only
+  the first item, cut on a word boundary with `…`.
+- `gui/Theme`: `themeToggleIcon()`, solid `settingsIcon()` and `eyeIcon()`
+  QPainter drawings on a 2× DPR canvas (no second `painter.scale`); shared QSS
+  for `#settingsButton`/`#themeToggleButton`/`#authThemeToggle`, the eye
+  button, `#newsOverlay`/`#newsCard`/`#newsCloseButton`, the ready
+  `#registerButton[ready="true"]` state and light `#titleBarLabel`.
+- Light tokens: `scrim` 186 (73%), `overlayVeil` 148 (58%), `glassPanel` 222;
+  dark glass 228. The light fallback backdrop is a new daylight pixel-art
+  landscape (`HubBackdrop`).
+- `gui/AuthView`: in-field eye button (30 lp text margin, 18 lp icon,
+  `m_eyeButtons` + `refreshChromeIcons()`), password fields the same width as
+  the username; `buildPasswordField()` used for login, register and repeat;
+  six-segment strength with the minimum 10 chars + uppercase + digit, then
+  optional 12/special/16; pop animation; blur/submit-only errors; `authNudge`;
+  ready button with ✓; auth footer theme toggle.
+- `gui/HubBackdrop`: light day palette (sky, sun, clouds, hills, grass, dirt).
+
+Tests:
+- `test_launcher_window` 34 cases, `test_launcher_gui` 20 cases, `ctest`
+  36/36 offscreen. Password expectations in the tests use 10-character values.
+- `cmake --build build -j 4` clean (`-Werror`).
+
+Not done / known limits:
+- True hardware DPI/4K was not re-measured; only the device pixel ratio on this
+  machine and the real 1920x1080 maximized client were checked.
+- The light backdrop still sits under the dev server's 72% scrim by design; the
+  art is visible but intentionally soft.
+- Go backend (`server/`) was not built: no Go toolchain here.
+- One logout -> register transition closed the running launcher once; it did
+  not reproduce on the next start, and no crash log/dump was written.
+
 ## 2026-12-08 - Reduced motion and destructive confirmations COMPLETE (feat/launcher-gui-motion-and-confirmations)
 
 Status: the round is finished on this branch. The code builds, `test_launcher_window`

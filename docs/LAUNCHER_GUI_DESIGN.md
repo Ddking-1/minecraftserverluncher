@@ -5,6 +5,35 @@
 > **Utolsó frissítés:** 2026-12-08
 > **Branch:** `feat/launcher-gui-motion-and-confirmations`
 
+### Implementációs állapot (2026-12-08, globális méret és skin-javítás)
+
+Ugyanezen az ágon egy második GUI-kör is lezárult:
+
+- **Globális méret:** a Megjelenés kártyán „Felület mérete” csúszka (100–200%,
+  alap 150%), minden képernyőre és a karakterre is hat; a `uiScale` dampelt
+  értéke a 150%-hoz viszonyít (`percent / 150.0`), a `SettingsStore`-ban
+  `ui_scale_percent` néven perzisztálva, 0.55–2.1 közé vágva.
+- **3D skin:** a perspektíva-osztás mélység-előjele megfordult (a közeledő
+  oldal nagyobbodik), a kamera 96 egységre került, a második réteg arányos
+  1.125× méretet kap az additív felfújás helyett, a fej alapból 9°-kal felfelé
+  néz. A név-plate a karakterrel együtt fordul/dől, a kerete pixelpixeles.
+- **Auth:** a jelszómező belsejébe került a szem ikon (nem szöveges Mutat/Elrejt
+  kapcsoló), a jelszómező a felhasználónévvel azonos szélességű. A belépő és
+  regisztráló lap bal alsó sarkában, illetve a hub jobb felső sarkában azonos
+  36×36-os, monokróm nap/hold doboz váltja a témát; mellette tömör fogaskerék.
+- **Erősségmérő:** hat szegmens; a kötelező minimum 10 karakter + nagybetű +
+  szám, utána jelennek meg az extrák (12 karakter, speciális karakter,
+  16 karakter). Hiba csak `editingFinished`/beküldés után; egy hiányzó mezőre
+  finom utalás; a kész űrlap gombja pipát és világosabb kitöltést kap.
+- **Hub:** kisebb bal margó, 240×400-as skin stage, a „JÁTÉK INDÍTÁSA” oszlop a
+  teljes rácson középre igazítva, az alsó státuszsáv megszűnt (a visszajelzés a
+  launch oszlopba kerül). A „Hírek” appon belüli overlayt nyit, a jobb oldali
+  kártya csak az első hír rövid teaserét mutatja.
+- **Világos téma:** saját nappali pixel-art háttér (ég, felhők, dombok, fű), a
+  scrim 73%-ra, az overlay fátyol 58%-ra világosodott, hogy a háttér látszódjon.
+- **Fullscreen:** a maximalizált ablak kliense a monitor munkaterületére esik,
+  nincs pár pixeles szél-eltolás (`WM_NCCALCSIZE` + `IsZoomed`).
+
 ### Implementációs állapot (2026-12-08, `feat/launcher-gui-motion-and-confirmations`)
 
 A 6.7 csökkentett mozgás és a 7.3.4 veszélyes műveletek megvalósultak. A
@@ -500,12 +529,17 @@ igényel újrarajzolást.
 | `danger` | `#9C332C` | hiba | 7.2:1 |
 | `danger-fill` | `#A83A32` | destruktív gomb | fehérrel 6.3:1 |
 | `warning` | `#6B4E08` | figyelmeztetés | 7.7:1 |
-| `scrim` | `rgba(244,246,248,0.82)` | tartalom a háttérkép felett | `text-primary`-val 15.0:1 |
+| `scrim` | `rgba(244,246,248,0.73)` | tartalom a háttérkép felett | `text-primary`-val 13.5:1 |
+| `overlay-veil` | `rgba(244,246,248,0.58)` | overlay alatti fátyol | – |
+| `glass-panel` | `rgba(255,255,255,0.87)` | overlay kártya | `text-primary`-val 14:1 |
 
 > A világos téma **nem** a sötét "inverze". A háttérkép ugyanaz az elmosott
 > Minecraft kép, csak világos scrimmel; a felületek fehérek, a szöveg sötét.
 > Ezért a szervernek a világos témában is ugyanazt a háttérképet kell adnia,
-> csak a scrim és a felületek színe változik.
+> csak a scrim és a felületek színe változik. Ha a szerver nem ad képet, a
+> világos téma saját nappali pixel-art tájképet rajzol (ég, felhők, dombok,
+> fű), hogy a háttér ne tűnjön el a fehér scrim alatt; a sötét téma esti
+> tájképet használ.
 
 ### 6.4 Layout háló és tier-ek
 
@@ -589,6 +623,12 @@ háttérkép réteget, amely teljes felületű.
 - **Animáció:** csak állapotváltásra (hover, nyomás, nyitás/zárás). Nincs
   "belépő" animáció a főképernyőn, nincs parallax, nincs folyamatos mozgás.
   A 3D skin az egyetlen folyamatos animáció, és az is a játék karakteré.
+- **Globális méret:** a `uiScale` a teljes felületre hat (betűk, vezérlők,
+  kártyák, skin stage). A Megjelenés kártyán állítható 100–200% között, alap
+  150%; a tényleges tényező `percent / 150.0`, a widgetek 150%-on az eredeti
+  méretüket tartják. Az érték `launcher.json`-ba kerül (`ui_scale_percent`),
+  és a csúszka húzása közben is mentődik. A dampelt átmenet a 6.7-es
+  csökkentett mozgás kapcsolóval kikapcsolható.
 
 ### 6.7 Hozzáférés (a tokenek mellékterméke)
 
@@ -661,10 +701,13 @@ Nem szabad a hub-ra dobni a felhasználót, mert ott nincs mit tennie.
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- A lábléc jobb alsó sarkában **fogaskerék** gomb nyitja a Beállításokat
-  (36 × 36 lp, `surface-1` 88%, 1 lp border, `radius-md`). Első indításkor és
-  offline módban ez az egyetlen út a backend URL-hez és az offline
-  kapcsolóhoz, ezért a belépő képernyőn is kötelező.
+- A lábléc jobb alsó sarkában **két azonos 36 × 36 lp-es doboz** van: a
+  nap/hold téma-váltó és a **fogaskerék**. Mindkettő `surface-1` 88%, 1 lp
+  border, `radius-md`, monokróm QPainter-ikon (nincs emoji), így mindkét
+  témában kontrasztos. Első indításkor és offline módban a fogaskerék az
+  egyetlen út a backend URL-hez és az offline kapcsolóhoz, ezért a belépő
+  képernyőn is kötelező; a téma-váltó ugyanazt a gombot használja, mint a hub
+  jobb felső sarka.
 
 - A kártya **480 lp** széles, középen, függőlegesen is középen (a címsáv
   alatti területen). A `uiScale` (6.6) a kártyát is skálázza: 1600×950-nél
@@ -730,7 +773,7 @@ viselkedésével egyezik (a login időzítés is konstans a nem létező fiókn�
 | Felhasználónév | 3–16 karakter, `[A-Za-z0-9_]` | "3–16 karakter, csak betű, szám és aláhúzás." |
 | E-mail | `név@domain.tld` alak, max 254 karakter | "Érvényes e-mail címet adj meg." |
 | E-mail | eldobható szolgáltató | "Használj állandó e-mail címet." |
-| Jelszó | ≥ 8 karakter, nagybetű, szám | "Legalább 8 karakter, egy nagybetű és egy szám." |
+| Jelszó | ≥ 10 karakter, nagybetű, szám | "Legalább 10 karakter, egy nagybetű és egy szám." |
 | Jelszó újra | egyezik | "A két jelszó nem egyezik." |
 
 > **A felhasználónév 3–16 karakter**: ez a webes regisztráció szabálya
@@ -740,15 +783,19 @@ viselkedésével egyezik (a login időzítés is konstans a nem létező fiókn�
 
 #### 7.1.1 Jelszó megjelenítése (Mutat / Elrejt)
 
-- A jelszó mező jobb oldalán, a mező aljához igazítva egy szöveges kapcsoló:
-  alapból "Mutat", bekapcsolva "Elrejt". Szöveg, nem emoji: a színes emoji
-  nem követte a témát.
+- A jelszó mező **jobb oldalán, a mezőn belül** egy néma ikon-gomb van: nyitott
+  szem = látszik a jelszó, áthúzott szem = rejtett. Nem szöveg és nem emoji,
+  mert a színes emoji nem követte a témát; a `Theme::eyeIcon()` monokróm
+  QPainter-rajzot ad, 2× DPR-rel.
+- A gomb 18 lp-es ikonja a mező belső margójában ül; a szöveg bal margója 30 lp,
+  hogy ne fusson az ikon alá. A jelszómező szélessége megegyezik a
+  felhasználónév mezőével, mind a belépő, mind a regisztráló űrlapon.
 - Állapotok: alap (`text-secondary`), hover (`text-primary`), be/ki kapcsolt
   (`accent` szín). A `class="eye"` QSS szabály adja a formázást.
 - Kattintásra a mező `password` ↔ `normal` módot vált, a kurzor helye
   megmarad, a fókusz a mezőn marad.
 - A kapcsoló **nem** primary gomb, de a hover/pressed/checked állapotokat
-  megkapja.
+  megkapja. Témaváltáskor a `AuthView::refreshChromeIcons()` újraszínezi.
 - Billentyűzetről elérhető (Tab), és a képernyőolvasó számára
   "Jelszó megjelenítése" / "Jelszó elrejtése" címkét ad.
 
@@ -757,31 +804,43 @@ viselkedésével egyezik (a login időzítés is konstans a nem létező fiókn�
 A mérő a jelszó mező **alatt**, 8 lp távolsággal:
 
 ```
-[■■■■■□□]  Erősség: Közepes
-Legalább 8 karakter  ✓
-Tartalmaz nagybetűt  ✓
-Tartalmaz számot    ✗
+[■■■■■■□□]  Erősség: Megfelelő
+✓ Legalább 10 karakter
+✓ Tartalmaz nagybetűt
+✓ Tartalmaz számot
+✗ Legalább 12 karakter      ← csak a minimum teljesülése után jelenik meg
+✗ Tartalmaz speciális karaktert
+✗ Legalább 16 karakter
 ```
 
-- **Öt szegmens**, a kitöltött szegmensek száma = pontszám.
-- Pontszám a webes logikából (5 kritérium, mind 1 pont):
-  1. ≥ 8 karakter
-  2. tartalmaz számot
-  3. tartalmaz nagybetűt
-  4. ≥ 10 karakter
-  5. tartalmaz speciális karaktert
-- Címkék: 0 = "Túl rövid", 1 = "Gyenge", 2 = "Közepes", 3 = "Jó",
-  4 = "Erős", 5 = "Kiváló".
+- **Hat szegmens.** A minimum három követelménye (10 karakter, nagybetű, szám)
+  a kötelező; amíg ezek nem teljesülnek, a mérő csak ezeket mutatja. Amikor
+  mind teljesül, jelennek meg az extra lépcsők: 12 karakter, speciális
+  karakter, 16 karakter. Így a lista eleinte rövid, és nem ijeszti el a
+  játékost.
+- A szegmensek száma a teljesült követelmények száma (0–6). A 10 karakter
+  teljesítése **+1 szegmenst** ad a korábbi ötös felosztáshoz képest.
+- Címkék: 0–1 = "Túl rövid", 2 = "Gyenge", 3 = "Közepes", 4 = "Jó",
+  5 = "Erős", 6 = "Kiváló".
 - **A regisztrációhoz nem kell a maximális szint.** Az elfogadás feltétele a
-  felhasználó döntése szerint: ≥ 8 karakter + nagybetű + szám, azaz legalább
-  3 pont. A mérő ettől függetlenül mutatja a többit.
+  három minimum (10 karakter + nagybetű + szám). A mérő ettől függetlenül
+  mutatja a többit; a 12/16 karakter és a speciális karakter opcionális.
 - A kritériumlista élőben frissül gépelés közben, de **nincs hálózati kérés**
   (D38). A szerver csak a beküldött jelszót látja.
-- A mérő színe: 0–2 pont `danger`, 3 pont `warning`, 4–5 pont `accent`.
+- A mérő színe: 0–2 pont `danger`, 3–4 pont `warning`, 5–6 pont `accent`.
   A szín mellett a szöveg is ott van, tehát nem csak szín hordozza az
   információt.
+- **Pop animáció:** amikor egy követelmény teljesül, a "Erősség: …" felirat
+  rövid, 120 ms-os méretnöveléssel jelzi (a `strengthLabel[pop="true"]` QSS
+  szabály). Csökkentett mozgásnál ez elmarad.
+- **Hibajelzés:** a mező csak `editingFinished`-kor vagy beküldéskor kap
+  piros keretet/hibaüzenetet, gépelés közben nem. Ha egyetlen kötelező mező
+  hiányzik, a finom `authNudge` sor utal rá; ha több, a nudge nem jelenik meg.
 - Ha a mező üres, a mérő és a lista halvány (text-disabled), nem tűnik el,
   hogy ne "ugráljon" a layout.
+- **Kész űrlap:** ha minden mező kitöltött és érvényes, a "Fiók létrehozása"
+  gomb pipát kap és világosabb kitöltést (`registerButton[ready="true"]`), így
+  látszik, hogy a beküldés végre fog menni.
 
 #### Belépő képernyő állapotai
 
@@ -872,10 +931,16 @@ Ez a termék arca. Egyetlen kompozíció, öt rögzített sarokkal.
   - Billentyűzet: Felfele/Le, Enter kiválaszt, Esc bezár. A lista a választó
     alatt nyílik, és nem lóg ki az ablakból (ha nem fér el, felfele nyílik).
 
-#### 7.2.3 Jobb felső: beállítások és extra gombok
+#### 7.2.3 Jobb felső: téma-váltó, beállítások és extra gombok
 
+- **Téma-váltó:** 36 × 36 lp, `surface-1` 88%, 1 lp border, `radius-md`,
+  monokróm nap/hold ikon (20 lp). A nap a sötét, a hold a világos téma felé
+  vált; tooltip "Világos mód" / "Sötét mód". Ugyanaz a doboz és ikon van a
+  belépő/regisztráló lap jobb alsó sarkában is.
 - **Beállítások gomb:** 36 × 36 lp, `surface-1` 88%, 1 lp border,
-  `radius-md`, fogaskerék ikon 16 lp. Tooltip: "Beállítások".
+  `radius-md`, tömör fogaskerék ikon 20 lp. Tooltip: "Beállítások". A
+  téma-váltó és a fogaskerék azonos méretű/stílusú, egymás mellett, 8 lp
+  térközzel; a fogaskerék a sor jobb szélén van.
 - **Extra gombok** (szerver-konfigurációból, pl. bolt, Discord, szabályzat,
   hírek):
   - Ugyanaz a 36 × 36 lp doboz, ikon + felirat (Regular/Wide) vagy csak ikon
@@ -893,21 +958,31 @@ Ez a termék arca. Egyetlen kompozíció, öt rögzített sarokkal.
 
 #### 7.2.4 Bal alsó: 3D skin
 
-- **Pozíció:** bal alsó sarok, 24 lp margó, a skin "talpa" a margó vonalán.
-- **Méret:** 140 lp magas (Regular), 96 lp (Compact), 180 lp (Wide).
+- **Pozíció:** bal alsó sarok, a hub rácsmargója 12 lp, a skin "talpa" a margó
+  vonalán. A `SkinView` stage 240 × 400 lp (a `uiScale`-lel skálázva), a
+  karakter a stage aljára ül.
 - **Nincs keret, nincs doboz, nincs háttér** – a karakter a háttér előtt
   lebeg (D15). Ez alól kivétel a hover: lásd alább.
 - **Póz:** vanilla Java karakter, **sétáló (walking) animációs fázis**,
   a test a néző felé fordulva, a fej enyhén jobbra (a képernyő közepe felé)
-  és felfele néz. A lábak a vanilla járás ívében, nem térdre hajlítva.
+  és **9°-kal felfelé** néz. A lábak a vanilla járás ívében, nem térdre
+  hajlítva.
 - **Animáció:** a vanilla járás ciklus lassított tempóban (kb. 1.6 s/ciklus),
   hogy nyugodt legyen; a karok a járással ellentétesen lengnek.
-- **Nametag:** a fej fölött, 8 lp távolsággal:
-  - `scrim` háttér 60%-os átlátszatlansággal, `radius-pill`, 6 lp
-    vízszintes, 3 lp függőleges belső margó.
-  - A név `type-caption`, text-primary (sötét témában fehér).
-  - A nametag a karakterrel együtt mozog (a fejhez igazodik), de nem forog
-    vele, mindig a néző felé néz.
+- **Vetítés:** a kamera 96 egységre van, hosszú fókusszal (`focal = height *
+  2.4`). A mélység-előjel `kCameraDistance - z`, azaz a közelebbi oldal
+  nagyobbodik; ez a korábbi fordított előjelű, deformáló vetítés javítása.
+- **Második réteg:** a vanilla 1.8 outer layer arányosan 1.125× méretet kap
+  (4 → 4.5, 8 → 9), nem additív felfújást; így a vékony karok/lábak nem
+  híznak el, és a sapka/kabát a testen marad forgatás közben. A külső réteg
+  saját mélységi bias-t kap, hogy ne villogjon a belsővel.
+- **Nametag:** a fej tetejére horgonyozva, a karakterrel **együtt fordul és
+  dől** (yaw szerinti összenyomás + max ±16° döntés, pitch szerinti
+  rövidülés), így nem úszik el a fejtől. A háttér négyzetes, pixelpixeles
+  keret; a szöveg kicsi, éles Consolas 2× nearest-neighbour felnagyítással.
+  Minecraft font nem használható (licenc), ezért a pixel-hatást a méretezés
+  adja. A plate mérete a felnagyított szöveghez igazodik, így a betűk nem
+  lógnak ki a keretből.
 - **Forgatás:** az egérrel a karakter körbeforgatható vízszintesen
   (bal-jobb), a függőleges tengely körül, maximum ±180°-ig (teljes kör).
   - A húzás a skinnen belül indul.
@@ -974,7 +1049,9 @@ alatt, egy keskeny oszlopban (max. 320 lp széles):
 
 - **Kártyák** (`surface-1` 88%, `radius-md`, 1 lp border, 16 lp belső margó):
   - "Szerver státusz": online játékosok száma (ha a backend adja),
-  - "Hírek": a legutóbbi 1–2 hír cím + rövid szöveg, "Tovább" linkkel,
+  - "Hírek": a legutóbbi **első** hír cím + rövid, szóhatáron elvágott
+    teaser szövege. A teljes lista a "Hírek megnyitása" gombra appon belüli
+    overlayben nyílik meg (lásd 7.2.8), nem rendszeres üzenetdobozban.
   - "Esemény": opcionális, szerver-konfigurációból.
 - Legfeljebb **3** kártya fér el; ha több van, görgethető az oszlop.
 - A kártyák **nem** tolják el a középső indítás gombot és a bal alsó skint;
@@ -989,6 +1066,20 @@ alatt, egy keskeny oszlopban (max. 320 lp széles):
 > választó), a bal alsó a játékosé (skin), a középső alsó a fő akcióé. A jobb
 > oldal az egyetlen szabad felület, és így az extra tartalom nem versenyez
 > egyik kötelező elemmel sem.
+
+#### 7.2.8 Hírek overlay
+
+A rail „Hírek megnyitása” gombja nem rendszeres üzenetdobozt nyit, hanem a
+beállításokkal azonos mintájú overlayt:
+
+- A hub fölé `scrim` kerül (`#newsOverlay`), középen egy `#newsCard` kártya
+  (680 × 540 lp × `uiScale`, a szélesség/magasság a hub méretéhez vágva).
+- Fejléc: „Hírek” (`type-h1`) + bezárás X. Esc is zár; a kártya nem
+  méretezhető át, és a háttér a hub marad.
+- A törzs egy írásvédett, kijelölhető `QTextBrowser` (`#newsBody`), a hírek
+  címmel és szöveggel, üres esetén „Nincs új hír.”.
+- A lap bezárása után a rail teaser megmarad; a teljes lista csak itt látszik.
+- Átméretezéskor az overlay újra a hub teljes területére igazodik.
 
 ### 7.3 Beállítások (overlay)
 
@@ -1015,7 +1106,7 @@ Az overlay egy oszlop, kártyákkal, sorrenddel:
 
 | # | Kártya | Tartalom |
 |---|---|---|
-| 1 | **Megjelenés** | téma váltó (világos/sötét), háttér blur csúszka (ha a szerver engedi), "csökkentett mozgás" kapcsoló |
+| 1 | **Megjelenés** | téma váltó (világos/sötét), „Felület mérete” csúszka (100–200%, alap 150%), háttér blur csúszka (ha a szerver engedi), "csökkentett mozgás" kapcsoló |
 | 2 | **Teljesítmény** | memória csúszka (7.3.3), aktuális érték és a gép memóriája, "Automatikus" visszaállítás |
 | 3 | **Fiók** | felhasználónév, session állapot ("Bejelentkezve: 12 nap múlva lejár"), "Kijelentkezés", "Profil törlése", "Jelszó módosítása" (a webes felületre visz) |
 | 4 | **Launcher** | verzió, "Frissítés keresése", "Launcher törlése", "Hibajelentés", "Napló megnyitása" |

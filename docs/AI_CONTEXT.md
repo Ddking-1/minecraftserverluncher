@@ -12,6 +12,51 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-08 (`feat/launcher-gui-motion-and-confirmations`, GUI polish 2, complete):**
+the second GUI round touched every screen.
+
+- `SkinView`: the perspective divide used `z + distance`, so the side turning
+  away grew; it is now `kCameraDistance - z` with the camera at 96 and
+  `focal = height * 2.4`. The vanilla outer layer is scaled uniformly (1.125×)
+  instead of additively inflated, so thin limbs no longer fatten; the outer
+  faces get a small depth bias. The rest pose tilts the head back 9°
+  (`kHeadRestPitchDegrees`). The nameplate is anchored to the rotated head,
+  squeezes/tilts with yaw and shortens with pitch; it has a square pixel frame
+  and a small Consolas label upscaled 2× with nearest-neighbour sampling (the
+  Minecraft font is not licence-compatible). The plate is sized from the
+  upscaled text so letters stay inside the frame. Stage hint is 280×430.
+- `LauncherWindow`: hub grid margins are 12 lp, the skin stage is 240×400, the
+  play column spans columns 0–2 so it is centred against the whole grid, the
+  flat `QStatusBar` strip is gone and `showStatus()` writes into the launch
+  column. A `topActions` row holds the 36×36 theme toggle and settings cog.
+  The Appearance card gained the "Felület mérete" slider (100–200 %, default
+  150 %, range 0.55–2.1); `uiScale` is damped, the factor is `percent / 150`,
+  and `ui_scale_percent` is persisted. A maximized window aligns its client
+  rect to the monitor work area (`WM_NCCALCSIZE` + `IsZoomed`); checked at
+  1920×1080. `buildNewsOverlay()` opens an in-app 680×540 × `uiScale` card
+  (`QTextBrowser#newsBody`, X/Esc/resize); the rail shows only the first news
+  as a word-boundary teaser with `…`.
+- `Theme`: new `themeToggleIcon()`, solid `settingsIcon()` and `eyeIcon()`
+  QPainter drawings on a 2× DPR canvas (one scale only), shared QSS for the
+  square chrome buttons, `#newsOverlay`/`#newsCard`/`#newsCloseButton`, the
+  ready registration button state, and the light-mode `#titleBarLabel` colour.
+  Light tokens: scrim `186` (73 %), overlay veil `148` (58 %), glass panel
+  `222`; dark glass `228`. The light fallback backdrop is now a daylight
+  pixel-art landscape (sky, clouds, hills, grass, dirt).
+- `AuthView`: the password eye is inside the field (30 lp text margin, 18 lp
+  icon, recoloured by `refreshChromeIcons()`), the password boxes match the
+  username width, and every password field is built by `buildPasswordField()`.
+  Strength has six segments: minimum 10 chars + uppercase + digit, then the
+  optional 12, special and 16 steps; errors only on `editingFinished`/submit;
+  `authNudge` hints at one missing field; the ready button shows ✓ and the
+  `[ready="true"]` fill. The footer has the same 36×36 theme toggle as the hub.
+- `SettingsStore`: `uiScalePercent` load/save/clamp.
+- Verified live in light and dark themes: rotation, pitch, second layer,
+  nameplate, strength pop, ready button, news overlay, maximized client size.
+  CTest 36/36 (`test_launcher_window` 34 cases, `test_launcher_gui` 20 cases).
+  True hardware DPI was still not remeasured; light-mode art sits under the
+  server's 72 % scrim.
+
 **Update 2026-12-08 (`feat/launcher-gui-motion-and-confirmations`, complete):**
 design 6.7 and 7.3.4 are implemented. New `core/SystemMotion` reads Windows'
 "Animation effects" switch (`SPI_GETCLIENTAREAANIMATION`);

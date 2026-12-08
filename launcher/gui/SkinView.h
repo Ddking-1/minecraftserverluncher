@@ -134,7 +134,7 @@ private:
     };
 
     [[nodiscard]] QVector<Part> parts() const;
-    void appendPartFaces(QVector<Face> &faces, const Part &part, float inflate, bool overlay,
+    void appendPartFaces(QVector<Face> &faces, const Part &part, bool overlay,
                          float yawRadians, float headYaw, float pitchRadians) const;
     void syncTimer();
     [[nodiscard]] bool needsTimer() const;

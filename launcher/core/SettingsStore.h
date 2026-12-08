@@ -28,6 +28,10 @@ struct Settings {
     QByteArray windowGeometry;
     QString windowScreen;
 
+    // Global interface scale, 100..200 %. 150 % is the designed default, so a
+    // player who never touches the slider gets the intended density.
+    int uiScalePercent = 150;
+
     // Reduced motion (design 6.7): the duration tokens drop to zero and the 3D
     // preview stops its idle animation. `reducedMotionSet` tells "the player
     // chose off" apart from "never chosen", where the launcher follows the

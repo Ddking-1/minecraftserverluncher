@@ -1,6 +1,10 @@
 ﻿// SPDX-License-Identifier: GPL-3.0-only
 #include "Theme.h"
 
+#include <QIcon>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QRegularExpression>
 #include <QStringList>
 #include <QtMath>
@@ -98,11 +102,12 @@ Palette palette(Mode mode)
         p.danger = QColor(QStringLiteral("#9C332C"));
         p.dangerFill = QColor(QStringLiteral("#A83A32"));
         p.warning = QColor(QStringLiteral("#6B4E08"));
-        p.scrim = QColor(244, 246, 248, 209); // 82%
-        // Light theme: the veil lifts the backdrop, the glass panel is an almost
-        // opaque white sheet so text keeps its measured contrast.
-        p.overlayVeil = QColor(244, 246, 248, 168); // 66%
-        p.glassPanel = QColor(255, 255, 255, 242);
+        p.scrim = QColor(244, 246, 248, 186); // 73%: the day backdrop stays visible
+        // Light theme: the veil lifts the backdrop, the glass panel is a frosted
+        // sheet. Both are deliberately less opaque than before so the daytime
+        // pixel-art background shows through.
+        p.overlayVeil = QColor(244, 246, 248, 148); // 58%
+        p.glassPanel = QColor(255, 255, 255, 222);
         return p;
     }
 
@@ -128,7 +133,7 @@ Palette palette(Mode mode)
     // Dark theme: the veil darkens the backdrop, the glass panel is the surface
     // at 93% so it reads as frosted glass and still holds the text contrast.
     p.overlayVeil = QColor(10, 12, 16, 150); // 59%
-    p.glassPanel = QColor(25, 29, 36, 238);
+    p.glassPanel = QColor(25, 29, 36, 228);
     return p;
 }
 
@@ -245,7 +250,7 @@ QPushButton:focus {
 }
 /* Square icon buttons: the base rule's padding and min-height would stretch a
    fixed 36x36 button and leave no room for the glyph. */
-QPushButton#settingsButton {
+QPushButton#settingsButton, QPushButton#themeToggleButton, QPushButton#authThemeToggle {
     padding: 0;
     min-height: 0;
     font-size: 18px;
@@ -367,6 +372,12 @@ QPushButton[primary="true"]:focus {
     outline: none;
     border: 2px solid %16;
 }
+/* The registration form is complete: a brighter fill and a real border tell
+   the player the button will actually do something. */
+QPushButton#registerButton[ready="true"] {
+    background-color: %13;
+    border: 2px solid %16;
+}
 QPushButton[link="true"] {
     background: transparent;
     border: none;
@@ -383,7 +394,8 @@ QPushButton[class="eye"] {
     background: transparent;
     border: none;
     color: %5;
-    padding: 0 6px;
+    padding: 0;
+    min-height: 0;
 }
 QPushButton[class="eye"]:hover {
     color: %1;
@@ -394,6 +406,22 @@ QPushButton[class="eye"]:checked {
 QLabel#strengthLabel {
     font-size: 11px;
     color: %5;
+}
+QLabel#strengthLabel[pop="true"] {
+    font-size: 14px;
+    color: %16;
+}
+QLabel#authNudge {
+    font-size: 11px;
+    color: %5;
+}
+QTextBrowser#newsBody {
+    background: transparent;
+    border: none;
+    color: %1;
+    font-size: 13px;
+    selection-background-color: %16;
+    selection-color: %18;
 }
 QFrame#strengthSegment {
     background-color: %17;
@@ -426,6 +454,10 @@ QStatusBar::item {
 }
 QWidget#titleBar {
     background-color: %18;
+}
+QLabel#titleBarLabel {
+    color: %4;
+    font-size: 11px;
 }
 QPushButton#windowMinimizeButton, QPushButton#windowMaximizeButton {
     background: transparent;
@@ -553,14 +585,15 @@ QPushButton#newsButton {
     color: %16;
     font-size: 12px;
 }
-QPushButton#settingsButton {
+QPushButton#settingsButton, QPushButton#themeToggleButton, QPushButton#authThemeToggle {
     background-color: %7;
     border: 1px solid %3;
     border-radius: 8px;
     color: %4;
     font-size: 16px;
 }
-QPushButton#settingsButton:hover {
+QPushButton#settingsButton:hover, QPushButton#themeToggleButton:hover,
+QPushButton#authThemeToggle:hover {
     color: %1;
     border-color: %8;
 }
@@ -573,10 +606,10 @@ QPushButton#skinEditButton {
 QPushButton#skinEditButton:hover {
     color: %1;
 }
-QWidget#settingsOverlay {
+QWidget#settingsOverlay, QWidget#newsOverlay {
     background-color: %19;
 }
-QFrame#settingsCard {
+QFrame#settingsCard, QFrame#newsCard {
     background-color: %21;
     border: 1px solid %3;
     border-radius: 14px;
@@ -586,7 +619,7 @@ QLabel#settingsTitle {
     font-weight: 600;
     color: %1;
 }
-QPushButton#settingsCloseButton {
+QPushButton#settingsCloseButton, QPushButton#newsCloseButton {
     background: transparent;
     border: none;
     border-radius: 6px;
@@ -596,7 +629,7 @@ QPushButton#settingsCloseButton {
     padding: 0;
     min-height: 0;
 }
-QPushButton#settingsCloseButton:hover {
+QPushButton#settingsCloseButton:hover, QPushButton#newsCloseButton:hover {
     background-color: %7;
     color: %1;
 }
@@ -612,9 +645,13 @@ QLabel#settingsCardTitle {
     color: %5;
 }
 QLabel#ramInfoLabel, QLabel#serverSettingsLabel, QLabel#capabilitiesLabel,
-QLabel#accountSummaryLabel, QLabel#launcherVersionLabel {
+QLabel#accountSummaryLabel, QLabel#launcherVersionLabel, QLabel#uiScaleCaption {
     font-size: 12px;
     color: %4;
+}
+QLabel#uiScaleValueLabel {
+    font-size: 12px;
+    color: %1;
 }
 QPushButton[secondary="true"] {
     background-color: %7;
@@ -893,6 +930,121 @@ QScrollBar::corner {
                                   css(p.bgBase), css(p.overlayVeil), css(p.dangerFill),
                                   css(p.glassPanel));
     return scaledSheet(style, uiScale);
+}
+
+namespace {
+
+// Self-painted monochrome glyphs. Emoji came from a colour font and kept their
+// own colours in both themes, so the caption buttons use small vector icons
+// drawn in the active text colour instead.
+QPixmap iconCanvas(int size, const QColor &color)
+{
+    const int scaled = size * 2;
+    QPixmap pixmap(scaled, scaled);
+    pixmap.setDevicePixelRatio(2.0);
+    pixmap.fill(Qt::transparent);
+    Q_UNUSED(color);
+    return pixmap;
+}
+
+} // namespace
+
+QIcon themeToggleIcon(bool showSun, const QColor &color, int size)
+{
+    QPixmap pixmap = iconCanvas(size, color);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const qreal s = size;
+    QPen pen(color);
+    pen.setWidthF(1.5);
+    pen.setCapStyle(Qt::RoundCap);
+    painter.setPen(pen);
+
+    if (showSun) {
+        painter.setBrush(color);
+        painter.drawEllipse(QPointF(s * 0.5, s * 0.5), s * 0.19, s * 0.19);
+        painter.setBrush(Qt::NoBrush);
+        for (int i = 0; i < 8; ++i) {
+            const qreal a = i * M_PI / 4.0;
+            const QPointF from(s * 0.5 + qCos(a) * s * 0.31, s * 0.5 + qSin(a) * s * 0.31);
+            const QPointF to(s * 0.5 + qCos(a) * s * 0.44, s * 0.5 + qSin(a) * s * 0.44);
+            painter.drawLine(from, to);
+        }
+    } else {
+        QPainterPath moon;
+        moon.addEllipse(QPointF(s * 0.52, s * 0.5), s * 0.3, s * 0.3);
+        QPainterPath bite;
+        bite.addEllipse(QPointF(s * 0.66, s * 0.41), s * 0.26, s * 0.26);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(color);
+        painter.drawPath(moon.subtracted(bite));
+    }
+    painter.end();
+    return QIcon(pixmap);
+}
+
+QIcon settingsIcon(const QColor &color, int size)
+{
+    // A solid cog, not a sun: thick teeth around a filled disc with the hub
+    // punched out. The quick theme switch is a disc with thin rays, so the two
+    // chrome buttons stay distinguishable next to each other.
+    QPixmap pixmap = iconCanvas(size, color);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const qreal s = size;
+    const QPointF centre(s * 0.5, s * 0.5);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(centre, s * 0.28, s * 0.28);
+    for (int i = 0; i < 8; ++i) {
+        const qreal a = i * M_PI / 4.0;
+        painter.save();
+        painter.translate(centre);
+        painter.rotate(qRadiansToDegrees(a));
+        painter.drawRect(QRectF(-s * 0.055, -s * 0.42, s * 0.11, s * 0.15));
+        painter.restore();
+    }
+    painter.setCompositionMode(QPainter::CompositionMode_Clear);
+    painter.drawEllipse(centre, s * 0.10, s * 0.10);
+    painter.end();
+    return QIcon(pixmap);
+}
+
+QIcon eyeIcon(bool open, const QColor &color, int size)
+{
+    QPixmap pixmap = iconCanvas(size, color);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const qreal s = size;
+    QPen pen(color);
+    pen.setWidthF(1.7);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+
+    if (open) {
+        QPainterPath eye;
+        eye.moveTo(s * 0.08, s * 0.5);
+        eye.cubicTo(s * 0.28, s * 0.2, s * 0.72, s * 0.2, s * 0.92, s * 0.5);
+        eye.cubicTo(s * 0.72, s * 0.8, s * 0.28, s * 0.8, s * 0.08, s * 0.5);
+        painter.drawPath(eye);
+        painter.setBrush(color);
+        painter.drawEllipse(QPointF(s * 0.5, s * 0.5), s * 0.15, s * 0.15);
+    } else {
+        QPainterPath lid;
+        lid.moveTo(s * 0.08, s * 0.44);
+        lid.cubicTo(s * 0.28, s * 0.7, s * 0.72, s * 0.7, s * 0.92, s * 0.44);
+        painter.drawPath(lid);
+        pen.setWidthF(1.4);
+        painter.setPen(pen);
+        for (int i = -1; i <= 1; ++i) {
+            const qreal x = s * 0.5 + i * s * 0.2;
+            painter.drawLine(QPointF(x, s * 0.66), QPointF(x + i * s * 0.05, s * 0.8));
+        }
+    }
+    painter.end();
+    return QIcon(pixmap);
 }
 
 } // namespace Theme

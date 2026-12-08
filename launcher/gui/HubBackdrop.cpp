@@ -60,17 +60,20 @@ FallbackColors fallbackColors(Theme::Mode mode)
 {
     FallbackColors colors;
     if (mode == Theme::Mode::Light) {
-        colors.skyTop = QColor(QStringLiteral("#7FA9D6"));
-        colors.skyHorizon = QColor(QStringLiteral("#DCE9F4"));
-        colors.sun = QColor(QStringLiteral("#F5E4A8"));
+        // The day variant of the night landscape: a brighter sky, sunlit hills
+        // and real grass green, so the light launcher still has visible art
+        // under its (now lighter) white veil.
+        colors.skyTop = QColor(QStringLiteral("#6FAFE0"));
+        colors.skyHorizon = QColor(QStringLiteral("#D8EDF9"));
+        colors.sun = QColor(QStringLiteral("#FFE7A0"));
         colors.cloud = QColor(QStringLiteral("#FFFFFF"));
-        colors.hillFar = QColor(QStringLiteral("#93AFA0"));
-        colors.hillMid = QColor(QStringLiteral("#6F8F79"));
-        colors.hillNear = QColor(QStringLiteral("#53725C"));
-        colors.grassTop = QColor(QStringLiteral("#7FB25A"));
-        colors.grassFace = QColor(QStringLiteral("#5E8C41"));
-        colors.dirt = QColor(QStringLiteral("#7A5A3C"));
-        colors.cloudAlpha = 96;
+        colors.hillFar = QColor(QStringLiteral("#9CC0A8"));
+        colors.hillMid = QColor(QStringLiteral("#74A483"));
+        colors.hillNear = QColor(QStringLiteral("#4F7D5E"));
+        colors.grassTop = QColor(QStringLiteral("#7FC24F"));
+        colors.grassFace = QColor(QStringLiteral("#589437"));
+        colors.dirt = QColor(QStringLiteral("#7A5838"));
+        colors.cloudAlpha = 120;
     } else {
         colors.skyTop = QColor(QStringLiteral("#0A0F1C"));
         colors.skyHorizon = QColor(QStringLiteral("#243450"));
