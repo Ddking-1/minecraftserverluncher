@@ -26,7 +26,27 @@ const (
 	maxLauncherConfigBytes = 1 << 20
 	maxLauncherServers     = 20
 	maxServerLinks         = 8
+	// maxPlayButtonLabelRunes is the visible limit of the play button label.
+	// Counted in runes, not bytes: a byte slice would cut an accented Hungarian
+	// letter in half and put invalid UTF-8 into the JSON response.
+	maxPlayButtonLabelRunes = 40
 )
+
+// truncateRunes cuts s to at most limit characters without splitting a
+// multi-byte sequence.
+func truncateRunes(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	count := 0
+	for i := range s {
+		if count == limit {
+			return s[:i]
+		}
+		count++
+	}
+	return s
+}
 
 var (
 	// Deliberately simple: the address is validated again by the e-mail
@@ -103,6 +123,9 @@ type launcherLink struct {
 	Label string `json:"label"`
 	Icon  string `json:"icon,omitempty"`
 	URL   string `json:"url"`
+	// New marks a link that has unseen content (for example a news post). The
+	// launcher draws a static accent dot for it; it is presentation only.
+	New bool `json:"new,omitempty"`
 }
 
 type launcherBackground struct {
@@ -110,6 +133,8 @@ type launcherBackground struct {
 	Dark  string `json:"dark,omitempty"`
 	Blur  *int   `json:"blur,omitempty"`
 	Scrim *int   `json:"scrim,omitempty"`
+	// Vignette is an optional server choice for the hub background layer.
+	Vignette *bool `json:"vignette,omitempty"`
 }
 
 type launcherPlayButton struct {
@@ -175,10 +200,11 @@ func sanitizeLauncherServer(in launcherServer) (launcherServer, bool) {
 	}
 	if bg := in.Background; bg != nil {
 		clean := &launcherBackground{
-			Light: strings.TrimSpace(bg.Light),
-			Dark:  strings.TrimSpace(bg.Dark),
-			Blur:  bg.Blur,
-			Scrim: bg.Scrim,
+			Light:    strings.TrimSpace(bg.Light),
+			Dark:     strings.TrimSpace(bg.Dark),
+			Blur:     bg.Blur,
+			Scrim:    bg.Scrim,
+			Vignette: bg.Vignette,
 		}
 		if clean.Light != "" && !safeLauncherURL(clean.Light) {
 			clean.Light = ""
@@ -212,12 +238,9 @@ func sanitizeLauncherServer(in launcherServer) (launcherServer, bool) {
 	}
 	if pb := in.PlayButton; pb != nil {
 		clean := &launcherPlayButton{
-			Label:           strings.TrimSpace(pb.Label),
+			Label:           truncateRunes(strings.TrimSpace(pb.Label), maxPlayButtonLabelRunes),
 			Texture:         strings.TrimSpace(pb.Texture),
 			AnimatedTexture: strings.TrimSpace(pb.AnimatedTexture),
-		}
-		if len(clean.Label) > 40 {
-			clean.Label = clean.Label[:40]
 		}
 		if clean.Texture != "" && !safeLauncherURL(clean.Texture) {
 			clean.Texture = ""
@@ -236,6 +259,7 @@ func sanitizeLauncherServer(in launcherServer) (launcherServer, bool) {
 			Label: strings.TrimSpace(link.Label),
 			Icon:  strings.TrimSpace(link.Icon),
 			URL:   strings.TrimSpace(link.URL),
+			New:   link.New,
 		}
 		if !launcherIDPattern.MatchString(clean.ID) || clean.Label == "" {
 			continue
