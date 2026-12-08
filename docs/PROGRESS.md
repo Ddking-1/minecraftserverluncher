@@ -1,5 +1,20 @@
 ﻿# PROGRESS
 
+## 2026-12-09 - Server-side crash-report validation (feat/server-crash-report-validation)
+
+- New `server/api/crash_report.go`: fixed request struct, rune-based limits
+  (4000 message, 256k log, 2 MiB body), seven payload rule groups mirroring
+  `launcher/core/LogSafetyScanner.cpp`, generic 422 on a hit.
+- Rejected content is never logged; accepted reports are logged with
+  `%q`-escaped, control-stripped fields and `log_bytes`/`log_lines`.
+- `sanitizeLogField` and the crash handler moved out of `forgot.go`.
+- Tests: `server/api/crash_report_test.go` (17 rule cases, safe-log cases,
+  10 handler cases, log-leak check, oversized-body check).
+- `go build ./...`, `go vet ./api` and `go test ./...` are green on this
+  machine (Go 1.27.4); the earlier "no Go toolchain" blocker is gone.
+- Render-time HTML escaping remains documented for a future store/admin view
+  (none exists yet), see DECISION-020 and BACKLOG A10.
+
 ## 2026-12-08 - Skin pose, motion, news and crash-report safety (feat/launcher-gui-motion-and-confirmations)
 
 - `SkinView`: 15° right rest yaw (`kRestYawDegrees`), projection centre

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Server: crash-report validation and log safety (2026-12-09, branch `feat/server-crash-report-validation`)
+
+- New `server/api/crash_report.go`: `/api/v1/crash-reports` now decodes a
+  fixed payload (`message`, `logs`, `machine`, `os`), drops unknown keys and
+  repeats the launcher's seven payload rule groups on the log
+  (`cmd /c` / `powershell -enc`, `rm -rf /`, `mkfs` / `dd if=/dev/zero`,
+  `/bin/sh -c` / `bash -c` / `curl | sh`, OSC 52 / screen clear, `<script` /
+  `javascript:`, traversal).
+- Limits match the client: 4000 runes for the message, 256k for the log and a
+  2 MiB request body. Responses: 400 empty/malformed, 413 too large, 422
+  unsafe log, 202 accepted.
+- A rejected log is never echoed into the server log; accepted reports are
+  logged with `%q`-escaped, control-character-stripped fields. The crash
+  handler and `sanitizeLogField` moved out of `forgot.go`.
+- Tests: `server/api/crash_report_test.go` (rules, safe logs, handler cases,
+  log-leak and oversized-body checks). `go build ./...`, `go vet ./api` and
+  `go test ./...` pass. Render-time escaping for a future store/admin view is
+  documented in DECISION-020 and BACKLOG A10.
+
 ### Launcher: skin pose, menu motion, news redesign and crash-report safety (2026-12-08, branch `feat/launcher-gui-motion-and-confirmations`)
 
 - `gui/SkinView`: 15° right rest yaw (`kRestYawDegrees`), projection centre

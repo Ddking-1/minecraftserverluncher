@@ -1214,9 +1214,15 @@ Az overlay egy oszlop, kártyákkal, sorrenddel:
   jelentés napló nélkül küldhető tovább, a napló-csatolás automatikusan
   kikapcsol. A scanner csak egyértelmű mintákat fog meg: egy normál
   stack trace sosem lesz „támadás”.
-- **Szerveroldali teendő (nyitott):** a `/api/v1/crash-reports` végpontnak
-  ugyanezt az ellenőrzést el kell végeznie a beérkező naplón, és a naplót
-  tárolás/megjelenítés előtt escape-elni kell (lásd `docs/BACKLOG.md` A10).
+- **Szerveroldali ellenőrzés (kész, 2026-12-09):** a
+  `/api/v1/crash-reports` végpont ugyanezt a hét szabálycsoportot futtatja a
+  beérkező naplón (`server/api/crash_report.go`), a mezőket fix struktúrába
+  dekódolja (ismeretlen kulcs nem kerül a naplóba), a méreteket a kliensével
+  azonosan korlátozza (4000, illetve 256k rune, 2 MiB body). Üres jelentés
+  `400`, túl nagy `413`, mintára illeszkedő napló `422`; az elutasított sor
+  soha nem kerül a szerver naplójába. Tárolás/admin nézet még nincs; ha
+  készül, a naplót `html/template`-tel vagy `html.EscapeString`-gel kell
+  megjeleníteni (lásd `docs/BACKLOG.md` A10, DECISION-020).
 
 - A modális ablak: 480 lp széles (a `uiScale`-lel skálázva), `radius-lg`,
   `surface-1`, fejléc + törzs + lábléc (Mégse / Megerősítés).

@@ -12,6 +12,23 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-09 (`feat/server-crash-report-validation`, complete):**
+the server side of the crash-report check landed, closing BACKLOG A10.
+`server/api/crash_report.go` (moved out of `forgot.go`) decodes the request
+into a fixed struct (`message`, `logs`, `machine`, `os`; unknown keys are
+dropped), enforces the launcher's limits (4000 and 256k runes, 2 MiB body)
+and runs the same seven payload rule groups as the client
+(`cmd /c` / `powershell -enc`, `rm -rf /`, `mkfs` / `dd if=/dev/zero`,
+`/bin/sh -c` / `bash -c` / `curl | sh`, OSC 52 / screen clear, `<script` /
+`javascript:`, traversal). Statuses: 400 malformed/empty, 413 too large,
+422 unsafe log, 202 accepted. A rejected line is never written to the log;
+an accepted report is logged with `%q`-escaped, control-character-stripped
+fields plus `log_bytes`/`log_lines`. There is still no crash-report table or
+admin view, so render-time HTML escaping stays a documented requirement
+(use `html/template`/`html.EscapeString`, never concatenation). The Go
+toolchain is available on this machine (`go test ./...` passes), so the
+server is no longer an unverified area.
+
 **Update 2026-12-08 (`feat/launcher-gui-motion-and-confirmations`, GUI polish 3, complete):**
 the third GUI round focused on motion, news, password rules and crash-report
 safety.

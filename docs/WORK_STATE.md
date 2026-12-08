@@ -1,3 +1,34 @@
+## 2026-12-09 - Server-side crash-report validation COMPLETE (feat/server-crash-report-validation)
+
+Status: the server half of DECISION-020 is implemented and verified on this
+branch. `go build ./...` and `go vet ./api` are clean; `go test ./...` passes
+(all packages, including the new `server/api/crash_report_test.go`). The real
+launcher was not needed for this round: the endpoint contract is covered by
+handler tests, and the client sends the same four fields it already sent.
+
+Done:
+- `server/api/crash_report.go`: `handleCrashReport` decodes a fixed
+  `crashReportRequest` (unknown keys dropped), trims the message, rejects an
+  empty report, enforces 4000/256k rune limits and a 2 MiB body cap, and scans
+  the log with the same seven rule groups as the client. Statuses: 400 / 413 /
+  422 / 202.
+- A rejected line is not logged (`event=crash_report_rejected` with the rule
+  name, line and account id only). An accepted report logs `%q`-escaped,
+  control-character-stripped fields plus `log_bytes` / `log_lines`; the
+  excerpt is still capped at 2048 characters.
+- `sanitizeLogField` and the handler moved from `forgot.go`; the now-unused
+  `sortedKeys` helper is gone.
+- Tests: `server/api/crash_report_test.go` — 17 rule hits, safe normal logs
+  (stack trace, ANSI colours, `curl` without a pipe), 10 handler validation
+  cases, a log-leak assertion and the oversized-body path.
+
+Known limits:
+- No crash-report database table or admin UI exists, so "escape before
+  storing/rendering" has no target yet. A future store/view must use
+  `html/template` or `html.EscapeString`; this is recorded in DECISION-020 and
+  BACKLOG A10.
+- The scanner remains a filter for unambiguous shapes, not an HTML sanitizer.
+
 ## 2026-12-08 - Skin pose, motion, news and crash-report safety COMPLETE (feat/launcher-gui-motion-and-confirmations)
 
 Status: the round is finished on this branch. `cmake --build build -j 4` is

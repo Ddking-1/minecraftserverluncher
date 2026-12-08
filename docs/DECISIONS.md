@@ -980,8 +980,9 @@ Legal review required: no
 ## DECISION-020: Crash reports are refused when empty or payload-looking
 
 Date: 2026-12-08
-Status: ACCEPTED (client side); server side PENDING
-Task branch: `feat/launcher-gui-motion-and-confirmations`
+Status: ACCEPTED (both sides)
+Task branches: `feat/launcher-gui-motion-and-confirmations` (client),
+`feat/server-crash-report-validation` (server)
 
 Context:
 The crash report is uploaded to a server other people operate and later shown
@@ -1002,8 +1003,8 @@ Decision:
   `javascript:`, `../../../`. A hit refuses the upload, reports the rule and
   the line number, and unchecks the log so the report can still be sent.
 - The server must repeat the scan on `/api/v1/crash-reports` and escape the
-  log before storing or rendering it; this is tracked in `docs/BACKLOG.md`
-  A10 and is not implemented in this round (no Go toolchain here).
+  log before storing or rendering it; implemented in
+  `server/api/crash_report.go` (see the amendment below).
 
 Alternatives:
 - Trusting the client scan: rejected, a modified client can skip it.
@@ -1016,14 +1017,43 @@ Consequences:
 - The scanner is a courtesy filter, not a security boundary; the server check
   remains the authoritative one.
 - New payload shapes require a rule plus a test in
-  `tests/test_log_safety_scanner.cpp`.
+  `tests/test_log_safety_scanner.cpp` and `server/api/crash_report_test.go`.
 
 Affected files:
 `launcher/gui/CrashReportDialog.cpp`, `launcher/gui/CrashReportDialog.h`,
 `launcher/core/LogSafetyScanner.cpp`, `launcher/core/LogSafetyScanner.h`,
 `launcher/tests/test_log_safety_scanner.cpp`, `launcher/gui/Theme.cpp`,
-`docs/LAUNCHER_GUI_DESIGN.md`, `docs/BACKLOG.md`
+`server/api/crash_report.go`, `server/api/crash_report_test.go`,
+`docs/LAUNCHER_GUI_DESIGN.md`, `docs/API.md`, `docs/BACKLOG.md`
 
 Reversible: yes
 
 Legal review required: no
+
+Amendment (2026-12-09, server side implemented):
+`handleCrashReport` now mirrors the launcher's seven rule groups in
+`server/api/crash_report.go` (Go RE2, so no backtracking risk) and decodes into
+a fixed struct (`message`, `logs`, `machine`, `os`) instead of a free-form
+map, so unknown keys never reach the log. The limits are the launcher's:
+4000 runes for the message and 256k runes for the log (runes, not bytes, so
+accented Hungarian logs are not rejected), with a 2 MiB request-body cap that
+leaves room for JSON escaping. Responses:
+
+| Case | Status |
+|---|---|
+| malformed body or wrong field type | 400 |
+| no message and no log | 400 |
+| message or log over its limit, or body over 2 MiB | 413 |
+| a payload rule matched the log | 422 |
+| accepted | 202 |
+
+A rejection logs only `event=crash_report_rejected rule=… line=… account_id=…`;
+the offending line is never echoed. An acceptance logs the sanitized fields
+with `%q` (control characters removed, quotes/backslashes escaped) plus
+`log_bytes` and `log_lines`.
+
+There is still no database table or admin screen for crash reports, so
+"escape before storing or rendering" has no target yet. When such a store or
+view is added it must use `html/template` (auto-escaping) or
+`html.EscapeString`, never string concatenation: the scanner recognizes only
+unambiguous payload shapes and is not an HTML sanitizer.

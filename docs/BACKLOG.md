@@ -50,13 +50,16 @@ A8. CSRF: admin web UI uses bearer/token in headers (not cookies) → no CSRF
     needed, but document it. Add SameSite/secure notes for any future cookies.
 A9. Secret hygiene: ensure `.env`/`.dev.vars`/secret files are gitignored;
     verify no secrets in repo history (scan).
-A10. Server-side crash-report validation (OPEN, 2026-12-08): the launcher now
-    refuses empty reports and scans its own log for payload-looking content
-    (DECISION-020, client half). The `/api/v1/crash-reports` handler must
-    repeat the same checks on the incoming `logs` string (shell commands,
-    OSC 52 / screen-clear escapes, `<script` / `javascript:`, path traversal),
-    cap the stored size, and escape the log before storing or rendering it in
-    the admin UI. Until this lands, the server trusts whatever a client sends.
+A10. Server-side crash-report validation — **DONE (2026-12-09)**:
+    `server/api/crash_report.go` repeats the launcher's scanner rules on the
+    incoming `logs` string (shell commands, OSC 52 / screen-clear escapes,
+    `<script` / `javascript:`, path traversal), caps the message at 4000 and
+    the log at 256k runes, and rejects oversized bodies with 413. A fixed
+    payload struct drops unknown keys; an unsafe log returns 422 and its line
+    is never written to the server log. Tests: `server/api/crash_report_test.go`.
+    Escape-on-render remains a requirement for the future crash-report store /
+    admin view (none exists yet); it must use `html/template` or
+    `html.EscapeString`, never concatenation. See DECISION-020.
 
 ## B. Stability / correctness (applying now)
 

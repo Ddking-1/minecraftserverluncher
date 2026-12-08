@@ -180,6 +180,36 @@ Responses:
 - `403 Forbidden` — the session belongs to another account.
 - `404 Not Found` — unknown session id.
 
+## Crash report endpoint
+
+### POST /api/v1/crash-reports
+
+Requires bearer auth. The launcher sends a player-written message and, when
+attached, a copy of its own log. The endpoint is best-effort: a log write
+failure does not fail the request, but the payload is validated first.
+
+Request:
+```json
+{
+  "message": "…",
+  "logs": "…",
+  "machine": "PC-NAME",
+  "os": "Windows 11 …"
+}
+```
+Unknown fields are ignored (the handler decodes into a fixed struct).
+
+Limits: message ≤ 4000 runes, `logs` ≤ 256k runes, request body ≤ 2 MiB.
+
+Responses:
+- `202 Accepted` `{ "status": "accepted" }`
+- `400 Bad Request` — malformed body, wrong field type, or no message and no log.
+- `413 Request Entity Too Large` — a field or the body exceeds its limit.
+- `422 Unprocessable Entity` — the log matches an attack-payload rule
+  (`cmd /c`, `powershell -enc`, `rm -rf /`, `mkfs`, `dd if=/dev/zero`,
+  `/bin/sh -c`, `bash -c`, `curl … | sh`, OSC 52 / screen clear,
+  `<script` / `javascript:`, `../../../`). The offending line is not logged.
+
 ## Token response
 
 ```json
