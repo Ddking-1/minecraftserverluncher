@@ -20,7 +20,7 @@
 #include "core/InstanceList.h"
 #include "core/Version.h"
 #include "minecraft/MinecraftInstance.h"
-#include "gui/MainWindow.h"
+#include "gui/LauncherWindow.h"
 
 namespace {
 
@@ -157,7 +157,7 @@ int main(int argc, char *argv[])
     list.setInstancesDir(options.instancesDir);
     list.setInstanceFactory(&makeInstance);
 
-    MainWindow window;
+    LauncherWindow window;
 
     if (!list.loadList()) {
         // First run on a fresh machine: the instances directory does not exist
@@ -192,12 +192,22 @@ int main(int argc, char *argv[])
             auto *source = new UpdateManagerSource(&window);
             source->setEndpoints(window.backendUrl(), LauncherVersion::kVersion);
             source->setSigningKey(signingKey);
-            AppStartup::startUpdateCheck(
-                source,
-                [&window](const QString &version, const QString &, const QString &, bool) {
-                    window.showUpdateAvailable(version);
-                },
-                [&window](const QString &reason) { window.showUpdateCheckFailed(reason); });
+            const auto startCheck = [&window](const QString &signingKey) {
+                auto *source = new UpdateManagerSource(&window);
+                source->setEndpoints(window.backendUrl(), LauncherVersion::kVersion);
+                source->setSigningKey(signingKey);
+                AppStartup::startUpdateCheck(
+                    source,
+                    [&window](const QString &version, const QString &, const QString &, bool) {
+                        window.showUpdateAvailable(version);
+                    },
+                    [&window](const QString &reason) {
+                        window.showUpdateCheckFailed(reason);
+                    });
+            };
+            startCheck(signingKey);
+            QObject::connect(&window, &LauncherWindow::updateCheckRequested, &window,
+                             [startCheck, signingKey]() { startCheck(signingKey); });
         }
     }
 

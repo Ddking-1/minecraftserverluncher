@@ -242,13 +242,250 @@ QLabel#strengthCriterion {
 QLabel#strengthCriterion[met="true"] {
     color: %4;
 }
+QWidget#launcherCentral {
+    background-color: %18;
+}
+QStatusBar {
+    background-color: %2;
+    color: %5;
+    border-top: 1px solid %3;
+    font-size: 11px;
+}
+QStatusBar::item {
+    border: none;
+}
+QWidget#titleBar {
+    background-color: %18;
+}
+QPushButton#windowMinimizeButton, QPushButton#windowMaximizeButton {
+    background: transparent;
+    border: none;
+    color: %4;
+}
+QPushButton#windowMinimizeButton:hover, QPushButton#windowMaximizeButton:hover {
+    background-color: %7;
+    color: %1;
+}
+QPushButton#windowCloseButton {
+    background: transparent;
+    border: none;
+    color: %4;
+}
+QPushButton#windowCloseButton:hover {
+    background-color: %20;
+    color: %12;
+}
+QWidget#hub {
+    background-color: %18;
+}
+QLabel#hubBanner {
+    font-size: 24px;
+    font-weight: 600;
+    color: %1;
+}
+QLabel#serverDetailLabel {
+    font-size: 12px;
+    color: %5;
+}
+QLabel#nameTag {
+    background-color: %7;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: %1;
+}
+QLabel#skinStage {
+    color: %5;
+    font-size: 11px;
+}
+QPushButton#serverSelector {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 6px;
+    color: %1;
+    font-size: 13px;
+    padding: 6px 12px;
+}
+QPushButton#serverSelector:hover {
+    border-color: %8;
+}
+QPushButton#playButton {
+    background-color: %9;
+    color: %12;
+    border: none;
+    border-radius: 8px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+QPushButton#playButton:hover {
+    background-color: %13;
+}
+QPushButton#playButton:pressed {
+    background-color: %14;
+}
+QPushButton#playButton:disabled {
+    background-color: %15;
+    color: %10;
+}
+QProgressBar#playProgress {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 8px;
+    text-align: center;
+    color: %1;
+    font-size: 13px;
+}
+QProgressBar#playProgress::chunk {
+    background-color: %9;
+    border-radius: 7px;
+}
+QLabel#launchStatusLabel {
+    font-size: 13px;
+    color: %4;
+}
+QLabel#launchStatusLabel[state="error"] {
+    color: %6;
+}
+QLabel#javaStatusLabel {
+    font-size: 11px;
+    color: %5;
+}
+QFrame#railCard {
+    background-color: %2;
+    border: 1px solid %3;
+    border-radius: 10px;
+}
+QLabel#railCardTitle {
+    font-size: 12px;
+    font-weight: 600;
+    color: %1;
+}
+QLabel#railCardBody {
+    font-size: 12px;
+    color: %4;
+}
+QPushButton#newsButton {
+    background: transparent;
+    border: none;
+    color: %16;
+    font-size: 12px;
+}
+QPushButton#settingsButton {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 8px;
+    color: %4;
+    font-size: 16px;
+}
+QPushButton#settingsButton:hover {
+    color: %1;
+    border-color: %8;
+}
+QPushButton#skinEditButton {
+    background: transparent;
+    border: none;
+    color: %4;
+    font-size: 11px;
+}
+QPushButton#skinEditButton:hover {
+    color: %1;
+}
+QWidget#settingsOverlay {
+    background-color: %19;
+}
+QFrame#settingsCard {
+    background-color: %2;
+    border: 1px solid %3;
+    border-radius: 14px;
+}
+QLabel#settingsTitle {
+    font-size: 20px;
+    font-weight: 600;
+    color: %1;
+}
+QPushButton#settingsCloseButton {
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: %4;
+    font-size: 14px;
+}
+QPushButton#settingsCloseButton:hover {
+    background-color: %7;
+    color: %1;
+}
+QFrame#settingsCardBlock {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid %3;
+    border-radius: 0;
+}
+QLabel#settingsCardTitle {
+    font-size: 12px;
+    font-weight: 600;
+    color: %5;
+}
+QLabel#ramInfoLabel, QLabel#serverSettingsLabel, QLabel#capabilitiesLabel,
+QLabel#accountSummaryLabel, QLabel#launcherVersionLabel {
+    font-size: 12px;
+    color: %4;
+}
+QPushButton[secondary="true"] {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 6px;
+    color: %1;
+    font-size: 12px;
+    padding: 6px 12px;
+    min-height: 28px;
+}
+QPushButton[secondary="true"]:hover {
+    border-color: %8;
+}
+QPushButton[secondary="true"]:checked {
+    border-color: %16;
+    color: %16;
+}
+QPushButton[secondary="true"]:disabled {
+    color: %10;
+}
+QSlider::groove:horizontal {
+    height: 4px;
+    background-color: %7;
+    border-radius: 2px;
+}
+QSlider::sub-page:horizontal {
+    background-color: %9;
+    border-radius: 2px;
+}
+QSlider::handle:horizontal {
+    width: 14px;
+    margin: -6px 0;
+    border-radius: 7px;
+    background-color: %1;
+}
+QMenu {
+    background-color: %2;
+    border: 1px solid %3;
+    color: %1;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 6px 18px;
+    border-radius: 4px;
+}
+QMenu::item:selected {
+    background-color: %7;
+}
 )")
                              .arg(css(p.textPrimary), css(p.surface1), css(p.borderHairline),
                                   css(p.textSecondary), css(p.textMuted), css(p.danger),
                                   css(p.surface2), css(p.borderControl), css(p.accentFill),
                                   css(p.textDisabled), css(p.surface2), css(p.onAccent),
                                   css(p.accentFillHover), css(p.accentFillPressed),
-                                  css(p.surface3), css(p.accent), css(p.surface3));
+                                  css(p.surface3), css(p.accent), css(p.surface3),
+                                  css(p.bgBase), css(p.scrim), css(p.dangerFill));
     return style;
 }
 

@@ -40,14 +40,6 @@ const QStringList &disposableDomains()
     return domains;
 }
 
-QFont sizedFont(const QFont &base, int pixels, int weight = QFont::Normal)
-{
-    QFont font = base;
-    font.setPixelSize(pixels);
-    font.setWeight(static_cast<QFont::Weight>(weight));
-    return font;
-}
-
 } // namespace
 
 AuthView::AuthView(QWidget *parent)

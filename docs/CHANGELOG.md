@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Launcher hub, settings overlay and the new shell (2026-12-08, branch `feat/launcher-gui-foundation`)
+
+- New `gui/LauncherWindow` replaces `MainWindow` as the product window: one
+  entry screen (`AuthView`, 7.1), one hub composition (7.2), settings as an
+  overlay above the hub (7.3), no pages and no sidebar. It owns the launch
+  pipeline (Java resolution, `LaunchTask` progress, log), session restore,
+  profile fetch (`/account/me`), RAM setting, crash report and news.
+- The token stylesheet now covers the whole window (title bar, hub, settings
+  overlay, menus, slider, status bar); the old `launcher.qss` and its
+  `resources.qrc` are deleted. The old `#3F8F6E` accent is gone with them.
+- `gui/TitleBar`: custom 32 lp title bar with 44x32 minimize/maximize/close,
+  drag via `startSystemMove()`, double-click maximize, red close hover. The
+  window is frameless but keeps the native frame through `WM_NCCALCSIZE`,
+  `WM_NCHITTEST` (caption/buttons/edges) and a 480x300 `WM_GETMINMAXINFO`.
+- Hub: banner from the selected instance, server selector only with more than
+  one instance, play button that becomes a progress bar, Java status line,
+  server status/news rail, player nametag and skin slot, gear plus extra links
+  in the top-right. Three width tiers (compact below 720 lp, wide at 1200) drop
+  the rail and shrink the skin; below 420 lp height the skin gives way.
+- Settings overlay cards: appearance (dark/light), performance (RAM slider),
+  account (summary, skin upload, logout, password on the web), launcher
+  (version, update check, crash report, log), server and developer backend URL.
+  The admin card is only built when the profile reports admin access.
+- `BackendAuthClient` / `SessionManager` gained `registerWithProfile`, so the
+  launcher sends the display name and e-mail the backend now stores.
+- Deleted: `gui/MainWindow.{h,cpp}`, `tests/test_main_window.cpp`,
+  `tests/test_launcher_play.cpp`, `tests/test_launcher_shell.cpp`. New suite
+  `launcher_window` (10 cases) covers the entry screen, the removed sidebar,
+  the overlay and Esc, theme persistence, admin gating, tier changes, disabled
+  play without a session and the three window buttons.
+- Still open: the 3D skin of 7.2.4 (the slot shows a placeholder), and the
+  server-config fetch for banner/theme (the endpoint exists, the window does
+  not consume it yet).
+- Checks: `cmake --build .` clean, `ctest` 35/35, `go build ./...`, `go vet
+  ./...`, `go test -count=1 ./...` all packages ok.
+
 ### Launcher GUI foundation and backend preparation (2026-12-08, branch `feat/launcher-gui-foundation`)
 
 - Backend accounts now carry `email` and `display_name`. Registration accepts

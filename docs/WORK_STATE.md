@@ -1,27 +1,30 @@
-## 2026-12-08 - Launcher GUI foundation + backend preparation (feat/launcher-gui-foundation)
+## 2026-12-08 - New shell, hub and settings overlay (feat/launcher-gui-foundation)
 
-Status: PARTIAL, INTENTIONALLY. The backend is ready for the launcher's e-mail /
-full-name registration and for a data-driven server theme. The GUI foundation
-is built and tested as components, but it is NOT yet wired into the running
-window: `MainWindow` still shows the old sidebar shell. The new entry screen is
-therefore not visible in the launcher yet, and `launcher.qss` still carries the
-old `#3F8F6E` accent.
+Status: the window is replaced. `gui/LauncherWindow` is the product shell:
+`AuthView` as the only entry screen, the hub composition (7.2), settings as an
+overlay (7.3) and a custom 32 lp title bar on a frameless window that keeps the
+native resize frame. `MainWindow`, `test_main_window`, `test_launcher_play`,
+`test_launcher_shell`, `launcher.qss` and `resources.qrc` are gone. Everything
+uses the token stylesheet; the old accent is no longer in the tree.
 
 What exists now:
-- `gui/Theme`: exact dark/light tokens from the specification (6.2/6.3), a WCAG
-  contrast helper and a stylesheet generated from the tokens.
-- `gui/WindowGeometry`: pure first-open (1024x576, 16:9, 90% shrink, 480x300
-  minimum) and restore-clamping (160x48 visible, nearest monitor) functions.
-- `gui/AuthView`: the welcome card of 7.1 - one form at a time, username-or-email,
-  eye toggles, five-criteria local strength meter, per-field errors, e-mail and
-  disposable-address rejection.
-- `gui/ServerConfig`: client-side re-validation of the 10.2 payload (https-only,
-  unknown fields ignored, minimum-version rule).
-- Backend: `email` + `display_name` columns and validation, e-mail login,
-  `/api/v1/account/me` profile fields, public `GET /api/v1/launcher/config`.
-- New suite `launcher_gui` (15 cases).
+- `gui/LauncherWindow`: auth, hub, overlay, launch pipeline, session restore,
+  `/account/me` profile (display name + admin), RAM setting, crash report,
+  news, theme, geometry persistence.
+- `gui/TitleBar`: 32 lp bar, 44x32 buttons, drag, double-click maximize.
+- Native frame: `WM_NCCALCSIZE`, `WM_NCHITTEST`, `WM_GETMINMAXINFO` under
+  `Q_OS_WIN`; other platforms fall back to plain Qt behaviour.
+- `registerWithProfile` on the auth client and session manager.
+- Suites: `launcher_gui` (15 cases) and `launcher_window` (10 cases).
 
-Decision state: Q1-Q5 answered in DECISION-014. Q6-Q10 remain open and do not
+Known gaps:
+- 3D skin (7.2.4): the hub shows a labelled placeholder, not a rotatable model.
+- `GET /api/v1/launcher/config` is not consumed by the window yet; banner,
+  server list and theme still come from local instances and the backend URL.
+- Offline mode has no UI switch; it is honoured from the settings file only.
+
+Decision state: Q1-Q5 answered in DECISION-014; the frameless route B and the
+lazy admin card are recorded in DECISION-015. Q6-Q10 remain open and do not
 block the current work (alpha checkbox, skin-click panel, Enter-to-play, where
 news/crash reporting live, server-versus-instance identity).
 

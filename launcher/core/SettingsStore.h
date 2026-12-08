@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 
@@ -19,6 +20,13 @@ struct Settings {
     QString backendUrl;
     QString username;
     bool offlineMode = false;
+
+    // Launcher GUI state. The theme is the player's light/dark choice; the
+    // geometry is QWidget::saveGeometry() and the screen name it was saved on,
+    // so the next start can clamp it into a monitor that still exists.
+    QString theme = QStringLiteral("dark");
+    QByteArray windowGeometry;
+    QString windowScreen;
 };
 
 // Documented defaults.

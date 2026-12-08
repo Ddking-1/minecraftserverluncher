@@ -139,7 +139,19 @@ void BackendAuthClient::registerAccount(const QString &username, const QString &
                                         const QString &deviceId, const QString &deviceName,
                                         Callback cb)
 {
+    registerWithProfile(username, password, QString(), QString(), deviceId, deviceName, cb);
+}
+
+void BackendAuthClient::registerWithProfile(const QString &username, const QString &password,
+                                            const QString &displayName, const QString &email,
+                                            const QString &deviceId, const QString &deviceName,
+                                            Callback cb)
+{
     QJsonObject body;
+    if (!displayName.isEmpty())
+        body.insert(QStringLiteral("display_name"), displayName);
+    if (!email.isEmpty())
+        body.insert(QStringLiteral("email"), email);
     body.insert(QStringLiteral("username"), username);
     body.insert(QStringLiteral("password"), password);
     body.insert(QStringLiteral("device_id"), deviceId);

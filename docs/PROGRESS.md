@@ -1,5 +1,28 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - Hub, settings overlay and the new shell (feat/launcher-gui-foundation)
+
+- `gui/LauncherWindow` is the running application window now: auth screen,
+  hub (7.2), settings overlay (7.3), custom title bar (5.2) and the launch
+  pipeline. `MainWindow`, its three test suites, `launcher.qss` and
+  `resources.qrc` are deleted; `main.cpp` opens `LauncherWindow` and re-runs the
+  update check from the settings card.
+- Hub composition: banner, server selector (only above one instance), primary
+  play button that becomes a progress bar, Java status, right rail with server
+  status and news, nametag plus skin slot, gear and extra links at the top
+  right. Tiers: compact < 720 lp (rail hidden, 96 lp skin), regular, wide at
+  1200 (180 lp skin); below 420 lp height the skin is hidden.
+- Settings overlay: appearance, performance, account, launcher, server and
+  developer cards; the admin card exists only when `/account/me` reports admin.
+  Esc and the X close it; theme changes apply and persist immediately.
+- Frameless window: `WM_NCCALCSIZE` removes the non-client area, `WM_NCHITTEST`
+  maps caption, min/max/close and the 6 lp resize edges, `WM_GETMINMAXINFO`
+  enforces 480x300. Geometry is saved through `SettingsStore`.
+- `BackendAuthClient::registerWithProfile` sends display name and e-mail.
+- Checks: build clean, `ctest` 35/35 (new `launcher_window`, 10 cases),
+  Go build/vet/test all packages ok.
+- Not done yet: 3D skin viewer (7.2.4) - the hub slot is a labelled placeholder.
+
 ## 2026-12-08 - Launcher GUI foundation + backend preparation (feat/launcher-gui-foundation)
 
 - Backend: `accounts` gains `email` and `display_name` (idempotent migration);

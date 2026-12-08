@@ -53,6 +53,11 @@ public:
 
     void registerAccount(const QString &username, const QString &password,
                          const QString &deviceId, const QString &deviceName, Callback cb);
+    // Launcher registration: the backend stores the display name and e-mail.
+    // The old overload stays for the web/tests and sends neither field.
+    void registerWithProfile(const QString &username, const QString &password,
+                             const QString &displayName, const QString &email,
+                             const QString &deviceId, const QString &deviceName, Callback cb);
     void login(const QString &username, const QString &password,
                const QString &deviceId, const QString &deviceName, Callback cb);
     void refresh(const QString &refreshToken, Callback cb);

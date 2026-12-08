@@ -712,3 +712,52 @@ Reversible: yes (the profile columns are additive; the endpoint can be removed
 without touching stored data)
 
 Legal review required: no
+
+## DECISION-015: Frameless route B, one hub and a lazily built admin card
+
+Date: 2026-12-08
+Status: ACCEPTED
+Task branch: `feat/launcher-gui-foundation`
+
+Context:
+The specification (5.1/5.2) asks for a launcher without the native title bar that
+still resizes, snaps and maximises like a normal Windows window. It also
+replaces the page shell with one hub and turns settings into an overlay.
+
+Decision:
+- Route B: `Qt::FramelessWindowHint` plus the native thick frame. The client
+  handles `WM_NCCALCSIZE` (no non-client area), `WM_NCHITTEST` (caption, the
+  three buttons and 6 lp resize edges) and `WM_GETMINMAXINFO` (480x300). Qt keeps
+  ownership of resize, snap and animation.
+- One window, one stack: `AuthView` until a session exists, the hub after it,
+  the settings overlay above the stack. No pages, no sidebar, no navigation
+  history.
+- The admin settings card is created only when `/api/v1/account/me` reports
+  `admin: true`; after logout or a normal account it is deleted. A player never
+  sees a disabled admin row.
+- The hub's play button becomes a progress bar in place rather than opening a
+  dialog, and the skin slot is a labelled placeholder until 7.2.4 lands.
+
+Alternatives:
+- Client-side resizing with `QSizeGrip` and a manual hit test: rejected, it
+  loses Windows snap, shadow and animation.
+- Hiding the admin card with `setVisible(false)` but keeping it in the tree:
+  rejected, the tests now pin that it does not exist at all.
+- Keeping `MainWindow` behind a feature flag: rejected, two shells would drift.
+
+Consequences:
+- Windows-only native handling; other platforms keep a plain Qt window with the
+  same content.
+- `launcher_window` suite covers the entry screen, the removed sidebar, the
+  overlay, theme persistence, admin gating, tiers, disabled play and the window
+  buttons.
+- `launcher.qss`, `resources.qrc`, `MainWindow` and its three suites are gone.
+
+Affected files:
+`launcher/gui/LauncherWindow.*`, `launcher/gui/TitleBar.*`, `launcher/gui/Theme.cpp`,
+`launcher/auth/BackendAuthClient.*`, `launcher/auth/SessionManager.*`,
+`launcher/main.cpp`, `launcher/CMakeLists.txt`, `launcher/tests/test_launcher_window.cpp`
+
+Reversible: yes (the old shell remains in git history)
+
+Legal review required: no
