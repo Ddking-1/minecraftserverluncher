@@ -18,6 +18,7 @@ class InstanceList;
 class LaunchTask;
 class SessionManager;
 class SkinPreviewWidget;
+class SkinView;
 class TitleBar;
 class TokenStorage;
 
@@ -156,7 +157,7 @@ private:
     QPushButton *m_serverButton = nullptr;
     QMenu *m_serverMenu = nullptr;
     QLabel *m_serverDetailLabel = nullptr;
-    QLabel *m_skinStage = nullptr;
+    SkinView *m_skinStage = nullptr;
     QLabel *m_nameTag = nullptr;
     QPushButton *m_skinEditButton = nullptr;
     QProgressBar *m_playProgress = nullptr;

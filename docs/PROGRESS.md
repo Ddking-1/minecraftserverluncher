@@ -21,7 +21,11 @@
 - `BackendAuthClient::registerWithProfile` sends display name and e-mail.
 - Checks: build clean, `ctest` 35/35 (new `launcher_window`, 10 cases),
   Go build/vet/test all packages ok.
-- Not done yet: 3D skin viewer (7.2.4) - the hub slot is a labelled placeholder.
+- 3D skin (7.2.4): `gui/SkinView` paints a blocky walking character with
+  QPainter (perspective projection, painter's-algorithm depth sort, flat
+  shading), 1.6 s cycle, head turn, drag to rotate, colours from the 64x64 skin
+  (sampling, not texture mapping). The `launcher_window` suite grabs it and
+  checks the pixels change with yaw.
 
 ## 2026-12-08 - Launcher GUI foundation + backend preparation (feat/launcher-gui-foundation)
 

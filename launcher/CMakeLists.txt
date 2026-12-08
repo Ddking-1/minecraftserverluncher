@@ -208,6 +208,8 @@ add_test(NAME friendly_error_paths COMMAND test_friendly_error_paths)
 
 add_executable(MinecraftLauncher
     main.cpp
+    gui/SkinView.cpp
+    gui/SkinView.h
     gui/LauncherWindow.cpp
     gui/LauncherWindow.h
     gui/TitleBar.cpp
@@ -509,6 +511,8 @@ set_tests_properties(launcher_gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscr
 # (launch/* tests) plus test_launcher_window's disabled-play case.
 add_executable(test_launcher_window
     tests/test_launcher_window.cpp
+    gui/SkinView.cpp
+    gui/SkinView.h
     gui/LauncherWindow.cpp
     gui/LauncherWindow.h
     gui/TitleBar.cpp

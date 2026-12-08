@@ -15,6 +15,7 @@
 
 #include "core/SettingsStore.h"
 #include "gui/LauncherWindow.h"
+#include "gui/SkinView.h"
 
 class TestLauncherWindow : public QObject
 {
@@ -33,6 +34,7 @@ private slots:
     void hubTierFollowsWidth();
     void playIsDisabledWithoutSession();
     void titleBarHasTheThreeWindowButtons();
+    void skinViewRendersAWalkingCharacter();
 };
 
 void TestLauncherWindow::startsOnTheWelcomeScreen()
@@ -189,6 +191,47 @@ void TestLauncherWindow::titleBarHasTheThreeWindowButtons()
     QVERIFY(window.isMaximized());
     maximize->click();
     QVERIFY(!window.isMaximized());
+}
+
+void TestLauncherWindow::skinViewRendersAWalkingCharacter()
+{
+    LauncherWindow window;
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto *skin = window.findChild<SkinView *>(QStringLiteral("skinStage"));
+    QVERIFY(skin != nullptr);
+    skin->setWalking(false);
+    QVERIFY(!skin->isWalking());
+
+    const float before = skin->walkPhase();
+    skin->advanceAnimation(0.8); // half of the 1.6 s cycle
+    QVERIFY(qAbs(skin->walkPhase() - (before + static_cast<float>(M_PI))) < 0.01f);
+
+    skin->setYawDegrees(35.0f);
+    QCOMPARE(skin->yawDegrees(), 35.0f);
+
+    // The painter really draws the blocky character: the grab has opaque
+    // pixels, and it changes when the model turns.
+    const QImage front = skin->grab().toImage();
+    QVERIFY(!front.isNull());
+    int opaque = 0;
+    for (int y = 0; y < front.height(); ++y) {
+        for (int x = 0; x < front.width(); ++x) {
+            if (front.pixelColor(x, y).alpha() > 0)
+                ++opaque;
+        }
+    }
+    QVERIFY(opaque > 1000);
+
+    skin->setYawDegrees(0.0f);
+    const QImage flat = skin->grab().toImage();
+    const QImage turned = [&]() {
+        skin->setYawDegrees(70.0f);
+        return skin->grab().toImage();
+    }();
+    QVERIFY(flat != turned);
 }
 
 QTEST_MAIN(TestLauncherWindow)

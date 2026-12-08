@@ -2,6 +2,7 @@
 #include "LauncherWindow.h"
 
 #include "AuthView.h"
+#include "SkinView.h"
 #include "TitleBar.h"
 #include "WindowGeometry.h"
 #include "CrashReportDialog.h"
@@ -202,11 +203,9 @@ QWidget *LauncherWindow::buildHub()
     m_nameTag = new QLabel(tr("Játékos"), skinColumn);
     m_nameTag->setObjectName(QStringLiteral("nameTag"));
     m_nameTag->setAlignment(Qt::AlignCenter);
-    m_skinStage = new QLabel(skinColumn);
+    m_skinStage = new SkinView(skinColumn);
     m_skinStage->setObjectName(QStringLiteral("skinStage"));
-    m_skinStage->setAlignment(Qt::AlignCenter);
-    m_skinStage->setFixedSize(140, 220);
-    m_skinStage->setText(tr("3D skin\n(hamarosan)"));
+    m_skinStage->setFixedSize(140, 200);
     m_skinEditButton = new QPushButton(tr("Szerkesztés"), skinColumn);
     m_skinEditButton->setObjectName(QStringLiteral("skinEditButton"));
     m_skinEditButton->setFlat(true);

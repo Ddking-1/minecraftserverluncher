@@ -25,9 +25,10 @@ Elkészült és tesztelt építőelemek (`launcher/gui/`):
 - `ServerConfig` - a 10.2 adatmodell kliensoldali újraellenőrzése (https-only,
   ismeretlen mezők eldobása, verzió-kapu).
 
-Még NINCS bekötve: a 3D skin (7.2.4) hátra van, a hub slotja egyelőre
-címkézett placeholder. A hub (7.2), a beállítás-overlay (7.3), a token
-stylesheet, a régi oldalak törlése és a natív keret nélküli címsáv (5.2) kész.
+Kész: a hub (7.2), a beállítás-overlay (7.3), a token-stylesheet, a régi
+oldalak törlése, a natív keret nélküli címsáv (5.2) és a 3D skin (7.2.4,
+`gui/SkinView`: QPainter-rel vetített, sétáló, forgatható karakter).
+
 > **Forrás:** a felhasználó és az előző tervező asszisztens közötti beszélgetés,
 > időrendben feldolgozva. Minden későbbi felhasználói mondat felülírja a
 > korábbit; ahol ez megtörtént, a dokumentum külön jelzi.

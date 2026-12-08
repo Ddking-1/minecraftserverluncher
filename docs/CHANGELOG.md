@@ -32,9 +32,14 @@
   `launcher_window` (10 cases) covers the entry screen, the removed sidebar,
   the overlay and Esc, theme persistence, admin gating, tier changes, disabled
   play without a session and the three window buttons.
-- Still open: the 3D skin of 7.2.4 (the slot shows a placeholder), and the
-  server-config fetch for banner/theme (the endpoint exists, the window does
-  not consume it yet).
+- The hub's character (7.2.4) is drawn by `gui/SkinView`: six vanilla-proportioned
+  boxes, flat shaded and depth sorted through a small perspective projection,
+  colours sampled from the player's 64x64 skin, 1.6 s walking cycle with
+  counter-swinging arms, a slight head turn and drag-to-rotate. No GL context
+  and no background, so it paints anywhere and can be grabbed in tests.
+- Still open: the server-config fetch for banner/theme (the endpoint exists,
+  the window does not consume it yet) and the skin upload does not yet feed the
+  hub viewer.
 - Checks: `cmake --build .` clean, `ctest` 35/35, `go build ./...`, `go vet
   ./...`, `go test -count=1 ./...` all packages ok.
 

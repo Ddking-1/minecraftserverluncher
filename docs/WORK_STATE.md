@@ -18,7 +18,9 @@ What exists now:
 - Suites: `launcher_gui` (15 cases) and `launcher_window` (10 cases).
 
 Known gaps:
-- 3D skin (7.2.4): the hub shows a labelled placeholder, not a rotatable model.
+- The hub character is a QPainter projection (`gui/SkinView`), not a GL scene;
+  it rotates, walks and reads colours from the skin, but it does not map the
+  texture per face.
 - `GET /api/v1/launcher/config` is not consumed by the window yet; banner,
   server list and theme still come from local instances and the backend URL.
 - Offline mode has no UI switch; it is honoured from the settings file only.
