@@ -4,6 +4,7 @@
 #include "core/FriendlyError.h"
 
 #include <QDebug>
+#include <QCheckBox>
 #include <QFileDialog>
 #include <QFile>
 #include <QFileInfo>
@@ -30,9 +31,25 @@ void CrashReportDialog::buildUi()
     info->setWordWrap(true);
     layout->addWidget(info);
 
+    // Design 7.3.4: what is sent must be visible before sending. The values are
+    // the exact strings the request carries, not a generic description.
+    m_disclosure = new QLabel(this);
+    m_disclosure->setObjectName(QStringLiteral("crashReportDisclosure"));
+    m_disclosure->setWordWrap(true);
+    m_disclosure->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(m_disclosure);
+
     m_messageEdit = new QLineEdit(this);
     m_messageEdit->setPlaceholderText(tr("Opcionális üzenet (mit csináltál?)"));
     layout->addWidget(m_messageEdit);
+
+    m_includeLog = new QCheckBox(tr("A napló csatolása"), this);
+    m_includeLog->setObjectName(QStringLiteral("crashLogIncludeCheck"));
+    m_includeLog->setChecked(true);
+    m_includeLog->setToolTip(
+        tr("Ha kikapcsolod, a jelentés csak a gépnevet, az operációs rendszert és "
+           "az üzenetedet tartalmazza."));
+    layout->addWidget(m_includeLog);
 
     m_logView = new QTextEdit(this);
     m_logView->setReadOnly(true);
@@ -52,6 +69,37 @@ void CrashReportDialog::buildUi()
     connect(m_viewLogsButton, &QPushButton::clicked, this, &CrashReportDialog::onViewLogs);
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::reject);
     connect(m_sendButton, &QPushButton::clicked, this, &CrashReportDialog::onSend);
+    connect(m_includeLog, &QCheckBox::toggled, this, [this](bool on) {
+        m_logView->setEnabled(on);
+        m_viewLogsButton->setEnabled(on);
+        updateDisclosure();
+    });
+    updateDisclosure();
+}
+
+void CrashReportDialog::setMachineInfo(const QString &machine, const QString &os)
+{
+    m_machine = machine.trimmed();
+    m_os = os.trimmed();
+    updateDisclosure();
+}
+
+void CrashReportDialog::updateDisclosure()
+{
+    if (m_disclosure == nullptr)
+        return;
+    const QString machine = m_machine.isEmpty() ? tr("(a gépnév nem olvasható)")
+                                                : m_machine;
+    const QString os = m_os.isEmpty() ? tr("(az operációs rendszer neve nem olvasható)")
+                                      : m_os;
+    QString text = tr("A jelentés elküldi: a gép nevét (%1), az operációs rendszer "
+                      "nevét (%2), az alábbi üzenetet, ha írtál")
+                       .arg(machine, os);
+    if (m_includeLog != nullptr && m_includeLog->isChecked())
+        text += tr(", és az itt látható naplót (a launcher indítási naplójával együtt).");
+    else
+        text += tr(". Napló nélkül küldöd el.");
+    m_disclosure->setText(text);
 }
 
 QString CrashReportDialog::userMessage() const
@@ -61,6 +109,9 @@ QString CrashReportDialog::userMessage() const
 
 QString CrashReportDialog::logText() const
 {
+    // Unchecked means the log is not sent at all, not merely hidden.
+    if (m_includeLog != nullptr && !m_includeLog->isChecked())
+        return QString();
     return m_logView ? m_logView->toPlainText() : QString();
 }
 

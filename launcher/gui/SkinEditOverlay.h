@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include <QImage>
+#include <QString>
+#include <QWidget>
+
+class QFrame;
+class QLabel;
+class QPushButton;
+class QScrollArea;
+class SkinClient;
+class SkinView;
+
+// The account/skin card above the hub (design 7.2.5 with the 7.3 overlay
+// pattern): scrim, one card, X button, Esc, focus into the card. It shows the
+// player name and a 3D preview, validates a local PNG, uploads it through
+// SkinClient and then asks the backend to make it active. The five cached
+// slots are a local shelf: clicking one loads it into the preview, and
+// uploading it again is how the player returns to an earlier skin, because the
+// backend owns the active skin and the approval workflow.
+class SkinEditOverlay : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit SkinEditOverlay(QWidget *parent = nullptr);
+
+    void setPlayerName(const QString &name);
+    void setSlotDirectory(const QString &dir);
+    void setSkinClient(SkinClient *client);
+    void setCurrentSkin(const QImage &image);
+
+    // Offline mode or a signed-out account: the upload path is refused locally
+    // instead of failing at the backend.
+    void setUploadEnabled(bool enabled);
+    [[nodiscard]] bool isUploadEnabled() const;
+
+    void reloadSlots();
+    [[nodiscard]] int slotCount() const;
+    [[nodiscard]] bool isBusy() const;
+
+    void open();
+    void close();
+
+signals:
+    // The new skin is active on the backend (or at least the call succeeded)
+    // and decoded locally, so the hub can paint it.
+    void skinChanged(const QImage &image);
+    void closed();
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+
+private:
+    void chooseFile();
+    void uploadSelected();
+    void finishUpload(bool success, const QString &error);
+    void loadSlot(const QString &path);
+    void updateSlotSelection();
+    void setStatus(const QString &text, bool error);
+    void setBusy(bool busy);
+    void refreshButtons();
+    [[nodiscard]] static QImage headCrop(const QImage &skin);
+
+    QString m_slotDirectory;
+    QString m_selectedFile;
+    QString m_selectedSlotPath;
+    QImage m_currentSkin;
+    SkinClient *m_client = nullptr;
+    bool m_uploadEnabled = false;
+    bool m_busy = false;
+
+    QFrame *m_card = nullptr;
+    QPushButton *m_closeButton = nullptr;
+    QLabel *m_nameLabel = nullptr;
+    SkinView *m_preview = nullptr;
+    QScrollArea *m_scroll = nullptr;
+    QPushButton *m_pickButton = nullptr;
+    QPushButton *m_uploadButton = nullptr;
+    QLabel *m_errorLabel = nullptr;
+    QLabel *m_statusLabel = nullptr;
+    QLabel *m_hintLabel = nullptr;
+    QWidget *m_slotsRow = nullptr;
+};

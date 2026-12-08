@@ -22,11 +22,14 @@ class HubBackdrop;
 class InstanceList;
 class LaunchTask;
 class SessionManager;
+class SkinClient;
+class SkinEditOverlay;
 class SkinPreviewWidget;
 class SkinView;
 class TitleBar;
 class TokenStorage;
 
+class QCheckBox;
 class QFrame;
 class QLabel;
 class QLineEdit;
@@ -38,6 +41,7 @@ class QPushButton;
 class QScrollArea;
 class QSlider;
 class QStackedWidget;
+class QTimer;
 class QVBoxLayout;
 class QWidget;
 
@@ -90,6 +94,26 @@ public:
     // and applies identity without starting any asset download.
     void applyLauncherConfigForTesting(const QByteArray &payload);
 
+    // Skin editor overlay (7.2.5): same scrim/card/focus pattern as settings,
+    // created lazily on first use.
+    [[nodiscard]] bool isSkinEditorOpen() const;
+    void showSkinEditor(bool open);
+    void openSkinEditorForTesting();
+
+    // The local five-slot skin shelf under the app data directory.
+    [[nodiscard]] QString skinSlotDirectory() const;
+
+    // The Launcher card's offline switch; the value is persisted and drives the
+    // auth screen, the launch reasons and the skin upload gate.
+    [[nodiscard]] bool isOfflineMode() const;
+    void setOfflineModeForTesting(bool offline);
+
+    // Test hook for the launch phases: LaunchTask has no progress signals, so a
+    // test needs to enter the "checking", "running" or "failed" state without
+    // starting a JVM. Real launches reach the same states through the task.
+    void setLaunchStateForTesting(bool launching, bool succeeded = false,
+                                  const QString &error = QString());
+
 public slots:
     void onPlayClicked();
     void showUpdateAvailable(const QString &version);
@@ -119,12 +143,19 @@ private slots:
     void onOpenLogClicked();
     void onOpenAdminClicked();
     void onWindowMaximizeRequested();
+    void onOfflineModeToggled(bool offline);
+    void onSkinEditorChanged(const QImage &image);
+    void onLaunchSlow();
 
 private:
     void buildUi();
     QWidget *buildHub();
     void buildSettingsOverlay();
     QWidget *makeSettingsCard(const QString &title, QVBoxLayout **bodyOut, QWidget *parent);
+
+    void ensureSkinEditor();
+    void loadCachedSkin();
+    void applyOfflineMode(bool offline);
 
     void loadSettings();
     bool saveSettings();
@@ -192,6 +223,7 @@ private:
     QLabel *m_nameTag = nullptr;
     QPushButton *m_skinEditButton = nullptr;
     QProgressBar *m_playProgress = nullptr;
+    QLabel *m_launchHintLabel = nullptr;
     QPushButton *m_playButton = nullptr;
     QLabel *m_launchStatusLabel = nullptr;
     QLabel *m_javaStatusLabel = nullptr;
@@ -226,11 +258,13 @@ private:
     QLabel *m_accountLabel = nullptr;
     QPushButton *m_logoutButton = nullptr;
     QPushButton *m_changePasswordButton = nullptr;
+    QPushButton *m_openSkinEditorButton = nullptr;
     SkinPreviewWidget *m_skinPreview = nullptr;
     QLabel *m_versionLabel = nullptr;
     QPushButton *m_checkUpdateButton = nullptr;
     QPushButton *m_crashButton = nullptr;
     QPushButton *m_openLogButton = nullptr;
+    QCheckBox *m_offlineCheck = nullptr;
     QLabel *m_serverSettingsLabel = nullptr;
     QLabel *m_serverConfigLabel = nullptr;
     QLabel *m_serverLinksLabel = nullptr;
@@ -262,4 +296,18 @@ private:
     QPlainTextEdit *m_hiddenLog = nullptr;
     Theme::Mode m_theme = Theme::Mode::Dark;
     bool m_geometryRestored = false;
+
+    // Skin editor overlay, created on first use. The client is shared by the
+    // overlay and never stores a token itself.
+    SkinEditOverlay *m_skinEditor = nullptr;
+    SkinClient *m_skinClient = nullptr;
+    // The decoded skin currently on the stage, so the editor preview opens on
+    // the same image and a cached slot can be re-applied without a download.
+    QImage m_skinImage;
+
+    // Launch phases (8.4): the slow-launch hint starts when the task starts and
+    // is cancelled on success or failure.
+    QTimer *m_slowLaunchTimer = nullptr;
+    bool m_launchSucceeded = false;
+    bool m_launchSlow = false;
 };

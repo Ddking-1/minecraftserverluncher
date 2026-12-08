@@ -38,6 +38,10 @@ public:
     // Abort the running pipeline.
     void abort();
 
+    // Release any child process the pipeline still owns, so closing the
+    // launcher does not terminate the game. Safe to call at any time.
+    void detachRunningProcess();
+
     // Note on signal order: succeeded() means "the game process started". If
     // that process later dies (out of memory or a crash), failed() follows even
     // though the state was already Finished, and state() becomes Failed.
@@ -50,6 +54,9 @@ signals:
     void stateChanged(LaunchTask::State state);
     void succeeded();
     void failed(const QString &reason);
+    // The game process this task started ended on its own. A crash arrives as
+    // failed() instead, so the two cases never both fire.
+    void gameStopped();
 
 private:
     void runNextStep();

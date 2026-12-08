@@ -110,11 +110,30 @@ void LauncherPartLaunch::executeTask()
 
 void LauncherPartLaunch::abort()
 {
+    if (m_detached)
+        return;
     if (m_process) {
         // A user-initiated stop is not a crash: no diagnosis for it.
         m_exitReported = true;
         m_process->kill();
     }
+}
+
+void LauncherPartLaunch::detach()
+{
+    // Quitting the launcher must not take the game down with it (design 8.4:
+    // "Bezárhatod a launchert"). A running QProcess kills its child in its
+    // destructor, so the object is deliberately handed over to no owner: it
+    // lives until the operating system reclaims it when this process exits.
+    // Its signals point at this step, and Qt drops those connections when the
+    // step is destroyed, so the orphan has nothing left to call.
+    if (m_detached || m_process == nullptr)
+        return;
+    m_detached = true;
+    m_exitReported = true; // no diagnosis after the launcher is gone
+    m_process->disconnect(this);
+    m_process->setParent(nullptr);
+    m_process = nullptr;
 }
 
 void LauncherPartLaunch::drainProcessOutput()
@@ -136,8 +155,11 @@ void LauncherPartLaunch::reportProcessExit(int exitCode, QProcess::ExitStatus st
     // Pick up anything the process wrote just before it died.
     drainProcessOutput();
 
-    if (status == QProcess::NormalExit && exitCode == 0)
-        return; // the player closed the game: nothing to report
+    if (status == QProcess::NormalExit && exitCode == 0) {
+        // The player quit the game: back to the idle button.
+        emit gameStopped();
+        return;
+    }
 
     const QString memoryMessage = GameExitDiagnostics::diagnoseExit(
         exitCode, m_outputTail, m_requestedMb, m_totalMb, m_allowedMb);

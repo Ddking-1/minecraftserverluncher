@@ -27,6 +27,7 @@ public:
 
     void executeTask() override;
     void abort() override;
+    void detach() override;
 
     // Pure helpers: exposed so the assembled command line can be regression
     // tested without starting a JVM.
@@ -57,6 +58,9 @@ private:
     MinecraftTargetPtr m_target;
     ResolveLibraries *m_libraries;
     QProcess *m_process = nullptr;
+    // Set by detach(): the process object outlives this step on purpose, so the
+    // game keeps running after the launcher exits.
+    bool m_detached = false;
 
     // Memory facts captured at launch time, used to explain a later exit.
     int m_requestedMb = 0;

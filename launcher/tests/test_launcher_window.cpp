@@ -4,11 +4,16 @@
 // admin card does not exist without permission.
 #include <QtTest>
 
+#include <QBuffer>
+#include <QCheckBox>
+#include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSlider>
@@ -17,7 +22,10 @@
 #include <QTemporaryDir>
 
 #include "core/SettingsStore.h"
+#include "core/SkinSlotStore.h"
+#include "gui/CrashReportDialog.h"
 #include "gui/LauncherWindow.h"
+#include "gui/SkinEditOverlay.h"
 #include "gui/SkinView.h"
 
 class TestLauncherWindow : public QObject
@@ -26,8 +34,16 @@ class TestLauncherWindow : public QObject
 
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
-    void init() { QFile::remove(LauncherWindow::defaultSettingsPath()); }
-    void cleanup() { QFile::remove(LauncherWindow::defaultSettingsPath()); }
+    void init()
+    {
+        QFile::remove(LauncherWindow::defaultSettingsPath());
+        QDir(slotRoot()).removeRecursively();
+    }
+    void cleanup()
+    {
+        QFile::remove(LauncherWindow::defaultSettingsPath());
+        QDir(slotRoot()).removeRecursively();
+    }
 
     void startsOnTheWelcomeScreen();
     void oldSidebarIsGone();
@@ -38,12 +54,27 @@ private slots:
     void playIsDisabledWithoutSession();
     void titleBarHasTheThreeWindowButtons();
     void skinViewRendersAWalkingCharacter();
+    void skinViewDistinguishesClickFromDrag();
+    void skinViewEasesBackAfterIdle();
+    void skinViewTexturesFrontAndBackFace();
+    void skinEditorOpensFromTheHubAndClosesWithEscape();
+    void skinEditorListsCachedSlots();
+    void offlineModeIsPersistedAndGatesTheLaunch();
+    void playButtonPhasesKeepTheSameSize();
     void hubWorksWithoutServerConfig();
     void configTwoServersDriveTheHub();
     void configSingleServerHidesSelector();
     void versionGateHidesTheLaunchButton();
     void validAccentIsAppliedAndRejectedFallsBack();
     void settingsServerCardShowsConfigState();
+    void crashReportListsWhatIsSent();
+
+private:
+    static QString slotRoot()
+    {
+        return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+               + QStringLiteral("/skins");
+    }
 };
 
 namespace {
@@ -78,6 +109,58 @@ QByteArray twoServerPayload()
 }
 
 } // namespace
+
+// A real PNG for the slot shelf and the overlay: the store validates the header
+// and the overlay decodes the file, so a synthetic header is not enough here.
+static QByteArray realPng(int width = 64, int height = 64)
+{
+    QImage image(width, height, QImage::Format_ARGB32);
+    image.fill(QColor(90, 140, 200));
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+// A grey skin with only the head's front and back faces coloured, so the grab
+// can prove which face the camera sees.
+static QImage faceTestSkin()
+{
+    QImage skin(64, 64, QImage::Format_ARGB32);
+    skin.fill(QColor(128, 128, 128));
+    QPainter painter(&skin);
+    painter.fillRect(QRect(8, 8, 8, 8), QColor(220, 30, 30));   // head front
+    painter.fillRect(QRect(24, 8, 8, 8), QColor(30, 30, 220));  // head back
+    painter.end();
+    return skin;
+}
+
+static int countRedPixels(const QImage &image)
+{
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (c.alpha() > 200 && c.red() > 130 && c.green() < 80 && c.blue() < 80)
+                ++count;
+        }
+    }
+    return count;
+}
+
+static int countBluePixels(const QImage &image)
+{
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (c.alpha() > 200 && c.blue() > 130 && c.red() < 80 && c.green() < 80)
+                ++count;
+        }
+    }
+    return count;
+}
 
 void TestLauncherWindow::startsOnTheWelcomeScreen()
 {
@@ -276,6 +359,204 @@ void TestLauncherWindow::skinViewRendersAWalkingCharacter()
     QVERIFY(flat != turned);
 }
 
+void TestLauncherWindow::skinViewDistinguishesClickFromDrag()
+{
+    SkinView skin;
+    skin.setFixedSize(140, 200);
+    skin.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&skin));
+
+    QSignalSpy clicked(&skin, &SkinView::clicked);
+    QTest::mousePress(&skin, Qt::LeftButton, Qt::NoModifier, QPoint(70, 100));
+    QTest::mouseRelease(&skin, Qt::LeftButton, Qt::NoModifier, QPoint(70, 100));
+    QCOMPARE(clicked.count(), 1);
+
+    // A real drag turns the character and must not open the editor.
+    const float before = skin.yawDegrees();
+    QTest::mousePress(&skin, Qt::LeftButton, Qt::NoModifier, QPoint(70, 100));
+    QTest::mouseMove(&skin, QPoint(90, 100));
+    QTest::mouseRelease(&skin, Qt::LeftButton, Qt::NoModifier, QPoint(90, 100));
+    QCOMPARE(clicked.count(), 1);
+    QVERIFY(skin.yawDegrees() > before);
+}
+
+void TestLauncherWindow::skinViewEasesBackAfterIdle()
+{
+    SkinView skin;
+    skin.setWalking(false);
+    skin.setYawDegrees(40.0f);
+
+    // 2.9 s: the countdown has not expired, the angle is untouched.
+    skin.advanceAnimation(2.9);
+    QCOMPARE(skin.yawDegrees(), 40.0f);
+
+    // 0.2 s later the 1.2 s ease has started but is nowhere near done.
+    skin.advanceAnimation(0.2);
+    QVERIFY(skin.yawDegrees() < 40.0f);
+    QVERIFY(skin.yawDegrees() > 35.0f);
+
+    // 1.3 s is enough to finish the ease and park the character at 0.
+    skin.advanceAnimation(1.3);
+    QCOMPARE(skin.yawDegrees(), 0.0f);
+}
+
+void TestLauncherWindow::skinViewTexturesFrontAndBackFace()
+{
+    SkinView skin;
+    skin.setFixedSize(140, 200);
+    skin.setWalking(false);
+    skin.setSkinImage(faceTestSkin());
+    QVERIFY(skin.hasSkinImage());
+    skin.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&skin));
+
+    skin.setYawDegrees(0.0f);
+    const QImage front = skin.grab().toImage();
+    const int frontRed = countRedPixels(front);
+    QVERIFY2(frontRed > 100, "the head's front face must show its red texture");
+    QVERIFY(countRedPixels(front) > countBluePixels(front) * 4);
+
+    skin.setYawDegrees(180.0f);
+    const QImage back = skin.grab().toImage();
+    QVERIFY2(countBluePixels(back) > 100, "turning around must show the blue back face");
+    QVERIFY(countBluePixels(back) > countRedPixels(back) * 4);
+}
+
+void TestLauncherWindow::skinEditorOpensFromTheHubAndClosesWithEscape()
+{
+    LauncherWindow window;
+    window.resize(1024, 576);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QVERIFY(!window.isSkinEditorOpen());
+    auto *skin = window.findChild<SkinView *>(QStringLiteral("skinStage"));
+    QVERIFY(skin != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(skin, "clicked"));
+    QVERIFY(window.isSkinEditorOpen());
+    QVERIFY(window.findChild<QWidget *>(QStringLiteral("skinEditOverlay"))->isVisible());
+
+    // Esc closes the skin editor; the hub stays.
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QVERIFY(!window.isSkinEditorOpen());
+
+    // The settings account card is the second entry point, and Esc unwinds one
+    // layer per press: skin editor first, then settings.
+    window.showSettings(true);
+    QVERIFY(window.findChild<QPushButton *>(QStringLiteral("openSkinEditorButton")) != nullptr);
+    window.openSkinEditorForTesting();
+    QVERIFY(window.isSkinEditorOpen());
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QVERIFY(!window.isSkinEditorOpen());
+    QVERIFY(window.isSettingsOpen());
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QVERIFY(!window.isSettingsOpen());
+}
+
+void TestLauncherWindow::skinEditorListsCachedSlots()
+{
+    LauncherWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QCOMPARE(window.skinSlotDirectory(), slotRoot());
+    SkinSlotStore::Slot slot;
+    QString error;
+    QVERIFY2(SkinSlotStore::add(window.skinSlotDirectory(), realPng(), &slot, &error),
+             qPrintable(error));
+
+    window.openSkinEditorForTesting();
+    auto *editor = window.findChild<SkinEditOverlay *>(QStringLiteral("skinEditOverlay"));
+    QVERIFY(editor != nullptr);
+    QCOMPARE(editor->slotCount(), 1);
+
+    // Uploading is refused locally while signed out, with the honest approval
+    // line still visible.
+    QVERIFY(!editor->isUploadEnabled());
+    window.showSkinEditor(false);
+    QVERIFY(!window.isSkinEditorOpen());
+}
+
+void TestLauncherWindow::offlineModeIsPersistedAndGatesTheLaunch()
+{
+    LauncherWindow window;
+    window.resize(1024, 576);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(!window.isOfflineMode());
+
+    // The Launcher card switch drives the same state and is persisted.
+    auto *check = window.findChild<QCheckBox *>(QStringLiteral("offlineModeCheck"));
+    QVERIFY(check != nullptr);
+    check->click();
+    QVERIFY(window.isOfflineMode());
+    QVERIFY(check->isChecked());
+
+    SettingsStore::Settings stored;
+    QVERIFY(SettingsStore::load(window.settingsPath(), stored));
+    QVERIFY(stored.offlineMode);
+
+    auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
+    QVERIFY(!play->isEnabled());
+    auto *status = window.findChild<QLabel *>(QStringLiteral("launchStatusLabel"));
+    QVERIFY(status->text().contains(QStringLiteral("Offline")));
+
+    // A new window starts offline and the switch shows it.
+    LauncherWindow reloaded;
+    QVERIFY(reloaded.isOfflineMode());
+    QCOMPARE(reloaded.findChild<QCheckBox *>(QStringLiteral("offlineModeCheck"))->isChecked(),
+             true);
+
+    // The test hook round-trips the flag without touching a real session.
+    reloaded.setOfflineModeForTesting(false);
+    QVERIFY(!reloaded.isOfflineMode());
+}
+
+void TestLauncherWindow::playButtonPhasesKeepTheSameSize()
+{
+    LauncherWindow window;
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
+    auto *bar = window.findChild<QProgressBar *>(QStringLiteral("playProgress"));
+    auto *status = window.findChild<QLabel *>(QStringLiteral("launchStatusLabel"));
+    auto *hint = window.findChild<QLabel *>(QStringLiteral("launchHintLabel"));
+    QVERIFY(play != nullptr && bar != nullptr && status != nullptr && hint != nullptr);
+    QCOMPARE(play->text(), QStringLiteral("JÁTÉK INDÍTÁSA"));
+    QVERIFY(hint->isHidden());
+    const QSize idleSize = play->size();
+
+    // Checking: the button stays, the bar appears below it, the size is stable.
+    window.setLaunchStateForTesting(true);
+    QCoreApplication::processEvents();
+    QCOMPARE(play->text(), QStringLiteral("Ellenőrzés…"));
+    QVERIFY(!play->isHidden());
+    QCOMPARE(play->size(), idleSize);
+    QVERIFY(!bar->isHidden());
+
+    // Success: running style, the bar disappears, the column does not jump.
+    window.setLaunchStateForTesting(false, true);
+    QCoreApplication::processEvents();
+    QCOMPARE(play->text(), QStringLiteral("JÁTÉK FUT"));
+    QCOMPARE(status->text(), QStringLiteral("A játék fut. Bezárhatod a launchert."));
+    QCOMPARE(play->property("launchState").toString(), QStringLiteral("running"));
+    QVERIFY(bar->isHidden());
+    QCOMPARE(play->size(), idleSize);
+
+    // Failure: retry label, the error text stays in the status line.
+    window.setLaunchStateForTesting(false, false, QStringLiteral("boom"));
+    QCoreApplication::processEvents();
+    QCOMPARE(play->text(), QStringLiteral("ÚJRAPRÓBÁLÁS"));
+    QVERIFY(status->text().contains(QStringLiteral("boom")));
+    QVERIFY(!play->isEnabled()); // no session in an offscreen test
+
+    window.setLaunchStateForTesting(false);
+    QCOMPARE(play->text(), QStringLiteral("JÁTÉK INDÍTÁSA"));
+    QCOMPARE(play->property("launchState").toString(), QStringLiteral("idle"));
+}
+
 void TestLauncherWindow::hubWorksWithoutServerConfig()
 {
     LauncherWindow window;
@@ -443,6 +724,36 @@ void TestLauncherWindow::settingsServerCardShowsConfigState()
              QStringLiteral("Azonosító: alpha"));
     QVERIFY(links->text().contains(QStringLiteral("Bolt")));
     QVERIFY(backgroundError->isHidden());
+}
+
+void TestLauncherWindow::crashReportListsWhatIsSent()
+{
+    CrashReportDialog dialog{QString()};
+    dialog.setMachineInfo(QStringLiteral("DESKTOP-TEST"), QStringLiteral("Windows 11 Pro"));
+    dialog.setLogText(QStringLiteral("line one\nline two"));
+
+    // The disclosure names the exact values that travel with the request, not
+    // an abstract "system information" (design 7.3.4).
+    auto *disclosure = dialog.findChild<QLabel *>(QStringLiteral("crashReportDisclosure"));
+    QVERIFY(disclosure != nullptr);
+    QVERIFY2(disclosure->text().contains(QStringLiteral("DESKTOP-TEST")),
+             qPrintable(disclosure->text()));
+    QVERIFY(disclosure->text().contains(QStringLiteral("Windows 11 Pro")));
+    QVERIFY(disclosure->text().contains(QStringLiteral("naplót")));
+
+    auto *include = dialog.findChild<QCheckBox *>(QStringLiteral("crashLogIncludeCheck"));
+    QVERIFY(include != nullptr);
+    QVERIFY(include->isChecked());
+    QCOMPARE(dialog.logText(), QStringLiteral("line one\nline two"));
+
+    // Opting out must remove the log from the payload, not just hide it.
+    include->setChecked(false);
+    QVERIFY(dialog.logText().isEmpty());
+    QVERIFY(disclosure->text().contains(QStringLiteral("Napló nélkül")));
+    // The host name and OS are still part of the report even without the log.
+    QVERIFY(disclosure->text().contains(QStringLiteral("DESKTOP-TEST")));
+    QVERIFY(disclosure->text().contains(QStringLiteral("Windows 11 Pro")));
+    QVERIFY(!disclosure->text().contains(QStringLiteral("indítási naplójával")));
 }
 
 QTEST_MAIN(TestLauncherWindow)

@@ -68,6 +68,13 @@ target_include_directories(test_skin_cache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_skin_cache PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME skin_cache COMMAND test_skin_cache)
 
+# The local five-slot skin shelf: validation, dedupe, rotation and the atomic
+# index. Core-only and network-free by design.
+add_executable(test_skin_slots tests/test_skin_slots.cpp core/SkinSlotStore.cpp)
+target_include_directories(test_skin_slots PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_skin_slots PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME skin_slots COMMAND test_skin_slots)
+
 add_executable(test_rotating_logger tests/test_rotating_logger.cpp core/RotatingFileLogger.cpp)
 target_include_directories(test_rotating_logger PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_rotating_logger PRIVATE Qt6::Core Qt6::Test)
@@ -210,6 +217,8 @@ add_executable(MinecraftLauncher
     main.cpp
     gui/SkinView.cpp
     gui/SkinView.h
+    gui/SkinEditOverlay.cpp
+    gui/SkinEditOverlay.h
     gui/LauncherWindow.cpp
     gui/LauncherWindow.h
     gui/TitleBar.cpp
@@ -233,6 +242,8 @@ add_executable(MinecraftLauncher
     core/InstancePersistence.cpp
     core/SkinModel.cpp
     core/SkinCache.cpp
+    core/SkinSlotStore.cpp
+    core/SkinSlotStore.h
     core/SettingsStore.cpp
     core/RotatingFileLogger.cpp
     core/FileIntegrity.cpp
@@ -382,6 +393,7 @@ set(LAUNCHER_TEST_TARGETS
     test_settings_store
     test_mod_scanner
     test_skin_cache
+    test_skin_slots
     test_rotating_logger
     test_update_checker
     test_file_integrity
@@ -522,6 +534,8 @@ add_executable(test_launcher_window
     tests/test_launcher_window.cpp
     gui/SkinView.cpp
     gui/SkinView.h
+    gui/SkinEditOverlay.cpp
+    gui/SkinEditOverlay.h
     gui/LauncherWindow.cpp
     gui/LauncherWindow.h
     gui/TitleBar.cpp
@@ -541,6 +555,7 @@ add_executable(test_launcher_window
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
     core/SkinClient.cpp
+    core/SkinSlotStore.cpp
     core/SettingsStore.cpp
     core/SystemMemory.cpp
     core/FriendlyError.cpp

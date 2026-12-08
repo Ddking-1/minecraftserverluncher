@@ -372,17 +372,23 @@ QPushButton#playButton:disabled {
     background-color: %15;
     color: %10;
 }
+QPushButton#playButton[launchState="running"] {
+    background-color: %15;
+    border: 2px solid %16;
+    color: %1;
+}
 QProgressBar#playProgress {
     background-color: %7;
-    border: 1px solid %3;
-    border-radius: 8px;
-    text-align: center;
-    color: %1;
-    font-size: 13px;
+    border: none;
+    border-radius: 1px;
 }
 QProgressBar#playProgress::chunk {
     background-color: %9;
-    border-radius: 7px;
+    border-radius: 1px;
+}
+QLabel#launchHintLabel {
+    font-size: 11px;
+    color: %5;
 }
 QLabel#launchStatusLabel {
     font-size: 13px;
@@ -558,6 +564,69 @@ QLabel#serverConfigLabel, QLabel#serverLinksLabel {
 QLabel#backgroundErrorLabel {
     font-size: 12px;
     color: %6;
+}
+QWidget#skinEditOverlay {
+    background-color: %19;
+}
+QFrame#skinEditCard {
+    background-color: %2;
+    border: 1px solid %3;
+    border-radius: 14px;
+}
+QLabel#skinEditTitle {
+    font-size: 20px;
+    font-weight: 600;
+    color: %1;
+}
+QLabel#skinEditName {
+    font-size: 12px;
+    color: %5;
+}
+QPushButton#skinEditCloseButton {
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: %4;
+    font-size: 14px;
+}
+QPushButton#skinEditCloseButton:hover {
+    background-color: %7;
+    color: %1;
+}
+QPushButton#skinEditCloseButton:disabled {
+    color: %10;
+}
+QLabel#skinEditError {
+    font-size: 12px;
+    color: %6;
+}
+QLabel#skinEditStatus {
+    font-size: 12px;
+    color: %4;
+}
+QLabel#skinEditHint {
+    font-size: 11px;
+    color: %5;
+}
+QPushButton#skinSlotButton {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 8px;
+    padding: 2px;
+}
+QPushButton#skinSlotButton:hover {
+    border-color: %8;
+}
+QPushButton#skinSlotButton[selected="true"] {
+    border: 2px solid %16;
+    background-color: %17;
+}
+QScrollArea#skinEditScroll {
+    background: transparent;
+    border: none;
+}
+QScrollArea#skinEditScroll > QWidget > QWidget {
+    background: transparent;
 }
 )")
                              .arg(css(p.textPrimary), css(p.surface1), css(p.borderHairline),

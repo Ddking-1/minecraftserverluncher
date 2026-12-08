@@ -3,6 +3,7 @@
 
 #include "AuthView.h"
 #include "HubBackdrop.h"
+#include "SkinEditOverlay.h"
 #include "SkinView.h"
 #include "TitleBar.h"
 #include "WindowGeometry.h"
@@ -13,6 +14,8 @@
 #include "core/FriendlyError.h"
 #include "core/InstanceList.h"
 #include "core/PathDisplay.h"
+#include "core/SkinClient.h"
+#include "core/SkinSlotStore.h"
 #include "core/SystemMemory.h"
 #include "core/Version.h"
 #include "game/JavaDetector.h"
@@ -23,6 +26,7 @@
 #include <QAbstractItemModel>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QCursor>
 #include <QDesktopServices>
@@ -60,6 +64,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTimer>
 #include <QUrl>
 #include <QStyleHints>
 #include <QSysInfo>
@@ -100,6 +105,12 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     , m_javaResolver([] { return JavaDetector::detectJava24(); })
 {
     m_assetManager = new QNetworkAccessManager(this);
+    // 8.4: 8 s after the start the button says the launch is taking longer,
+    // without turning a normal wait into an error.
+    m_slowLaunchTimer = new QTimer(this);
+    m_slowLaunchTimer->setSingleShot(true);
+    m_slowLaunchTimer->setInterval(8000);
+    connect(m_slowLaunchTimer, &QTimer::timeout, this, &LauncherWindow::onLaunchSlow);
     // Frameless, but with the native resize frame kept (spec 5.1, route B):
     // the window manager still owns resize, snap and animations, the client
     // area covers the whole window, and this window draws its own title bar.
@@ -109,6 +120,7 @@ LauncherWindow::LauncherWindow(QWidget *parent)
 
     buildUi();
     loadSettings();
+    loadCachedSkin();
     applyTheme();
     updateAuthUi();
     attemptSessionRestore();
@@ -248,7 +260,7 @@ QWidget *LauncherWindow::buildHub()
     playColumn->setObjectName(QStringLiteral("playColumn"));
     auto *playLayout = new QVBoxLayout(playColumn);
     playLayout->setContentsMargins(0, 0, 0, 0);
-    playLayout->setSpacing(6);
+    playLayout->setSpacing(8);
     playLayout->setAlignment(Qt::AlignHCenter | Qt::AlignBottom);
 
     m_playButton = new QPushButton(tr("JÁTÉK INDÍTÁSA"), playColumn);
@@ -256,12 +268,18 @@ QWidget *LauncherWindow::buildHub()
     m_playButton->setCursor(Qt::PointingHandCursor);
     m_playButton->setMinimumSize(280, 56);
     m_playButton->setMaximumWidth(320);
+    // Under the button: a thin indeterminate bar (8.4). The pipeline emits no
+    // per-step progress, so no percentage is shown and the size never changes.
     m_playProgress = new QProgressBar(playColumn);
     m_playProgress->setObjectName(QStringLiteral("playProgress"));
-    m_playProgress->setRange(0, 100);
-    m_playProgress->setTextVisible(true);
-    m_playProgress->setFixedHeight(56);
+    m_playProgress->setRange(0, 0);
+    m_playProgress->setTextVisible(false);
+    m_playProgress->setFixedHeight(2);
     m_playProgress->hide();
+    m_launchHintLabel = new QLabel(playColumn);
+    m_launchHintLabel->setObjectName(QStringLiteral("launchHintLabel"));
+    m_launchHintLabel->setWordWrap(true);
+    m_launchHintLabel->hide();
     m_launchStatusLabel = new QLabel(playColumn);
     m_launchStatusLabel->setObjectName(QStringLiteral("launchStatusLabel"));
     m_launchStatusLabel->setWordWrap(true);
@@ -272,6 +290,7 @@ QWidget *LauncherWindow::buildHub()
     m_javaStatusLabel->setMaximumWidth(420);
     playLayout->addWidget(m_playButton, 0, Qt::AlignHCenter);
     playLayout->addWidget(m_playProgress, 0, Qt::AlignHCenter);
+    playLayout->addWidget(m_launchHintLabel, 0, Qt::AlignHCenter);
     playLayout->addWidget(m_launchStatusLabel, 0, Qt::AlignHCenter);
     playLayout->addWidget(m_javaStatusLabel, 0, Qt::AlignHCenter);
 
@@ -363,7 +382,8 @@ QWidget *LauncherWindow::buildHub()
     m_hiddenLog->hide();
 
     connect(m_settingsButton, &QPushButton::clicked, this, [this]() { showSettings(true); });
-    connect(m_skinEditButton, &QPushButton::clicked, this, [this]() { showSettings(true); });
+    connect(m_skinEditButton, &QPushButton::clicked, this, [this]() { showSkinEditor(true); });
+    connect(m_skinStage, &SkinView::clicked, this, [this]() { showSkinEditor(true); });
     connect(m_serverMenu, &QMenu::aboutToShow, this, [this]() { populateServerMenu(); });
     connect(newsButton, &QPushButton::clicked, this, &LauncherWindow::onNewsClicked);
     connect(m_updateGateButton, &QPushButton::clicked, this,
@@ -483,12 +503,17 @@ void LauncherWindow::buildSettingsOverlay()
     m_skinPreview = new SkinPreviewWidget(account);
     m_skinPreview->setObjectName(QStringLiteral("skinPreview"));
     m_skinPreview->setAuthClient(m_authClient);
+    m_openSkinEditorButton = new QPushButton(tr("Skin szerkesztése"), account);
+    m_openSkinEditorButton->setObjectName(QStringLiteral("openSkinEditorButton"));
+    m_openSkinEditorButton->setProperty("secondary", true);
+    m_openSkinEditorButton->setCursor(Qt::PointingHandCursor);
     auto *accountRow = new QHBoxLayout();
     m_logoutButton = new QPushButton(tr("Kijelentkezés"), account);
     m_logoutButton->setObjectName(QStringLiteral("logoutButton"));
     m_changePasswordButton = new QPushButton(tr("Jelszó módosítása (web)"), account);
     m_changePasswordButton->setObjectName(QStringLiteral("changePasswordButton"));
     m_changePasswordButton->setProperty("secondary", true);
+    accountRow->addWidget(m_openSkinEditorButton);
     accountRow->addWidget(m_logoutButton);
     accountRow->addWidget(m_changePasswordButton);
     accountRow->addStretch(1);
@@ -502,6 +527,11 @@ void LauncherWindow::buildSettingsOverlay()
     m_versionLabel = new QLabel(
         tr("Verzió: %1").arg(QLatin1String(LauncherVersion::kVersion)), launcher);
     m_versionLabel->setObjectName(QStringLiteral("launcherVersionLabel"));
+    m_offlineCheck = new QCheckBox(tr("Offline mód"), launcher);
+    m_offlineCheck->setObjectName(QStringLiteral("offlineModeCheck"));
+    m_offlineCheck->setCursor(Qt::PointingHandCursor);
+    m_offlineCheck->setToolTip(
+        tr("Offline módban nincs bejelentkezés, játékindítás és skinfeltöltés."));
     auto *launcherRow = new QHBoxLayout();
     m_checkUpdateButton = new QPushButton(tr("Frissítés keresése"), launcher);
     m_checkUpdateButton->setObjectName(QStringLiteral("checkUpdateButton"));
@@ -517,6 +547,7 @@ void LauncherWindow::buildSettingsOverlay()
     launcherRow->addWidget(m_openLogButton);
     launcherRow->addStretch(1);
     body->addWidget(m_versionLabel);
+    body->addWidget(m_offlineCheck);
     body->addLayout(launcherRow);
     contentLayout->addWidget(launcher);
 
@@ -589,6 +620,7 @@ void LauncherWindow::buildSettingsOverlay()
     connect(m_backendUrlEdit, &QLineEdit::returnPressed, this, &LauncherWindow::onSaveBackendUrl);
     connect(m_skinPreview, &SkinPreviewWidget::skinUploadFinished,
             this, &LauncherWindow::onSkinUploadFinished);
+    connect(m_offlineCheck, &QCheckBox::toggled, this, &LauncherWindow::onOfflineModeToggled);
 }
 
 void LauncherWindow::loadSettings()
@@ -597,6 +629,10 @@ void LauncherWindow::loadSettings()
     m_settings = SettingsStore::load(m_settingsPath, loaded) ? loaded : SettingsStore::defaults();
     m_theme = Theme::modeFromName(m_settings.theme);
     m_offline = m_settings.offlineMode;
+    if (m_offlineCheck != nullptr) {
+        QSignalBlocker blocker(m_offlineCheck);
+        m_offlineCheck->setChecked(m_offline);
+    }
 
     const int allowed = SystemMemory::allowedMaxMb();
     m_settings.maxMemoryMb = SystemMemory::clampToAllowed(m_settings.maxMemoryMb, allowed);
@@ -651,6 +687,13 @@ void LauncherWindow::applyTheme()
         m_authView->setThemeMode(m_theme);
     if (m_backdrop != nullptr)
         m_backdrop->setMode(m_theme);
+    if (m_skinStage != nullptr) {
+        // Hover hairline from the text token, kept translucent so the skin art
+        // stays the focus (7.2.4).
+        QColor outline = palette.textPrimary;
+        outline.setAlpha(56);
+        m_skinStage->setOutlineColor(outline);
+    }
     if (m_themeDarkButton != nullptr) {
         m_themeDarkButton->setChecked(m_theme == Theme::Mode::Dark);
         m_themeLightButton->setChecked(m_theme == Theme::Mode::Light);
@@ -755,6 +798,121 @@ void LauncherWindow::showSettings(bool open)
     }
 }
 
+bool LauncherWindow::isSkinEditorOpen() const
+{
+    return m_skinEditor != nullptr && m_skinEditor->isVisible();
+}
+
+QString LauncherWindow::skinSlotDirectory() const
+{
+    return appDataDirectory() + QStringLiteral("/skins");
+}
+
+void LauncherWindow::ensureSkinEditor()
+{
+    if (m_skinEditor != nullptr)
+        return;
+    if (m_skinClient == nullptr)
+        m_skinClient = new SkinClient(m_authClient, this);
+    QWidget *host = centralWidget() != nullptr ? centralWidget() : this;
+    m_skinEditor = new SkinEditOverlay(host);
+    m_skinEditor->setSkinClient(m_skinClient);
+    m_skinEditor->setSlotDirectory(skinSlotDirectory());
+    connect(m_skinEditor, &SkinEditOverlay::skinChanged, this,
+            &LauncherWindow::onSkinEditorChanged);
+    connect(m_skinEditor, &SkinEditOverlay::closed, this, [this]() {
+        if (m_skinEditButton != nullptr && m_skinEditButton->isVisible())
+            m_skinEditButton->setFocus(Qt::OtherFocusReason);
+    });
+}
+
+void LauncherWindow::showSkinEditor(bool open)
+{
+    if (open) {
+        ensureSkinEditor();
+        if (m_skinEditor == nullptr)
+            return;
+        m_skinEditor->setPlayerName(m_nameTag != nullptr ? m_nameTag->text() : QString());
+        m_skinEditor->setUploadEnabled(isLoggedIn() && !m_offline);
+        if (!m_skinImage.isNull())
+            m_skinEditor->setCurrentSkin(m_skinImage);
+        m_skinEditor->setGeometry(centralWidget() != nullptr ? centralWidget()->rect()
+                                                             : rect());
+        m_skinEditor->open();
+        return;
+    }
+    if (m_skinEditor != nullptr)
+        m_skinEditor->close();
+}
+
+void LauncherWindow::openSkinEditorForTesting()
+{
+    showSkinEditor(true);
+}
+
+void LauncherWindow::loadCachedSkin()
+{
+    if (m_skinStage == nullptr)
+        return;
+    const QList<SkinSlotStore::Slot> cached = SkinSlotStore::list(skinSlotDirectory());
+    for (const SkinSlotStore::Slot &slot : cached) {
+        const QImage image(slot.path);
+        if (image.isNull())
+            continue;
+        m_skinImage = image;
+        m_skinStage->setSkinImage(image);
+        return;
+    }
+}
+
+void LauncherWindow::onSkinEditorChanged(const QImage &image)
+{
+    if (image.isNull())
+        return;
+    m_skinImage = image;
+    if (m_skinStage != nullptr)
+        m_skinStage->setSkinImage(image);
+}
+
+void LauncherWindow::applyOfflineMode(bool offline)
+{
+    m_offline = offline;
+    m_settings.offlineMode = offline;
+    if (m_offlineCheck != nullptr) {
+        QSignalBlocker blocker(m_offlineCheck);
+        m_offlineCheck->setChecked(offline);
+    }
+    // Re-derives the auth screen, the skin preview gate and every launch reason
+    // from the one flag, so the switch cannot disagree with the button.
+    updateAuthUi();
+    refreshLaunchUi();
+    if (m_skinEditor != nullptr)
+        m_skinEditor->setUploadEnabled(isLoggedIn() && !offline);
+}
+
+void LauncherWindow::onOfflineModeToggled(bool offline)
+{
+    applyOfflineMode(offline);
+    (void)saveSettings();
+}
+
+bool LauncherWindow::isOfflineMode() const
+{
+    return m_offline;
+}
+
+void LauncherWindow::setOfflineModeForTesting(bool offline)
+{
+    applyOfflineMode(offline);
+    (void)saveSettings();
+}
+
+void LauncherWindow::onLaunchSlow()
+{
+    m_launchSlow = true;
+    refreshLaunchUi();
+}
+
 bool LauncherWindow::adminCardExists() const
 {
     return m_adminCard != nullptr;
@@ -764,6 +922,16 @@ void LauncherWindow::setAdminForTesting(bool admin)
 {
     m_admin = admin;
     updateAuthUi();
+}
+
+void LauncherWindow::setLaunchStateForTesting(bool launching, bool succeeded,
+                                              const QString &error)
+{
+    m_launching = launching;
+    m_launchSucceeded = !launching && succeeded;
+    m_launchSlow = false;
+    m_lastLaunchError = error;
+    refreshLaunchUi();
 }
 
 void LauncherWindow::updateAuthUi()
@@ -786,6 +954,8 @@ void LauncherWindow::updateAuthUi()
         m_logoutButton->setEnabled(loggedIn && !m_busy);
     if (m_skinPreview != nullptr)
         m_skinPreview->setEnabled(loggedIn && !m_offline);
+    if (m_skinEditor != nullptr)
+        m_skinEditor->setUploadEnabled(loggedIn && !m_offline);
     if (m_accountLabel != nullptr) {
         m_accountLabel->setText(loggedIn
             ? tr("Bejelentkezve: %1").arg(m_displayName.isEmpty() ? session->username
@@ -1053,11 +1223,25 @@ void LauncherWindow::onNewsClicked()
 void LauncherWindow::onCrashReportClicked()
 {
     CrashReportDialog dialog(m_authClient ? m_authClient->backendUrl() : QString(), this);
+    // The same strings go into the request and into the disclosure above the
+    // log, so the dialog cannot describe something other than what it sends.
+    const QString machine = QSysInfo::machineHostName();
+    const QString os = QSysInfo::prettyProductName();
+    dialog.setMachineInfo(machine, os);
+
+    QString crashLog;
     QFile file(appDataDirectory() + QStringLiteral("/crash.log"));
     if (file.open(QIODevice::ReadOnly | QIODevice::Text))
-        dialog.setLogText(QString::fromUtf8(file.read(8 * 1024 * 1024)));
+        crashLog = QString::fromUtf8(file.read(8 * 1024 * 1024));
+    // The launch log is part of the report; showing it here is what makes the
+    // "this is what we send" line true.
+    const QString shownLog = m_launchLog.isEmpty()
+                                 ? crashLog
+                                 : m_launchLog + QLatin1Char('\n') + crashLog;
+    dialog.setLogText(shownLog);
+
     connect(&dialog, &CrashReportDialog::sendRequested, this,
-            [this](const QString &message, const QString &logs) {
+            [this, machine, os](const QString &message, const QString &logs) {
                 const AuthSessionPtr session = m_sessions ? m_sessions->currentSession()
                                                           : AuthSessionPtr();
                 if (session == nullptr || m_authClient->backendUrl().isEmpty()) {
@@ -1073,10 +1257,9 @@ void LauncherWindow::onCrashReportClicked()
                                      "Bearer " + session->access_token.toUtf8());
                 QJsonObject object;
                 object[QStringLiteral("message")] = message.left(4000);
-                object[QStringLiteral("logs")] =
-                    (m_launchLog + QLatin1Char('\n') + logs).left(256 * 1024);
-                object[QStringLiteral("machine")] = QSysInfo::machineHostName();
-                object[QStringLiteral("os")] = QSysInfo::prettyProductName();
+                object[QStringLiteral("logs")] = logs.left(256 * 1024);
+                object[QStringLiteral("machine")] = machine;
+                object[QStringLiteral("os")] = os;
                 QNetworkReply *reply =
                     manager->post(request, QJsonDocument(object).toJson());
                 connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -1542,7 +1725,7 @@ void LauncherWindow::applyUpdateGate()
         m_updateGate->hide();
     }
     if (m_playButton != nullptr)
-        m_playButton->setVisible(!required && !m_launching);
+        m_playButton->setVisible(!required);
 }
 
 void LauncherWindow::syncHubOverlays()
@@ -1597,12 +1780,39 @@ void LauncherWindow::refreshLaunchUi()
 {
     if (m_playButton == nullptr)
         return;
+
     const BaseInstance *instance = selectedInstance();
+    const ServerConfig::Server *server = activeServer();
+    const QString idleLabel = server != nullptr && !server->playButton.label.isEmpty()
+                                  ? server->playButton.label
+                                  : tr("JÁTÉK INDÍTÁSA");
+
+    // One eligibility rule for both the idle button and the retry button, so a
+    // failed launch can only be retried when the real preconditions hold.
+    const bool canStart = !isUpdateRequired() && !m_offline && isLoggedIn()
+                          && instance != nullptr && !m_javaPath.isEmpty();
+
+    QString label = idleLabel;
     QString reason;
     QString state = QStringLiteral("idle");
+    bool enabled = false;
+    bool runningStyle = false;
+
     if (m_launching) {
-        reason = tr("Indítás folyamatban…");
-        state = QStringLiteral("running");
+        // The pipeline has no step progress yet, so the phase stays at
+        // "Ellenőrzés…" with an indeterminate 2 lp bar instead of inventing a
+        // percentage.
+        label = tr("Ellenőrzés…");
+        reason = tr("Ellenőrzés…");
+    } else if (m_launchSucceeded) {
+        label = tr("JÁTÉK FUT");
+        reason = tr("A játék fut. Bezárhatod a launchert.");
+        runningStyle = true;
+    } else if (!m_lastLaunchError.isEmpty()) {
+        label = tr("ÚJRAPRÓBÁLÁS");
+        reason = m_lastLaunchError;
+        state = QStringLiteral("error");
+        enabled = canStart;
     } else if (m_offline) {
         reason = tr("Offline módban nem indítható játék.");
         state = QStringLiteral("error");
@@ -1617,18 +1827,26 @@ void LauncherWindow::refreshLaunchUi()
     } else if (m_javaPath.isEmpty()) {
         reason = tr("Nem található Java 21 vagy újabb, ezért a játék nem indítható.");
         state = QStringLiteral("error");
-    } else if (!m_lastLaunchError.isEmpty()) {
-        reason = m_lastLaunchError;
-        state = QStringLiteral("error");
     } else {
         reason = tr("Kész az indításra: %1").arg(instance->name());
+        enabled = canStart;
     }
 
-    const bool enabled = !m_launching && !m_javaPath.isEmpty() && instance != nullptr
-                         && isLoggedIn() && !m_offline;
+    m_playButton->setText(label);
     m_playButton->setEnabled(enabled);
-    m_playButton->setVisible(!m_launching && !isUpdateRequired());
+    // 8.4 keeps the button in place: it stays visible through the checking
+    // phase and only the update gate replaces it.
+    m_playButton->setVisible(!isUpdateRequired());
+    m_playButton->setProperty("launchState",
+                              runningStyle ? QStringLiteral("running")
+                                           : QStringLiteral("idle"));
+    m_playButton->style()->unpolish(m_playButton);
+    m_playButton->style()->polish(m_playButton);
+
     m_playProgress->setVisible(m_launching);
+    m_launchHintLabel->setText(tr("Ez tovább tart a szokásosnál."));
+    m_launchHintLabel->setVisible(m_launching && m_launchSlow);
+
     m_launchStatusLabel->setText(reason);
     m_launchStatusLabel->setProperty("state", state);
     m_launchStatusLabel->style()->unpolish(m_launchStatusLabel);
@@ -1686,6 +1904,8 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     persistJavaPath(instance, m_javaPath);
 
     m_launching = true;
+    m_launchSucceeded = false;
+    m_launchSlow = false;
     m_lastLaunchError.clear();
     m_launchLog.clear();
     m_playProgress->setValue(0);
@@ -1707,21 +1927,43 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     connect(m_launchTask, &LaunchTask::succeeded, this, [this]() {
         appendLaunchLog(tr("A játék elindult."));
         m_launching = false;
+        m_launchSucceeded = true;
+        m_launchSlow = false;
+        if (m_slowLaunchTimer != nullptr)
+            m_slowLaunchTimer->stop();
+        // The task is NOT destroyed here: it owns the QProcess, and a QProcess
+        // destructor kills the running game. It stays alive until the player
+        // quits the game (gameStopped) or the launcher exits (detach).
+        refreshLaunchUi();
+        showStatus(tr("A játék elindult."));
+    });
+    connect(m_launchTask, &LaunchTask::gameStopped, this, [this]() {
+        appendLaunchLog(tr("A játék bezárult."));
+        m_launching = false;
+        m_launchSucceeded = false;
+        m_launchSlow = false;
+        if (m_slowLaunchTimer != nullptr)
+            m_slowLaunchTimer->stop();
         if (m_launchTask != nullptr)
             m_launchTask->deleteLater();
         m_launchTask = nullptr;
         refreshLaunchUi();
-        showStatus(tr("A játék elindult."));
     });
     connect(m_launchTask, &LaunchTask::failed, this, [this](const QString &reason) {
         appendLaunchLog(reason);
         showLaunchFailure(reason);
         m_launching = false;
+        m_launchSucceeded = false;
+        m_launchSlow = false;
+        if (m_slowLaunchTimer != nullptr)
+            m_slowLaunchTimer->stop();
         if (m_launchTask != nullptr)
             m_launchTask->deleteLater();
         m_launchTask = nullptr;
         refreshLaunchUi();
     });
+    if (m_slowLaunchTimer != nullptr)
+        m_slowLaunchTimer->start();
     m_launchTask->start();
 }
 
@@ -1756,10 +1998,10 @@ void LauncherWindow::applyTier()
                                ? QSize(200, 48)
                                : (m_tier == Tier::Wide ? QSize(320, 60) : QSize(280, 56));
     m_playButton->setMinimumSize(playSize);
-    m_playProgress->setFixedHeight(playSize.height());
-    m_playProgress->setMinimumWidth(playSize.width());
-    m_playProgress->setMaximumWidth(m_tier == Tier::Compact ? qMax(200, w * 60 / 100)
-                                                            : playSize.width());
+    // 8.4: the bar is a 2 lp indeterminate line directly below the button and
+    // never takes the button's height or changes the column's layout.
+    m_playProgress->setFixedHeight(2);
+    m_playProgress->setFixedWidth(playSize.width());
 
     // Identity sizes per tier: banner height, selector width, link button text.
     m_serverButton->setMaximumWidth(m_tier == Tier::Compact ? QWIDGETSIZE_MAX : 320);
@@ -1859,6 +2101,10 @@ void LauncherWindow::onWindowMaximizeRequested()
 
 void LauncherWindow::closeEvent(QCloseEvent *event)
 {
+    // Closing the launcher must not close the game (design 8.4). The running
+    // process is released before this window and its children are destroyed.
+    if (m_launchTask != nullptr)
+        m_launchTask->detachRunningProcess();
     rememberWindowGeometry();
     m_settings.theme = Theme::modeName(m_theme);
     (void)SettingsStore::save(m_settingsPath, m_settings);
@@ -1870,6 +2116,8 @@ void LauncherWindow::resizeEvent(QResizeEvent *event)
     QMainWindow::resizeEvent(event);
     if (m_overlay != nullptr && centralWidget() != nullptr)
         m_overlay->setGeometry(centralWidget()->rect());
+    if (m_skinEditor != nullptr && m_skinEditor->isVisible() && centralWidget() != nullptr)
+        m_skinEditor->setGeometry(centralWidget()->rect());
     applyTier();
     syncHubOverlays();
 }
@@ -1892,6 +2140,12 @@ void LauncherWindow::showEvent(QShowEvent *event)
 
 void LauncherWindow::keyPressEvent(QKeyEvent *event)
 {
+    // Esc closes the topmost layer only: the skin editor sits above settings.
+    if (event->key() == Qt::Key_Escape && isSkinEditorOpen()) {
+        showSkinEditor(false);
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape && isSettingsOpen()) {
         showSettings(false);
         event->accept();
