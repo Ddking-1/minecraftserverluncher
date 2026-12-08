@@ -2163,3 +2163,17 @@ Manual user action: None.
 - Checks: `./gradlew clean build` in `velocity/`, JDK 25, `BUILD SUCCESSFUL`, 11/11 tests PASSED.
 - Not done: mid-session ban re-check, double-timeout collapse, distinct "Proxy not configured" message (still in the task brief).
 - Branch: fix/velocity-plugin-hardening.
+
+## 2026-12-08 - Local development backend for launcher testing (feat/launcher-gui-foundation)
+- Added `tools/dev-backend/server.mjs` + README: a dev-only Node mock of the
+  launcher HTTP contract, bound to 127.0.0.1:8787, in-memory, no dependencies.
+- Covers auth (register/login/refresh/logout), account/me, launcher/config,
+  news, capabilities, updates/manifest, crash-reports and skin-files (multipart
+  upload, avatar, active, delete).
+- Seeded account `teszt` / `Teszt1234`; the launcher config on this machine was
+  pointed at the mock. No C++ change and no auth bypass in the launcher.
+- Verified over HTTP on the running mock: token issue/rotation, 401 on a wrong
+  password, config/news fetch, PNG upload and avatar. The running launcher
+  fetched the config and rendered the login card with the server accent.
+- Checks: `node --check`; live endpoint smoke test; existing CTest unchanged.
+- Branch: feat/launcher-gui-foundation.

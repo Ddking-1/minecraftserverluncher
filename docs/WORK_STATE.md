@@ -1818,3 +1818,25 @@ Known limits:
 - Headless worker startup (`opencode run --model freecode/free`) still fails on this machine with `Database is not empty and has no session table`. Workers therefore start in a separate interactive `freecode` window. The opencode.db was not touched.
 
 Next step: none for this task. If headless workers are wanted later, that is a separate task and should first determine whether the opencode database is corrupt or on an older schema.
+
+## 2026-12-08 - Local development backend for the launcher (feat/launcher-gui-foundation)
+
+Status: GREEN for the launcher GUI flow; the mock was verified live and the running launcher uses it.
+
+- Added `tools/dev-backend/server.mjs` and `tools/dev-backend/README.md`: a Node
+  built-ins-only mock of the launcher HTTP contract, bound to `127.0.0.1:8787`.
+- Implements register/login/refresh/logout/logout-all, account/me,
+  launcher/config, news, capabilities, updates/manifest, crash-reports, and the
+  skin-files family (multipart PNG upload, avatar, active, delete).
+- Seeds `teszt` / `Teszt1234`; state is in-memory by design.
+- On this machine `launcher.json` now points at `http://127.0.0.1:8787`. That file
+  lives outside git. No C++ change and no credential bypass were added.
+- Verified live: login 200 with tokens, account/me 200, config 200, news 200,
+  refresh rotates both tokens, wrong password 401, 64x64 PNG multipart upload
+  201, avatar 200, active 200, logout 200. The running launcher fetched the
+  config and rendered the login card with the server accent.
+- Checks: `node --check tools/dev-backend/server.mjs`; the endpoint smoke tests
+  above; the existing CTest suite is unchanged.
+- Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
+  opaque unsigned tokens, loopback only, state lost on restart.
+- Branch: feat/launcher-gui-foundation.

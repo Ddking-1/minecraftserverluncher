@@ -1483,3 +1483,11 @@ Owner: hostile-tester review of F2, F3, F5, F6, F7, F10.
 ## 2026-11-21
 - Responsive audit of admin panel across mobile/tablet/desktop/folded breakpoints: no page-level horizontal scroll; modals scroll within viewport.
 - Fixed overlay stacking: cookie-consent host z-index lowered below modal backdrop and toasts.
+
+## 2026-12-08 - Local development backend for launcher testing
+- Added a dev-only Node mock backend under `tools/dev-backend/` covering the
+  launcher HTTP contract (auth, account, config, news, skins, crash reports).
+- Seeded account `teszt` / `Teszt1234`; documented the launcher config and the
+  tool's limits.
+- Updated `docs/AI_CONTEXT.md` to the current wired launcher state and recorded
+  the tool in `docs/WORK_STATE.md` and `docs/PROGRESS.md`.

@@ -677,10 +677,20 @@ existing idempotent migration; registration validates them, refuses disposable
 domains and duplicate e-mails; login resolves an identifier containing `@` as
 an e-mail; `/api/v1/account/me` returns both plus an `admin` presentation flag.
 
-**Important state:** the new screens are NOT wired into `MainWindow` yet. The
-running launcher still shows the sidebar shell with the old `#3F8F6E` accent
-(3.9:1 with white text). Next task: build the hub (7.2) and the settings overlay
-(7.3), apply the token stylesheet, then delete the old pages and their
-page-shaped tests; afterwards the frameless title bar (5.2) and 3D skin (7.2.4).
-CTest is 37/37 (new `launcher_gui` suite, 15 cases). Go: build, vet and
-`go test -count=1 ./...` are green.
+**Current state (2026-12-08):** the redesign is wired end to end through
+`LauncherWindow`, not the old `MainWindow` shell: the frameless title bar, the
+hub (7.2), the settings overlay (7.3), the 3D skin stage and the skin editor
+(`SkinEditOverlay`, `SkinSlotStore`) are live. The launch button runs the real
+`LaunchTask` pipeline and keeps the game process alive after `succeeded()` by
+detaching it (`gameStopped()`). The build is warning-free and CTest is 36/36
+(`launcher_window`, `launcher_gui`, `skin_slots`, ...). Go: build, vet and
+`go test -count=1 ./...` are green on a machine with the Go toolchain.
+
+**Local development backend (dev-only):** `tools/dev-backend/server.mjs` is a
+Node built-ins-only mock of the launcher HTTP contract (auth, account, launcher
+config, news, skins, crash reports), bound to `127.0.0.1:8787`. It exists because
+this machine has no Go toolchain, so the real `server/` cannot be started
+locally. It is not product code and the launcher has no auth bypass; the mock is
+the authority that accepts the login. Seeded account: `teszt` / `Teszt1234`
+(override with `DEV_BACKEND_SEED_*`). State is in-memory and resets on restart.
+See `tools/dev-backend/README.md`.

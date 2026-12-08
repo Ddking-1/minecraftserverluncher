@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Local development backend for the launcher.
+//
+// This is a developer tool, not a product component. It exists so the launcher
+// can be exercised end to end on a machine that has no Go toolchain and no
+// running real backend. It implements the subset of the HTTP contract the
+// launcher uses, with the same response shapes as server/api.
+//
+// Hard rules:
+//   - bind 127.0.0.1 only, never 0.0.0.0
+//   - in-memory state only, reset on every start
+//   - no production credentials, no real user data
+//   - the launcher itself has no bypass; this server is the thing that says yes
+//
+// Run: node tools/dev-backend/server.mjs
+// Env: DEV_BACKEND_PORT (default 8787), DEV_BACKEND_SEED_USER,
+//      DEV_BACKEND_SEED_PASSWORD, DEV_BACKEND_SEED_DISPLAY_NAME
+
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+const HOST = '127.0.0.1';
+const PORT = Number.parseInt(process.env.DEV_BACKEND_PORT ?? '8787', 10);
+const SEED_USER = process.env.DEV_BACKEND_SEED_USER ?? 'teszt';
+const SEED_PASSWORD = process.env.DEV_BACKEND_SEED_PASSWORD ?? 'Teszt1234';
+const SEED_DISPLAY_NAME = process.env.DEV_BACKEND_SEED_DISPLAY_NAME ?? 'Teszt Jatekos';
+
+const ACCESS_TTL_SECONDS = 3600;
+const REFRESH_TTL_SECONDS = 30 * 24 * 3600;
+const MAX_BODY_BYTES = 1024 * 1024; // matches the backend's 1 MiB JSON limit
+const MAX_SKIN_BYTES = 100 * 1024;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const USERNAME_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
+
+/** @type {Map<number, any>} */
+const accounts = new Map();
+/** @type {Map<string, number>} */
+const accountsByName = new Map();
+/** @type {Map<string, number>} */
+const accountsByEmail = new Map();
+/** @type {Map<string, any>} */
+const sessions = new Map();
+/** @type {Map<string, string>} */
+const accessIndex = new Map();
+/** @type {Map<string, string>} */
+const refreshIndex = new Map();
+/** @type {Map<string, {accountId: number, bytes: Buffer}>} */
+const skins = new Map();
+/** @type {Array<{id: string, accountId: number, message: string, os: string, machine: string, at: string}>} */
+const crashReports = [];
+
+let nextAccountId = 1;
+
+function hashPassword(password) {
+    const salt = crypto.randomBytes(16);
+    const derived = crypto.scryptSync(password, salt, 32);
+    return `${salt.toString('hex')}:${derived.toString('hex')}`;
+}
+
+function verifyPassword(password, stored) {
+    const [saltHex, hashHex] = String(stored).split(':');
+    if (!saltHex || !hashHex) return false;
+    const expected = Buffer.from(hashHex, 'hex');
+    const actual = crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function createAccount({ username, password, displayName, email, admin = false }) {
+    const id = nextAccountId++;
+    const account = {
+        id,
+        username,
+        usernameLower: username.toLowerCase(),
+        displayName: displayName || username,
+        email: (email || '').trim().toLowerCase(),
+        passwordHash: hashPassword(password),
+        admin,
+        createdAt: new Date().toISOString(),
+        activeSkinId: '',
+    };
+    accounts.set(id, account);
+    accountsByName.set(account.usernameLower, id);
+    if (account.email) accountsByEmail.set(account.email, id);
+    return account;
+}
+
+function issueSession(accountId) {
+    const sid = crypto.randomUUID();
+    const accessToken = crypto.randomBytes(32).toString('base64url');
+    const refreshToken = crypto.randomBytes(32).toString('base64url');
+    const now = Date.now();
+    sessions.set(sid, {
+        id: sid,
+        accountId,
+        accessToken,
+        refreshToken,
+        accessExpiresAt: now + ACCESS_TTL_SECONDS * 1000,
+        refreshExpiresAt: now + REFRESH_TTL_SECONDS * 1000,
+    });
+    accessIndex.set(accessToken, sid);
+    refreshIndex.set(refreshToken, sid);
+    return { access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: ACCESS_TTL_SECONDS };
+}
+
+function dropSession(sid) {
+    const session = sessions.get(sid);
+    if (!session) return;
+    sessions.delete(sid);
+    accessIndex.delete(session.accessToken);
+    refreshIndex.delete(session.refreshToken);
+}
+
+function bearerSession(req) {
+    const header = req.headers.authorization ?? '';
+    const match = /^Bearer (.+)$/.exec(header);
+    if (!match) return null;
+    const sid = accessIndex.get(match[1]);
+    if (!sid) return null;
+    const session = sessions.get(sid);
+    if (!session || session.accessExpiresAt < Date.now()) return null;
+    return session;
+}
+
+function findAccountByIdentifier(identifier) {
+    const needle = String(identifier || '').trim().toLowerCase();
+    if (!needle) return null;
+    const byName = accountsByName.get(needle);
+    if (byName !== undefined) return accounts.get(byName);
+    const byEmail = accountsByEmail.get(needle);
+    if (byEmail !== undefined) return accounts.get(byEmail);
+    return null;
+}
+
+function readBody(req, limit = MAX_BODY_BYTES) {
+    return new Promise((resolve, reject) => {
+        let size = 0;
+        const chunks = [];
+        req.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > limit) {
+                reject(new Error('request body too large'));
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on('end', () => resolve(Buffer.concat(chunks)));
+        req.on('error', reject);
+    });
+}
+
+function sendJson(res, status, payload, extraHeaders = {}) {
+    const body = Buffer.from(JSON.stringify(payload));
+    res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': body.length,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        ...extraHeaders,
+    });
+    res.end(body);
+}
+
+function sendError(res, status, message) {
+    sendJson(res, status, { error: message });
+}
+
+function sendPng(res, bytes) {
+    res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Content-Length': bytes.length,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(bytes);
+}
+
+function readJsonBody(req) {
+    return readBody(req).then((raw) => {
+        if (raw.length === 0) return {};
+        try {
+            return JSON.parse(raw.toString('utf8'));
+        } catch {
+            return null;
+        }
+    });
+}
+
+function extractMultipartFile(buffer, contentType) {
+    const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
+    if (!match) return null;
+    const boundary = match[1] || match[2];
+    const delimiter = Buffer.from(`--${boundary}`);
+    let index = buffer.indexOf(delimiter);
+    while (index !== -1) {
+        const next = buffer.indexOf(delimiter, index + delimiter.length);
+        if (next === -1) break;
+        const part = buffer.subarray(index + delimiter.length, next);
+        const headerEnd = part.indexOf('\r\n\r\n');
+        if (headerEnd !== -1) {
+            const headers = part.subarray(0, headerEnd).toString('utf8');
+            if (/name="skin"/i.test(headers)) {
+                let data = part.subarray(headerEnd + 4);
+                if (data.length >= 2 && data.subarray(data.length - 2).toString('latin1') === '\r\n') {
+                    data = data.subarray(0, data.length - 2);
+                }
+                return Buffer.from(data);
+            }
+        }
+        index = next;
+    }
+    return null;
+}
+
+function validateSkinPng(bytes) {
+    if (!bytes || bytes.length === 0) return 'empty skin file';
+    if (bytes.length > MAX_SKIN_BYTES) return 'skin file is too large';
+    if (bytes.length < 33 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return 'skin must be a PNG';
+    if (bytes.subarray(12, 16).toString('latin1') !== 'IHDR') return 'skin PNG is malformed';
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    const validSize = (width === 64 && height === 64) || (width === 64 && height === 32);
+    if (!validSize) return 'skin must be 64x64 or 64x32';
+    return null;
+}
+
+function launcherConfig() {
+    return {
+        servers: [
+            {
+                id: 'local-dev',
+                display_name: 'Helyi Fejlesztoi Szerver',
+                background: { blur: 16, scrim: 72, vignette: false },
+                theme: { accent_fill: '#276B4C', on_accent: '#FFFFFF' },
+                cards: [
+                    { id: 'status', type: 'server_status' },
+                    { id: 'news', type: 'news', limit: 2 },
+                ],
+            },
+        ],
+    };
+}
+
+function newsPayload() {
+    return {
+        items: [
+            {
+                title: 'Helyi fejlesztoi backend',
+                body: 'A launcher egy helyi mock szerverhez csatlakozik a 127.0.0.1:8787 cimen. Ez nem eles rendszer.',
+            },
+            {
+                title: 'Teszt fiok',
+                body: 'A bejelentkezeshez hasznald a README-ben leirt fejlesztoi fiokot. Az adatok ujrainditasnal torlodnek.',
+            },
+        ],
+    };
+}
+
+function landingPage() {
+    return Buffer.from(`<!doctype html>
+<html lang="hu">
+<head><meta charset="utf-8"><title>Helyi fejlesztoi backend</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1.5rem;background:#111;color:#eee}
+code{background:#222;padding:.15rem .4rem;border-radius:4px}a{color:#7ec699}</style></head>
+<body>
+<h1>Helyi fejlesztoi backend</h1>
+<p>Ez a launcher fejleszteshez tartozo <strong>helyi mock szerver</strong>, nem eles szolgaltatas.
+Csak a 127.0.0.1 cimen hallgat, es minden adat a folyamat leallitasakor elvessz.</p>
+<h2>Vegpontok</h2>
+<ul>
+<li><code>POST /api/v1/auth/register</code></li>
+<li><code>POST /api/v1/auth/login</code></li>
+<li><code>POST /api/v1/auth/refresh</code></li>
+<li><code>GET /api/v1/account/me</code> (Bearer token)</li>
+<li><code>GET /api/v1/launcher/config</code></li>
+<li><code>GET /api/v1/news</code></li>
+<li><code>GET /healthz</code></li>
+</ul>
+<p>A bejelentkezesi adatok a <code>tools/dev-backend/README.md</code> fajlban vannak.</p>
+</body></html>`, 'utf8');
+}
+
+function requireAccount(req, res) {
+    const session = bearerSession(req);
+    if (!session) {
+        sendError(res, 401, 'invalid or expired token');
+        return null;
+    }
+    const account = accounts.get(session.accountId);
+    if (!account) {
+        sendError(res, 401, 'account not found');
+        return null;
+    }
+    return account;
+}
+
+function skinIdFromPath(path) {
+    const match = /^\/api\/v1\/skin-files\/([^/]+)(\/avatar|\/active)?$/.exec(path);
+    if (!match) return null;
+    return { id: decodeURIComponent(match[1]), action: match[2] ?? '' };
+}
+
+async function handleRequest(req, res) {
+    const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+    const path = url.pathname;
+    const method = req.method ?? 'GET';
+
+    if (method === 'OPTIONS') {
+        res.writeHead(204, { Allow: 'GET, POST, DELETE, OPTIONS' });
+        res.end();
+        return;
+    }
+
+    if (method === 'GET' && path === '/healthz') {
+        sendJson(res, 200, { ok: true, service: 'dev-backend', accounts: accounts.size });
+        return;
+    }
+
+    if (method === 'GET' && path === '/') {
+        const page = landingPage();
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': page.length });
+        res.end(page);
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/auth/register') {
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
+        const username = String(body.username ?? '').trim();
+        const password = String(body.password ?? '');
+        const displayName = String(body.display_name ?? '').trim();
+        const email = String(body.email ?? '').trim().toLowerCase();
+        if (!USERNAME_PATTERN.test(username)) {
+            sendError(res, 400, 'invalid username');
+            return;
+        }
+        if (password.length < 8) {
+            sendError(res, 400, 'password must be at least 8 characters');
+            return;
+        }
+        if (displayName && (displayName.length < 2 || displayName.length > 64)) {
+            sendError(res, 400, 'display name must be 2-64 characters');
+            return;
+        }
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+            sendError(res, 400, 'invalid email address');
+            return;
+        }
+        if (accountsByName.has(username.toLowerCase())) {
+            sendError(res, 409, 'username already taken');
+            return;
+        }
+        if (email && accountsByEmail.has(email)) {
+            sendError(res, 409, 'email already registered');
+            return;
+        }
+        const account = createAccount({ username, password, displayName, email });
+        const tokens = issueSession(account.id);
+        console.log(`[dev-backend] registered ${account.username}`);
+        sendJson(res, 201, tokens);
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/auth/login') {
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
+        const account = findAccountByIdentifier(body.username);
+        if (!account || !verifyPassword(String(body.password ?? ''), account.passwordHash)) {
+            sendError(res, 401, 'invalid credentials');
+            return;
+        }
+        const tokens = issueSession(account.id);
+        console.log(`[dev-backend] login ${account.username}`);
+        sendJson(res, 200, tokens);
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/auth/refresh') {
+        const body = await readJsonBody(req);
+        const token = String(body?.refresh_token ?? '');
+        const sid = refreshIndex.get(token);
+        const session = sid ? sessions.get(sid) : null;
+        if (!session || session.refreshExpiresAt < Date.now()) {
+            sendError(res, 401, 'invalid refresh token');
+            return;
+        }
+        const accountId = session.accountId;
+        dropSession(session.id);
+        sendJson(res, 200, issueSession(accountId));
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/auth/logout') {
+        const body = await readJsonBody(req);
+        const sid = refreshIndex.get(String(body?.refresh_token ?? ''));
+        if (sid) dropSession(sid);
+        sendJson(res, 200, { ok: true });
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/auth/logout-all') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        for (const session of [...sessions.values()]) {
+            if (session.accountId === account.id) dropSession(session.id);
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+    }
+
+    if (method === 'GET' && path === '/api/v1/account/me') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        sendJson(res, 200, {
+            id: account.id,
+            username: account.username,
+            display_name: account.displayName,
+            email: account.email,
+            admin: account.admin,
+            created_at: account.createdAt,
+        });
+        return;
+    }
+
+    if (method === 'GET' && path === '/api/v1/launcher/config') {
+        sendJson(res, 200, launcherConfig(), { 'Cache-Control': 'public, max-age=60' });
+        return;
+    }
+
+    if (method === 'GET' && path === '/api/v1/news') {
+        sendJson(res, 200, newsPayload());
+        return;
+    }
+
+    if (method === 'GET' && path === '/api/v1/capabilities') {
+        sendJson(res, 200, { capabilities: ['auth', 'skins', 'news', 'launcher_config'] });
+        return;
+    }
+
+    if (method === 'GET' && path === '/api/v1/updates/manifest') {
+        sendJson(res, 200, { update: null });
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/crash-reports') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
+        const report = {
+            id: crypto.randomUUID(),
+            accountId: account.id,
+            message: String(body.message ?? '').slice(0, 4000),
+            os: String(body.os ?? '').slice(0, 200),
+            machine: String(body.machine ?? '').slice(0, 200),
+            at: new Date().toISOString(),
+        };
+        crashReports.push(report);
+        if (crashReports.length > 100) crashReports.shift();
+        console.log(`[dev-backend] crash report ${report.id} from ${account.username}`);
+        sendJson(res, 201, { ok: true, id: report.id });
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/skin-files') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        const raw = await readBody(req, MAX_BODY_BYTES);
+        const bytes = extractMultipartFile(raw, req.headers['content-type'] ?? '');
+        const problem = validateSkinPng(bytes);
+        if (problem) {
+            sendError(res, 400, problem);
+            return;
+        }
+        const skinId = `${account.id}-${crypto.randomUUID()}`;
+        skins.set(skinId, { accountId: account.id, bytes });
+        account.activeSkinId = skinId;
+        sendJson(res, 201, { skin_id: skinId, avatar_url: `/api/v1/skin-files/${skinId}/avatar` });
+        return;
+    }
+
+    const skinPath = skinIdFromPath(path);
+    if (skinPath) {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        const skin = skins.get(skinPath.id);
+        if (!skin || skin.accountId !== account.id) {
+            sendError(res, 404, 'skin not found');
+            return;
+        }
+        if (method === 'GET' && skinPath.action === '') {
+            sendPng(res, skin.bytes);
+            return;
+        }
+        if (method === 'GET' && skinPath.action === '/avatar') {
+            // The mock has no PNG decoder, so it serves the uploaded image as
+            // the avatar. The real backend crops and scales the head instead.
+            sendPng(res, skin.bytes);
+            return;
+        }
+        if (method === 'POST' && skinPath.action === '/active') {
+            account.activeSkinId = skinPath.id;
+            sendJson(res, 200, { active_skin_id: skinPath.id });
+            return;
+        }
+        if (method === 'DELETE' && skinPath.action === '') {
+            skins.delete(skinPath.id);
+            if (account.activeSkinId === skinPath.id) account.activeSkinId = '';
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+        sendError(res, 405, 'method not allowed');
+        return;
+    }
+
+    sendError(res, 404, 'not found');
+}
+
+// Seed the documented development account. Re-seeding on every start keeps the
+// tool disposable: there is no state to migrate and nothing to clean up.
+createAccount({
+    username: SEED_USER,
+    password: SEED_PASSWORD,
+    displayName: SEED_DISPLAY_NAME,
+    email: '',
+    admin: false,
+});
+
+const server = http.createServer((req, res) => {
+    const startedAt = Date.now();
+    res.on('finish', () => {
+        console.log(`${req.method} ${req.url} -> ${res.statusCode} (${Date.now() - startedAt} ms)`);
+    });
+    handleRequest(req, res).catch((error) => {
+        console.error('[dev-backend] request failed:', error?.message ?? error);
+        if (res.writableEnded || res.destroyed) return;
+        if (!res.headersSent) sendError(res, 500, 'internal error');
+        else res.end();
+    });
+});
+
+server.on('error', (error) => {
+    console.error(`[dev-backend] cannot listen on ${HOST}:${PORT}:`, error.message);
+    process.exitCode = 1;
+});
+
+server.listen(PORT, HOST, () => {
+    console.log(`[dev-backend] listening on http://${HOST}:${PORT}`);
+    console.log(`[dev-backend] seeded account: ${SEED_USER} (password from DEV_BACKEND_SEED_PASSWORD)`);
+    console.log('[dev-backend] local development only; state resets on restart');
+});
