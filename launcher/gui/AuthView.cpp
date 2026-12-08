@@ -3,24 +3,36 @@
 
 #include "Theme.h"
 
+#include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QVBoxLayout>
+
 
 namespace {
 
 constexpr int kCardWidth = 480;
 constexpr int kCardMinWidth = 320;
 constexpr int kWindowMargin = 24;
+constexpr int kRootSpacing = 12;
+
+// The stacked widget reports the tallest page by default, which is the
+// registration form. The login form would then be laid out inside a card that
+// is hundreds of pixels too tall and its rows would spread apart with empty
+// filler. The scroll area is sized from the visible page instead (design 7.1),
+// so the stack is a plain QStackedWidget.
+
 
 // The same small blocklist the backend uses. It is feedback, not a security
 // boundary: the server refuses the registration regardless.
@@ -60,9 +72,12 @@ void AuthView::buildUi()
     m_card = new QFrame(this);
     m_card->setObjectName(QStringLiteral("authCard"));
     m_card->setFixedWidth(kCardWidth);
-    m_card->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Maximum);
+    // Fixed width, but the height follows the content and may shrink when the
+    // window is short: the scroll area inside then starts scrolling.
+    m_card->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
     auto *cardLayout = new QVBoxLayout(m_card);
+    m_cardLayout = cardLayout;
     cardLayout->setContentsMargins(32, 28, 32, 24);
     cardLayout->setSpacing(12);
 
@@ -88,12 +103,22 @@ void AuthView::buildUi()
     m_stack->addWidget(buildLoginPage());
     m_stack->addWidget(buildRegisterPage());
 
+    // Registration is taller than a 16:9 card, so the forms live in a scroll
+    // area (7.1): no horizontal bar, vertical only when needed.
+    m_scroll = new QScrollArea(m_card);
+    m_scroll->setObjectName(QStringLiteral("authScroll"));
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_scroll->setWidget(m_stack);
+
     cardLayout->addWidget(m_title);
     cardLayout->addWidget(m_subtitle);
     cardLayout->addWidget(m_errorBar);
     cardLayout->addWidget(m_backendHint);
     cardLayout->addSpacing(4);
-    cardLayout->addWidget(m_stack);
+    cardLayout->addWidget(m_scroll, 1);
 
     // Card in the middle of the content area; the version stays at the bottom
     // left of the window, outside the card.
@@ -118,16 +143,18 @@ QWidget *AuthView::buildPasswordField(QLineEdit *edit, const QString &objectPref
     row->setSpacing(4);
     row->addWidget(edit, 1);
 
-    auto *eye = new QPushButton(QStringLiteral("👁"), container);
+    auto *eye = new QPushButton(tr("Mutat"), container);
     eye->setObjectName(objectPrefix + QStringLiteral("PasswordToggle"));
     eye->setProperty("class", QStringLiteral("eye"));
     eye->setCheckable(true);
     eye->setCursor(Qt::PointingHandCursor);
-    eye->setFixedWidth(32);
     eye->setToolTip(tr("Jelszó megjelenítése"));
     eye->setAccessibleName(tr("Jelszó megjelenítése"));
     connect(eye, &QPushButton::toggled, this, [edit, eye](bool visible) {
         edit->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
+        // Plain text rather than an emoji: the emoji came from a colour font
+        // and ignored the theme colour.
+        eye->setText(visible ? AuthView::tr("Elrejt") : AuthView::tr("Mutat"));
         eye->setToolTip(visible ? AuthView::tr("Jelszó elrejtése") : AuthView::tr("Jelszó megjelenítése"));
         eye->setAccessibleName(eye->toolTip());
         // Keep focus and cursor where the player left them.
@@ -188,6 +215,9 @@ QWidget *AuthView::buildLoginPage()
     layout->addWidget(m_loginButton);
     layout->addSpacing(4);
     layout->addWidget(switchToRegister, 0, Qt::AlignLeft);
+    // Any height the scroll area hands out beyond the content stays at the
+    // bottom instead of pushing the rows apart.
+    layout->addStretch(1);
 
     connect(m_loginButton, &QPushButton::clicked, this, &AuthView::submitLogin);
     connect(m_loginIdentifier, &QLineEdit::returnPressed, this, [this]() { m_loginPassword->setFocus(); });
@@ -321,6 +351,7 @@ QWidget *AuthView::buildRegisterPage()
     layout->addSpacing(8);
     layout->addWidget(m_registerButton);
     layout->addWidget(switchToLogin, 0, Qt::AlignLeft);
+    layout->addStretch(1);
 
     connect(m_registerButton, &QPushButton::clicked, this, &AuthView::submitRegistration);
     connect(m_registerPassword, &QLineEdit::textChanged, this, &AuthView::updateStrength);
@@ -342,6 +373,7 @@ void AuthView::setView(View view)
 {
     m_stack->setCurrentIndex(view == View::Register ? 1 : 0);
     clearFieldErrors();
+    refreshPageGeometry();
     if (view == View::Register)
         m_registerName->setFocus(Qt::OtherFocusReason);
     else
@@ -369,6 +401,7 @@ void AuthView::setBackendAvailable(bool available)
     m_backendHint->setVisible(!available);
     m_loginButton->setEnabled(available && !m_busy);
     m_registerButton->setEnabled(available && !m_busy);
+    refreshPageGeometry();
 }
 
 void AuthView::setSubtitle(const QString &subtitle)
@@ -391,12 +424,14 @@ void AuthView::setError(const QString &message)
 {
     m_errorBar->setText(message);
     m_errorBar->setVisible(!message.isEmpty());
+    refreshPageGeometry();
 }
 
 void AuthView::clearError()
 {
     m_errorBar->clear();
     m_errorBar->hide();
+    refreshPageGeometry();
 }
 
 QLabel *AuthView::errorLabelFor(Field field) const
@@ -448,6 +483,7 @@ void AuthView::setFieldError(QLineEdit *edit, QLabel *label, const QString &mess
     edit->style()->polish(edit);
     label->setText(message);
     label->setVisible(!message.isEmpty());
+    refreshPageGeometry();
 }
 
 void AuthView::clearFieldErrors()
@@ -648,15 +684,85 @@ void AuthView::paintEvent(QPaintEvent *event)
 void AuthView::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    updateCardMetrics();
+    refreshPageGeometry();
+}
+
+bool AuthView::event(QEvent *event)
+{
+    // setStyleSheet() only schedules the polish. Measuring the card inside the
+    // same call would use the old font metrics, leave it a few pixels too
+    // short, and make the scroll area show a bar for no reason. Re-fit once the
+    // style has actually been applied.
+    if (event->type() == QEvent::StyleChange && m_stack != nullptr) {
+        QMetaObject::invokeMethod(this, [this]() { refreshPageGeometry(); },
+                                  Qt::QueuedConnection);
+    }
+    return QWidget::event(event);
+}
+
+void AuthView::updateCardMetrics()
+{
     if (m_card == nullptr)
         return;
+    // A damped scale grows the card a little instead of stretching the layout.
+    // On a narrow window the card falls back to the available width.
+    const int baseWidth = qRound(kCardWidth * m_uiScale);
     const int available = qMax(kCardMinWidth, width() - 2 * kWindowMargin);
-    m_card->setFixedWidth(qMin(kCardWidth, available));
+    m_card->setFixedWidth(qMin(baseWidth, available));
+
+    if (m_cardLayout != nullptr) {
+        const QMargins wanted(qRound(32.0 * m_uiScale), qRound(28.0 * m_uiScale),
+                              qRound(32.0 * m_uiScale), qRound(24.0 * m_uiScale));
+        if (m_cardLayout->contentsMargins() != wanted)
+            m_cardLayout->setContentsMargins(wanted);
+    }
+}
+
+void AuthView::refreshPageGeometry()
+{
+    if (m_stack == nullptr || m_scroll == nullptr || m_card == nullptr || m_cardLayout == nullptr)
+        return;
+    QWidget *page = m_stack->currentWidget();
+    if (page == nullptr)
+        return;
+
+    // Activate the visible form's layout first so its size hint reflects the
+    // current font metrics (a scale or theme change polishes styles lazily).
+    if (QLayout *pageLayout = page->layout(); pageLayout != nullptr)
+        pageLayout->activate();
+
+    const int pageHint = qMax(120, page->sizeHint().height());
+    // Keep the stack as tall as the whole form even when the viewport is
+    // shorter, otherwise the scroll area would squeeze the rows together.
+    m_stack->setMinimumHeight(pageHint);
+
+    // QScrollArea::sizeHint() caches the widget hint and caps it at 24 font
+    // heights, so it cannot be trusted to follow the page. Measure the card
+    // without the scroll area, then give the scroll area the remainder.
+    m_scroll->setFixedHeight(0);
+    const int chrome = m_cardLayout->sizeHint().height();
+    const int versionHeight = m_versionLabel != nullptr ? m_versionLabel->sizeHint().height() : 0;
+    const int available = height() - 2 * kWindowMargin - versionHeight - kRootSpacing;
+    const int scrollHeight = qMin(pageHint, qMax(120, available - chrome));
+    m_scroll->setFixedHeight(scrollHeight);
+    m_card->updateGeometry();
+}
+
+void AuthView::setUiScale(qreal scale)
+{
+    const qreal bounded = qBound(0.85, scale, 1.5);
+    if (qFuzzyCompare(bounded, m_uiScale))
+        return;
+    m_uiScale = bounded;
+    setStyleSheet(Theme::styleSheet(m_mode, m_uiScale));
+    updateCardMetrics();
+    refreshPageGeometry();
 }
 
 void AuthView::setThemeMode(Theme::Mode mode)
 {
     m_mode = mode;
-    setStyleSheet(Theme::styleSheet(mode));
+    setStyleSheet(Theme::styleSheet(mode, m_uiScale));
     update();
 }

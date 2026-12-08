@@ -243,6 +243,13 @@ QPushButton:focus {
     outline: none;
     border: 1px solid %16;
 }
+/* Square icon buttons: the base rule's padding and min-height would stretch a
+   fixed 36x36 button and leave no room for the glyph. */
+QPushButton#settingsButton {
+    padding: 0;
+    min-height: 0;
+    font-size: 18px;
+}
 QWidget#authView {
     color: %1;
     font-family: "Segoe UI Variable", "Segoe UI", "Inter", sans-serif;
@@ -555,7 +562,10 @@ QPushButton#settingsCloseButton {
     border: none;
     border-radius: 6px;
     color: %4;
-    font-size: 14px;
+    font-size: 16px;
+    /* Reset the base padding, otherwise a fixed 28x28 button has no room. */
+    padding: 0;
+    min-height: 0;
 }
 QPushButton#settingsCloseButton:hover {
     background-color: %7;
@@ -683,7 +693,11 @@ QPushButton#skinEditCloseButton {
     border: none;
     border-radius: 6px;
     color: %4;
-    font-size: 14px;
+    font-size: 16px;
+    /* Same problem as the settings X: the base padding would stretch the
+       fixed 28x28 button and squeeze the glyph to nothing. */
+    padding: 0;
+    min-height: 0;
 }
 QPushButton#skinEditCloseButton:hover {
     background-color: %7;

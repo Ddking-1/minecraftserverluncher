@@ -284,6 +284,7 @@ void SkinEditOverlay::reloadSlots()
     }
     layout->addStretch(1);
     updateSlotSelection();
+    updatePreviewSize();
 }
 
 QImage SkinEditOverlay::headCrop(const QImage &skin)
@@ -374,11 +375,13 @@ void SkinEditOverlay::setStatus(const QString &text, bool error)
         m_errorLabel->setText(text);
         m_errorLabel->setVisible(!text.isEmpty());
         m_statusLabel->clear();
+        updatePreviewSize();
         return;
     }
     m_statusLabel->setText(text);
     m_errorLabel->clear();
     m_errorLabel->hide();
+    updatePreviewSize();
 }
 
 void SkinEditOverlay::setBusy(bool busy)
@@ -589,27 +592,100 @@ qreal SkinEditOverlay::uiScale() const
 
 void SkinEditOverlay::updatePreviewSize()
 {
-    if (m_preview == nullptr)
+    if (m_preview == nullptr || m_card == nullptr)
         return;
-    // Base 420x600 (3x the old 140x200), damped by the window scale, then
-    // clamped to the card so a short window scrolls instead of overflowing.
-    const int availableHeight = qMax(240, height() - 268);
-    const int cardWidth = m_card != nullptr ? qMax(320, width() - 96) : qMax(320, width() - 96);
-    const int availableWidth = qMax(160, cardWidth - 72);
 
-    int previewHeight = qBound(240, qRound(600.0 * m_uiScale), availableHeight);
+    constexpr int kOuterMargin = 24;   // this overlay's own layout margins
+    constexpr int kCardPaddingH = 24;  // card layout left/right
+    constexpr int kCardPaddingV = 20;  // card layout top/bottom
+    constexpr int kCardSpacing = 12;
+
+    // The card is centred, so without an explicit size it collapses to
+    // QScrollArea::sizeHint() (a small cached value) and the 3x preview is
+    // clipped by a scrollbar. Both dimensions follow the design rule directly.
+    const int cardWidth = qMax(360, qMin(qRound(kCardMaxWidth * m_uiScale),
+                                         width() - 2 * kOuterMargin));
+    m_card->setFixedWidth(cardWidth);
+
+    QLayout *cardLayout = m_card->layout();
+    int headerHeight = 54;
+    if (cardLayout != nullptr) {
+        cardLayout->activate();
+        if (cardLayout->count() > 0)
+            headerHeight = cardLayout->itemAt(0)->sizeHint().height();
+    }
+
+    const int maxCardHeight = qMax(280, height() - 2 * kOuterMargin);
+    const int viewportWidth = qMax(200, cardWidth - 2 * kCardPaddingH - 8);
+    const int chrome = 2 * kCardPaddingV + headerHeight + kCardSpacing;
+    const int belowHeight = contentBelowPreviewHeight(viewportWidth);
+    // A few pixels of slack: label metrics and layout rounding differ from the
+    // measured hint, and without it a 3 px overflow still paints a scrollbar.
+    constexpr int kSlack = 8;
+    const int previewBudget = qMax(200, maxCardHeight - chrome - belowHeight - kSlack);
+
+    int previewHeight = qMin(qRound(600.0 * m_uiScale), previewBudget);
     int previewWidth = qRound(previewHeight * 0.7);
-    if (previewWidth > availableWidth) {
-        previewWidth = availableWidth;
+    if (previewWidth > viewportWidth) {
+        previewWidth = viewportWidth;
         previewHeight = qRound(previewWidth / 0.7);
     }
-    m_preview->setFixedSize(previewWidth, previewHeight);
+    m_preview->setFixedSize(qMax(160, previewWidth), qMax(200, previewHeight));
     m_preview->setUiScale(m_uiScale);
 
-    if (m_card != nullptr) {
-        m_card->setMaximumWidth(qMax(360, qMin(qRound(kCardMaxWidth * m_uiScale), width() - 48)));
-        m_card->setMaximumHeight(qMax(220, height() - 48));
+    // The card ends where the content ends. The scroll area is only there for
+    // windows shorter than the controls need, not for the default size.
+    m_card->setFixedHeight(qMin(maxCardHeight, chrome + previewHeight + belowHeight + kSlack));
+}
+
+int SkinEditOverlay::contentBelowPreviewHeight(int viewportWidth) const
+{
+    const QWidget *content = m_preview != nullptr ? m_preview->parentWidget() : nullptr;
+    if (content == nullptr)
+        return 0;
+    QLayout *layout = content->layout();
+    if (layout == nullptr)
+        return 0;
+
+    // Walk the content layout instead of a hard-coded list: an empty but
+    // visible row (the slot shelf before any skin is cached) still takes its
+    // spacing in QBoxLayout, and missing that 12 px is enough to force a
+    // needless scrollbar.
+    const int spacing = layout->spacing() >= 0 ? layout->spacing() : 12;
+    int height = 0;
+    int visible = 0;
+    bool previewSeen = false;
+
+    for (int i = 0; i < layout->count(); ++i) {
+        QLayoutItem *item = layout->itemAt(i);
+        if (item == nullptr)
+            continue;
+        if (item->widget() == m_preview) {
+            previewSeen = true;
+            continue;
+        }
+        if (!previewSeen)
+            continue;
+        // Hidden widgets are skipped by the layout, including their spacing.
+        if (item->widget() != nullptr && item->widget()->isHidden())
+            continue;
+
+        int itemHeight = 0;
+        if (item->widget() != nullptr && item->widget()->hasHeightForWidth())
+            itemHeight = item->widget()->heightForWidth(viewportWidth);
+        if (itemHeight <= 0)
+            itemHeight = item->sizeHint().height();
+        // The trailing stretch only distributes free space, it needs none.
+        if (itemHeight <= 0 && item->spacerItem() != nullptr)
+            continue;
+
+        height += itemHeight;
+        ++visible;
     }
+
+    if (visible > 0)
+        height += visible * spacing; // one gap before each row
+    return height;
 }
 
 void SkinEditOverlay::close()

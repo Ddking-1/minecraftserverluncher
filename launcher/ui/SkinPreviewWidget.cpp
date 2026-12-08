@@ -18,10 +18,14 @@ SkinPreviewWidget::SkinPreviewWidget(QWidget *parent)
     m_avatarLabel = new QLabel(this);
     m_avatarLabel->setFixedSize(64, 64);
     m_avatarLabel->setAlignment(Qt::AlignCenter);
-    layout->addWidget(m_avatarLabel);
+    // No avatar until one is downloaded: an empty 64x64 block only adds dead
+    // space to the settings card.
+    m_avatarLabel->hide();
+    layout->addWidget(m_avatarLabel, 0, Qt::AlignHCenter);
 
     m_uploadButton = new QPushButton(QStringLiteral("Skin feltöltése"), this);
-    layout->addWidget(m_uploadButton);
+    // Inline action, not a full-width primary button in the settings card.
+    layout->addWidget(m_uploadButton, 0, Qt::AlignLeft);
 
     m_statusLabel = new QLabel(this);
     m_statusLabel->setWordWrap(true);
@@ -80,6 +84,7 @@ void SkinPreviewWidget::onUploadClicked()
             }
 
             m_avatarLabel->setPixmap(avatar);
+            m_avatarLabel->show();
             m_statusLabel->setText(tr("Skin sikeresen feltöltve!"));
             emit skinUploadFinished(true, skinId, QString());
         });

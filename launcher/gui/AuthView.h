@@ -6,9 +6,12 @@
 #include "Theme.h"
 
 class QFrame;
+class QEvent;
 class QLabel;
+class QLayout;
 class QLineEdit;
 class QPushButton;
+class QScrollArea;
 class QStackedWidget;
 
 // The launcher's entry screen (docs/LAUNCHER_GUI_DESIGN.md 7.1): a blurred
@@ -38,6 +41,10 @@ public:
     void setVersionLabel(const QString &version);
     void setRememberedIdentifier(const QString &identifier);
     void setThemeMode(Theme::Mode mode);
+    // Damped window scale (docs/LAUNCHER_GUI_DESIGN.md 6.6): the card width and
+    // its inner paddings follow it, so a bigger window gives a slightly bigger
+    // card instead of a stretched one with empty filler.
+    void setUiScale(qreal scale);
 
     // Card-level message shown above the primary button. Empty hides the bar.
     void setError(const QString &message);
@@ -66,12 +73,18 @@ signals:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    bool event(QEvent *event) override;
 
 private:
     void buildUi();
     QWidget *buildLoginPage();
     QWidget *buildRegisterPage();
     QWidget *buildPasswordField(QLineEdit *edit, const QString &objectPrefix);
+    // Card width and paddings for the current uiScale and window size.
+    void updateCardMetrics();
+    // Re-ask the scroll area and the card for their size hints after the
+    // visible page or one of its error labels changed height.
+    void refreshPageGeometry();
 
     void submitLogin();
     void submitRegistration();
@@ -87,6 +100,8 @@ private:
     QLabel *m_errorBar = nullptr;
     QLabel *m_backendHint = nullptr;
     QLabel *m_versionLabel = nullptr;
+    QLayout *m_cardLayout = nullptr;
+    QScrollArea *m_scroll = nullptr;
     QStackedWidget *m_stack = nullptr;
 
     QLineEdit *m_loginIdentifier = nullptr;
@@ -114,5 +129,6 @@ private:
 
     bool m_busy = false;
     bool m_backendAvailable = false;
+    qreal m_uiScale = 1.0;
     Theme::Mode m_mode = Theme::Mode::Dark;
 };

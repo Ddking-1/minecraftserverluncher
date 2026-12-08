@@ -198,6 +198,9 @@ private:
     void appendLaunchLog(const QString &line);
     void applyTier();
     void applyUiScale();
+    // Settings overlay: width per design 7.3 and a content-driven height, since
+    // QScrollArea::sizeHint() caps itself and would leave the card small.
+    void updateSettingsCardGeometry();
     [[nodiscard]] qreal computeUiScale() const;
     [[nodiscard]] static QString formatMb(int mb);
     [[nodiscard]] static QString deviceId();
@@ -262,6 +265,8 @@ private:
     // Settings overlay.
     QWidget *m_overlay = nullptr;
     QFrame *m_settingsCard = nullptr;
+    QScrollArea *m_settingsScroll = nullptr;
+    QWidget *m_settingsContent = nullptr;
     QPushButton *m_settingsCloseButton = nullptr;
     QPushButton *m_themeDarkButton = nullptr;
     QPushButton *m_themeLightButton = nullptr;

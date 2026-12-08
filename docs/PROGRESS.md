@@ -1,28 +1,39 @@
 ﻿# PROGRESS
 
-## 2026-12-08 - GUI polish pass, in progress (feat/launcher-gui-polish)
+## 2026-12-08 - GUI polish pass complete (feat/launcher-gui-polish)
 
-- TitleBar: the caption controls are now one self-painted `WindowButton` class
-  with five states, and `TitleBar::windowButtonsRect()` tells the window where
-  they are. `WM_NCHITTEST` returns HTCLIENT over that strip, so Windows no
-  longer draws its own pressed frame and the first click is not swallowed.
+- TitleBar: the caption controls are one self-painted `WindowButton` class with
+  five states, and `TitleBar::windowButtonsRect()` tells the window where they
+  are. `WM_NCHITTEST` returns HTCLIENT over that strip.
 - Theme: a base `QPushButton` rule gives every unstyled button the same shape,
-  border, radius and padding; one 8 px rounded arrow-less scrollbar in both
-  orientations; theme-dependent `overlayVeil` and `glassPanel` tokens; `#hub`
-  and `#launcherScreens` are transparent so the backdrop is never covered.
-- Damped scaling: `Theme::styleSheet(palette, uiScale)` scales fonts, paddings,
-  radii and control heights but not hairlines or the scrollbar, and
-  `LauncherWindow::uiScale()` drives the play button, the 360x500 skin stage,
-  the settings card and the skin editor.
-- HubBackdrop: `fallbackImage()` paints an original blocky landscape, so there
-  is always a real blurred/scrimmed/vignetted backdrop, offline included.
+  border, radius and padding; one 8 px rounded arrow-less scrollbar; theme
+  `overlayVeil`/`glassPanel` tokens; transparent `#hub`/`#launcherScreens`;
+  `styleSheet(palette, uiScale)` with a damped scale.
+- Damped scaling: `LauncherWindow::uiScale()` drives the play button, the
+  360x500 skin stage, the settings card and the skin editor.
+- HubBackdrop: `fallbackImage()` paints an original blocky landscape.
 - SkinView: vanilla outer layer with alpha-preserving drawing, pitch/yaw drag
   with damped inertia, painted nametag, `.png` drag & drop.
-- SkinEditOverlay: 3x preview clamped to the card, no horizontal scrollbar,
-  drop-to-preview without auto upload.
-- Verified: `cmake --build build -j 4` clean and `ctest` 36/36 (offscreen), plus
-  one real-window capture of the auth screen. Not verified: the hub, the
-  settings overlay, the skin editor and drag & drop by eye.
+- SkinEditOverlay: 3x preview, drop-to-preview without auto upload.
+- Visual review on real windows (1600x950, 1177x576, 960x540, dark + light):
+  - AuthView: the card follows the visible page, so maximising the window grows
+    the card instead of leaving filler; the registration form scrolls inside
+    the card; the eye toggle is themed "Mutat"/"Elrejt" text.
+  - Theme: the base button padding no longer stretches the fixed square
+    settings gear or the two overlay X buttons.
+  - Hub: short "Java 21 kész." line with the path in a tooltip, full-width
+    wrapped status labels (no clipped sentence), unwrapped server detail
+    ("· local-dev" visible), nametag above the head instead of over it.
+  - Settings: content-measured card height, no horizontal scrollbar, complete
+    RAM explanation, no dead avatar gap.
+  - Skin editor: content-measured card height and a preview that only gets the
+    leftover space, so there is no scrollbar at desktop sizes.
+- Tests: `authCardFitsTheVisibleForm`, `skinEditorFitsTheCardAroundThePreview`,
+  `skinEditorAcceptsPngDropLikeTheHub`; `test_launcher_window` is 29 cases.
+  `cmake --build build -j 4` clean and `ctest` 36/36 (offscreen).
+- Not verified by hand: a real Explorer drag & drop (handlers are tested).
+  Still open: 125-200% DPI, 4K, reduced motion, the 7.3.4 destructive modals,
+  and the Go tests (no local toolchain).
 
 ## 2026-12-08 - Hub data, real skins and the launch state machine (feat/launcher-gui-foundation)
 

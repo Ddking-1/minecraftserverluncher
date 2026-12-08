@@ -628,7 +628,7 @@ Nem szabad a hub-ra dobni a felhasználót, mert ott nincs mit tennie.
 │                    │                        │                │
 │                    │  [ Felhasználónév vagy │                │
 │                    │    e-mail            ] │                │
-│                    │  [ Jelszó         👁 ] │                │
+│                    │  [ Jelszó      Mutat ] │                │
 │                    │                        │                │
 │                    │  [   Bejelentkezés   ] │ ← accent-fill  │
 │                    │                        │                │
@@ -642,8 +642,13 @@ Nem szabad a hub-ra dobni a felhasználót, mert ott nincs mit tennie.
 ```
 
 - A kártya **480 lp** széles, középen, függőlegesen is középen (a címsáv
-  alatti területen).
+  alatti területen). A `uiScale` (6.6) a kártyát is skálázza: 1600×950-nél
+  ~593 lp, a belső margók arányosan nőnek.
 - Compact tierben (< 720 lp): a kártya a szélesség - 48 lp, minimum 320 lp.
+- A kártya magassága a **látható űrlap** magasságát követi, nem a magasabb
+  regisztrációs oldalét; a felesleges hely a kártyán kívülre kerül, nem
+  nyújtja szét a mezőket. A regisztrációs űrlap a kártyán belül görgethető
+  (nincs vízszintes görgetés, a függőleges csak akkor jelenik meg, ha kell).
 - A háttér ugyanaz a réteg, mint a hub-on: elmosott Minecraft kép + scrim.
   Ha van mentett szerver, annak a témája érvényes már itt is.
 - **Nincs** külön "login oldal" és "register oldal" URL-szerű váltás: a kártya
@@ -656,7 +661,7 @@ Nem szabad a hub-ra dobni a felhasználót, mert ott nincs mit tennie.
 | Cím | "Üdvözöllek" (type-display) |
 | Alcím | a launcher/szerver neve (type-body, text-secondary) |
 | Azonosító mező | címke: "Felhasználónév vagy e-mail"; autofocus az első megjelenéskor |
-| Jelszó mező | címke: "Jelszó"; jobb szélén szem ikon (lásd 7.1.1) |
+| Jelszó mező | címke: "Jelszó"; jobb szélén Mutat/Elrejt kapcsoló (lásd 7.1.1) |
 | Elsődleges gomb | "Bejelentkezés", teljes szélesség, 44 lp magas |
 | Váltó link | "Még nincs fiókod? **Regisztrálj**" – a "Regisztrálj" akcentus színű, aláhúzás csak hoverre |
 | Hibasáv | a gomb **fölött**, a kártyán belül: ikon + szöveg, `danger` szín, `surface-2` háttér, 1 lp `danger` bal szegély |
@@ -708,16 +713,17 @@ viselkedésével egyezik (a login időzítés is konstans a nem létező fiókn�
 > A kliens a szigorúbbat használja, hogy a launcher és a web ugyanazt ígérje.
 > Ezt a 12. fejezet Q4 kérdése eldönti.
 
-#### 7.1.1 Jelszó megjelenítése (szem ikon)
+#### 7.1.1 Jelszó megjelenítése (Mutat / Elrejt)
 
-- A jelszó mező jobb szélén, a mezőn belül: 20 × 20 lp ikon, 6 lp jobb
-  margóval.
-- Állapotok: alap (zárt szem), hover (világosabb), lenyomva, be/ki kapcsolt
-  (nyitott szem, `accent` szín).
+- A jelszó mező jobb oldalán, a mező aljához igazítva egy szöveges kapcsoló:
+  alapból "Mutat", bekapcsolva "Elrejt". Szöveg, nem emoji: a színes emoji
+  nem követte a témát.
+- Állapotok: alap (`text-secondary`), hover (`text-primary`), be/ki kapcsolt
+  (`accent` szín). A `class="eye"` QSS szabály adja a formázást.
 - Kattintásra a mező `password` ↔ `normal` módot vált, a kurzor helye
   megmarad, a fókusz a mezőn marad.
-- A kapcsoló **nem** gomb, ezért nem kapja a teljes gomb-állapotgépet, de a
-  hover/pressed/checked állapotokat igen.
+- A kapcsoló **nem** primary gomb, de a hover/pressed/checked állapotokat
+  megkapja.
 - Billentyűzetről elérhető (Tab), és a képernyőolvasó számára
   "Jelszó megjelenítése" / "Jelszó elrejtése" címkét ad.
 
@@ -907,6 +913,15 @@ A bal alsó skinre kattintva egy kis kártya nyílik a skin fölött:
 Ez a panel a beállítások "Fiók" kártyájának egy részhalmaza; a duplikáció
 szándékos, mert a játékos a skinjétől várja ezt a műveletet.
 
+**Megvalósított szerkesztő (2026-12-08):** a panel a 7.3-as overlay-minta
+szerint nyílik (scrim, egy kártya, X, Esc). A kártya szélessége
+`760 lp × uiScale`, a magassága a tartalomhoz igazodik (3× előnézet + gombsor +
+állapotsor + mentett foglalatok + magyarázat), a rendelkezésre álló magassághoz
+vágva. Az előnézet csak a maradék helyet kapja, ezért normál ablakméretben
+nincs görgetősáv; rövid ablakban a kártya görget, az előnézet nem lóg ki.
+A kártyát nem szabad a `QScrollArea` sizeHintjére bízni: az a saját
+gyorsítótárazott értékére zsugorítja a kártyát, és az előnézet kilóg.
+
 #### 7.2.6 Közép alsó: indítás gomb
 
 - **Pozíció:** vízszintesen középre, alulra 24 lp margó.
@@ -959,6 +974,10 @@ alatt, egy keskeny oszlopban (max. 320 lp széles):
   - az overlay kártya 720 lp széles, max. a szélesség - 48 lp, max. magasság
     a hub magassága - 48 lp, saját görgetéssel,
   - `radius-lg`, `surface-1`, 1 lp border.
+- A kártya magassága a tartalomhoz igazodik, nem a `QScrollArea` sizeHintjéhez
+  (az a saját gyorsítótárazott értékére zsugorítaná, és a tartalom kilógna).
+  A görgetősáv csak akkor jelenik meg, ha a tartalom a rendelkezésre álló
+  magasságnál is nagyobb.
 - Fejléc: "Beállítások" (`type-h1`) + bezárás X gomb jobbra. Esc is zár.
 - **Nem** oldalváltás: a hub a háttérben látszik (elmosva), így a kontextus
   megmarad.

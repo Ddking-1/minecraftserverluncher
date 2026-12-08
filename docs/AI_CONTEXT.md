@@ -12,7 +12,7 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
-**Update 2026-12-08 (`feat/launcher-gui-polish`, in progress):** the polish pass
+**Update 2026-12-08 (`feat/launcher-gui-polish`, complete):** the polish pass
 adds self-painted caption buttons in `gui/TitleBar` with a matching HTCLIENT
 hit-test (no native flash, no double click), a base `QPushButton` rule plus one
 thin arrow-less scrollbar in `gui/Theme`, theme-dependent `overlayVeil` and
@@ -20,8 +20,20 @@ thin arrow-less scrollbar in `gui/Theme`, theme-dependent `overlayVeil` and
 through `Theme::styleSheet(palette, uiScale)`, the skin stage, the play button
 and `SkinEditOverlay`, an original painted fallback backdrop in
 `gui/HubBackdrop::fallbackImage()`, the vanilla outer skin layer plus pitch/yaw
-inertia, a painted nametag and `.png` drag & drop in `gui/SkinView`. Build clean,
-CTest 36/36; the hub/editor visuals and drag & drop are still unverified.
+inertia, a painted nametag and `.png` drag & drop in `gui/SkinView`.
+
+The real-window review then fixed the card sizing class of bug in all three
+overlays: a `QScrollArea` reports its own cached size hint, so a centred card
+collapsed and left filler or clipped content. `AuthView` now fits the visible
+stacked page, `LauncherWindow::updateSettingsCardGeometry()` and
+`SkinEditOverlay::updatePreviewSize()` measure their content at the real width
+and cap it to the window. The same review fixed the base-button padding that
+emptied the square gear/X buttons, the clipped hub labels, the short "Java 21
+kész." line (path in the tooltip, design 4.2), the nametag overlap, the
+"· local-dev" clip, and the unthemed eye emoji. CTest is 36/36
+(`test_launcher_window` 29 cases, including `authCardFitsTheVisibleForm`,
+`skinEditorFitsTheCardAroundThePreview`, `skinEditorAcceptsPngDropLikeTheHub`).
+A real Explorer drag & drop was not tried by hand; the handlers are tested.
 
 **Update 2026-12-08 (`feat/launcher-gui-foundation`):** the GUI plan is
 implemented. The hub comes from `GET /api/v1/launcher/config` (server list,

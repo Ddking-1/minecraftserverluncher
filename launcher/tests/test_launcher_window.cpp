@@ -7,19 +7,25 @@
 #include <QBuffer>
 #include <QCheckBox>
 #include <QDir>
+#include <QDropEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMimeData>
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include "core/SettingsStore.h"
 #include "core/SkinSlotStore.h"
@@ -57,8 +63,12 @@ private slots:
     void skinViewDistinguishesClickFromDrag();
     void skinViewEasesBackAfterIdle();
     void skinViewTexturesFrontAndBackFace();
+    void skinViewOuterLayerKeepsItsTexture();
+    void skinViewAcceptsSinglePngDrop();
     void skinEditorOpensFromTheHubAndClosesWithEscape();
     void skinEditorListsCachedSlots();
+    void skinEditorFitsTheCardAroundThePreview();
+    void skinEditorAcceptsPngDropLikeTheHub();
     void offlineModeIsPersistedAndGatesTheLaunch();
     void playButtonPhasesKeepTheSameSize();
     void hubWorksWithoutServerConfig();
@@ -170,6 +180,33 @@ static int countBluePixels(const QImage &image)
     }
     return count;
 }
+
+static int countGreenPixels(const QImage &image)
+{
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (c.alpha() > 200 && c.green() > 120 && c.red() < 90 && c.blue() < 90)
+                ++count;
+        }
+    }
+    return count;
+}
+
+// QApplication::notify() only routes drag & drop events that come from the
+// window system, so the test calls the drop handler directly.
+class DropProbe : public SkinView
+{
+public:
+    using SkinView::dropEvent;
+};
+
+class EditorDropProbe : public SkinEditOverlay
+{
+public:
+    using SkinEditOverlay::dropEvent;
+};
 
 void TestLauncherWindow::startsOnTheWelcomeScreen()
 {
@@ -431,6 +468,83 @@ void TestLauncherWindow::skinViewTexturesFrontAndBackFace()
     QVERIFY(countBluePixels(back) > countRedPixels(back) * 4);
 }
 
+void TestLauncherWindow::skinViewOuterLayerKeepsItsTexture()
+{
+    auto makeSkin = [](bool withHat) {
+        QImage skin(64, 64, QImage::Format_ARGB32);
+        skin.fill(Qt::transparent);
+        QPainter painter(&skin);
+        painter.fillRect(QRect(8, 8, 8, 8), QColor(220, 30, 30));  // head front
+        if (withHat)
+            painter.fillRect(QRect(40, 8, 8, 8), QColor(30, 200, 40));  // hat front
+        painter.end();
+        return skin;
+    };
+
+    SkinView skin;
+    skin.setFixedSize(140, 200);
+    skin.setWalking(false);
+    skin.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&skin));
+    skin.setYawDegrees(0.0f);
+
+    // The 64x64 outer layer is inflated over the base head and must win.
+    skin.setSkinImage(makeSkin(true));
+    const QImage withHat = skin.grab().toImage();
+    QVERIFY2(countGreenPixels(withHat) > 80, "the hat layer must cover the head front");
+    QVERIFY(countGreenPixels(withHat) > countRedPixels(withHat));
+
+    // A transparent outer layer must stay transparent: the base face shows.
+    skin.setSkinImage(makeSkin(false));
+    const QImage withoutHat = skin.grab().toImage();
+    QVERIFY2(countGreenPixels(withoutHat) < 10, "transparent hat pixels must not be tinted");
+    QVERIFY(countRedPixels(withoutHat) > 100);
+    QVERIFY(countRedPixels(withoutHat) > countRedPixels(withHat));
+}
+
+void TestLauncherWindow::skinViewAcceptsSinglePngDrop()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    DropProbe skin;
+    skin.setFixedSize(140, 200);
+    skin.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&skin));
+
+    QSignalSpy dropped(&skin, &SkinView::skinDropped);
+    QVERIFY(dropped.isValid());
+
+    const QString pngPath = dir.filePath(QStringLiteral("skin.png"));
+    QImage image(64, 64, QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    QVERIFY(image.save(pngPath, "PNG"));
+
+    QMimeData pngMime;
+    pngMime.setUrls({QUrl::fromLocalFile(pngPath)});
+    QDropEvent pngDrop(QPointF(70, 100), Qt::CopyAction, &pngMime, Qt::LeftButton,
+                       Qt::NoModifier);
+    skin.dropEvent(&pngDrop);
+    QCOMPARE(dropped.count(), 1);
+    QCOMPARE(dropped.first().at(0).toString(), QFileInfo(pngPath).absoluteFilePath());
+    QVERIFY(pngDrop.isAccepted());
+
+    // Anything that is not a single local .png is refused.
+    const QString txtPath = dir.filePath(QStringLiteral("skin.txt"));
+    QFile txt(txtPath);
+    QVERIFY(txt.open(QIODevice::WriteOnly));
+    txt.write("not a skin");
+    txt.close();
+
+    QMimeData txtMime;
+    txtMime.setUrls({QUrl::fromLocalFile(txtPath)});
+    QDropEvent txtDrop(QPointF(70, 100), Qt::CopyAction, &txtMime, Qt::LeftButton,
+                       Qt::NoModifier);
+    skin.dropEvent(&txtDrop);
+    QCOMPARE(dropped.count(), 1);
+    QVERIFY(!txtDrop.isAccepted());
+}
+
 void TestLauncherWindow::skinEditorOpensFromTheHubAndClosesWithEscape()
 {
     LauncherWindow window;
@@ -484,6 +598,89 @@ void TestLauncherWindow::skinEditorListsCachedSlots()
     QVERIFY(!editor->isUploadEnabled());
     window.showSkinEditor(false);
     QVERIFY(!window.isSkinEditorOpen());
+}
+
+void TestLauncherWindow::skinEditorFitsTheCardAroundThePreview()
+{
+    LauncherWindow window;
+    window.resize(1600, 950);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openSkinEditorForTesting();
+
+    auto *card = window.findChild<QWidget *>(QStringLiteral("skinEditCard"));
+    auto *preview = window.findChild<SkinView *>(QStringLiteral("skinEditPreview"));
+    auto *scroll = window.findChild<QScrollArea *>(QStringLiteral("skinEditScroll"));
+    QVERIFY(card != nullptr);
+    QVERIFY(preview != nullptr);
+    QVERIFY(scroll != nullptr);
+
+    // The 3x preview must fit inside the card together with the controls. The
+    // regression this guards: a centred card collapses to QScrollArea's cached
+    // size hint, so the preview hangs out of it behind a scrollbar.
+    QVERIFY2(preview->height() >= 400, qPrintable(QString::number(preview->height())));
+    QVERIFY2(preview->width() >= 300, qPrintable(QString::number(preview->width())));
+    QVERIFY(preview->height() < card->height());
+    QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+
+    // A shorter window shrinks the preview instead of overflowing the card.
+    window.resize(960, 540);
+    QCoreApplication::processEvents();
+    QVERIFY(preview->height() < 400);
+    QVERIFY(preview->height() + 120 <= card->height());
+}
+
+void TestLauncherWindow::skinEditorAcceptsPngDropLikeTheHub()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("dropped.png"));
+    const QByteArray png = realPng();
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(png), qint64(png.size()));
+    file.close();
+
+    EditorDropProbe editor;
+    editor.setFixedSize(1024, 576);
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(path)});
+    QDropEvent drop(QPointF(300, 240), Qt::CopyAction, &mime, Qt::LeftButton,
+                    Qt::NoModifier);
+    editor.dropEvent(&drop);
+    QVERIFY(drop.isAccepted());
+    auto *status = editor.findChild<QLabel *>(QStringLiteral("skinEditStatus"));
+    QVERIFY(status != nullptr);
+    QVERIFY2(status->text().contains(QStringLiteral("Előnézet")),
+             qPrintable(status->text()));
+
+    // Anything that is not a single local .png is refused instead of loading
+    // an arbitrary file into the preview.
+    QMimeData badMime;
+    badMime.setText(QStringLiteral("not a file"));
+    QDropEvent badDrop(QPointF(300, 240), Qt::CopyAction, &badMime, Qt::LeftButton,
+                       Qt::NoModifier);
+    editor.dropEvent(&badDrop);
+    QVERIFY(!badDrop.isAccepted());
+
+    // The hub forwards its own drop to the editor and opens it with the file
+    // already in the preview; the upload still waits for an explicit click.
+    LauncherWindow window;
+    window.resize(1280, 720);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *hubSkin = window.findChild<SkinView *>(QStringLiteral("skinStage"));
+    QVERIFY(hubSkin != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(hubSkin, "skinDropped", Q_ARG(QString, path)));
+    QVERIFY(window.isSkinEditorOpen());
+    auto *hubStatus = window.findChild<QLabel *>(QStringLiteral("skinEditStatus"));
+    QVERIFY(hubStatus != nullptr);
+    QVERIFY2(hubStatus->text().contains(QStringLiteral("Előnézet")),
+             qPrintable(hubStatus->text()));
+    window.showSkinEditor(false);
 }
 
 void TestLauncherWindow::offlineModeIsPersistedAndGatesTheLaunch()

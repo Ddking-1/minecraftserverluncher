@@ -77,6 +77,10 @@ private:
     void loadSlot(const QString &path);
     void updateSlotSelection();
     void updatePreviewSize();
+    // Height of everything under the 3D preview (buttons, status, slots, hint)
+    // at the current card width, including the gaps. The preview only gets what
+    // is left, so the card never has to scroll just because of the model.
+    [[nodiscard]] int contentBelowPreviewHeight(int viewportWidth) const;
     void setStatus(const QString &text, bool error);
     void setBusy(bool busy);
     void refreshButtons();

@@ -13,7 +13,6 @@
 #include "auth/TokenStorage.h"
 #include "core/FriendlyError.h"
 #include "core/InstanceList.h"
-#include "core/PathDisplay.h"
 #include "core/SkinClient.h"
 #include "core/SkinSlotStore.h"
 #include "core/SystemMemory.h"
@@ -231,7 +230,9 @@ QWidget *LauncherWindow::buildHub()
     m_serverDetailLabel = new QLabel(hub);
     m_serverDetailLabel->setObjectName(QStringLiteral("serverDetailLabel"));
     m_serverDetailLabel->setTextFormat(Qt::PlainText);
-    m_serverDetailLabel->setWordWrap(true);
+    // One line by design: a wrapped label's size hint would be the width of its
+    // first line and the rest ("· server-id") would be clipped.
+    m_serverDetailLabel->setWordWrap(false);
 
     // Bottom-left: the player. The 3D viewer paints the nametag itself so the
     // plate can follow the head angle; the QLabel is only the accessible text
@@ -281,20 +282,26 @@ QWidget *LauncherWindow::buildHub()
     m_launchHintLabel = new QLabel(playColumn);
     m_launchHintLabel->setObjectName(QStringLiteral("launchHintLabel"));
     m_launchHintLabel->setWordWrap(true);
+    m_launchHintLabel->setAlignment(Qt::AlignCenter);
     m_launchHintLabel->hide();
     m_launchStatusLabel = new QLabel(playColumn);
     m_launchStatusLabel->setObjectName(QStringLiteral("launchStatusLabel"));
     m_launchStatusLabel->setWordWrap(true);
+    m_launchStatusLabel->setAlignment(Qt::AlignCenter);
     m_javaStatusLabel = new QLabel(playColumn);
     m_javaStatusLabel->setObjectName(QStringLiteral("javaStatusLabel"));
     m_javaStatusLabel->setWordWrap(true);
+    m_javaStatusLabel->setAlignment(Qt::AlignCenter);
     m_javaStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_javaStatusLabel->setMaximumWidth(420);
     playLayout->addWidget(m_playButton, 0, Qt::AlignHCenter);
     playLayout->addWidget(m_playProgress, 0, Qt::AlignHCenter);
-    playLayout->addWidget(m_launchHintLabel, 0, Qt::AlignHCenter);
-    playLayout->addWidget(m_launchStatusLabel, 0, Qt::AlignHCenter);
-    playLayout->addWidget(m_javaStatusLabel, 0, Qt::AlignHCenter);
+    // No alignment flag: the wrapped labels must take the full column width so
+    // the layout can ask for their wrapped height. A centred item uses only its
+    // one-line size hint and clips the second line.
+    playLayout->addWidget(m_launchHintLabel);
+    playLayout->addWidget(m_launchStatusLabel);
+    playLayout->addWidget(m_javaStatusLabel);
 
     // Right rail: server status and news, never competing with the play button.
     m_rail = new QWidget(hub);
@@ -455,19 +462,21 @@ void LauncherWindow::buildSettingsOverlay()
     header->addWidget(m_settingsCloseButton);
     cardLayout->addLayout(header);
 
-    auto *scroll = new QScrollArea(m_settingsCard);
-    scroll->setObjectName(QStringLiteral("settingsScroll"));
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto *content = new QWidget(scroll);
-    auto *contentLayout = new QVBoxLayout(content);
+    m_settingsScroll = new QScrollArea(m_settingsCard);
+    m_settingsScroll->setObjectName(QStringLiteral("settingsScroll"));
+    m_settingsScroll->setWidgetResizable(true);
+    m_settingsScroll->setFrameShape(QFrame::NoFrame);
+    m_settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_settingsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_settingsContent = new QWidget(m_settingsScroll);
+    auto *contentLayout = new QVBoxLayout(m_settingsContent);
     contentLayout->setContentsMargins(0, 0, 8, 0);
     contentLayout->setSpacing(16);
 
     QVBoxLayout *body = nullptr;
 
     // 1. Appearance.
-    QWidget *appearance = makeSettingsCard(tr("Megjelenés"), &body, content);
+    QWidget *appearance = makeSettingsCard(tr("Megjelenés"), &body, m_settingsContent);
     auto *themeRow = new QHBoxLayout();
     m_themeDarkButton = new QPushButton(tr("Sötét"), appearance);
     m_themeDarkButton->setObjectName(QStringLiteral("themeDarkButton"));
@@ -485,7 +494,7 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(appearance);
 
     // 2. Performance.
-    QWidget *performance = makeSettingsCard(tr("Teljesítmény"), &body, content);
+    QWidget *performance = makeSettingsCard(tr("Teljesítmény"), &body, m_settingsContent);
     auto *ramRow = new QHBoxLayout();
     m_ramSlider = new QSlider(Qt::Horizontal, performance);
     m_ramSlider->setObjectName(QStringLiteral("ramSlider"));
@@ -509,7 +518,7 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(performance);
 
     // 3. Account.
-    QWidget *account = makeSettingsCard(tr("Fiók"), &body, content);
+    QWidget *account = makeSettingsCard(tr("Fiók"), &body, m_settingsContent);
     m_accountLabel = new QLabel(tr("Nincs bejelentkezve"), account);
     m_accountLabel->setObjectName(QStringLiteral("accountSummaryLabel"));
     m_accountLabel->setWordWrap(true);
@@ -536,7 +545,7 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(account);
 
     // 4. Launcher.
-    QWidget *launcher = makeSettingsCard(tr("Launcher"), &body, content);
+    QWidget *launcher = makeSettingsCard(tr("Launcher"), &body, m_settingsContent);
     m_versionLabel = new QLabel(
         tr("Verzió: %1").arg(QLatin1String(LauncherVersion::kVersion)), launcher);
     m_versionLabel->setObjectName(QStringLiteral("launcherVersionLabel"));
@@ -565,7 +574,7 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(launcher);
 
     // 5. Server.
-    QWidget *server = makeSettingsCard(tr("Szerver"), &body, content);
+    QWidget *server = makeSettingsCard(tr("Szerver"), &body, m_settingsContent);
     m_serverSettingsLabel = new QLabel(server);
     m_serverSettingsLabel->setObjectName(QStringLiteral("serverSettingsLabel"));
     m_serverSettingsLabel->setTextFormat(Qt::PlainText);
@@ -589,7 +598,7 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(server);
 
     // 6. Developer (alpha).
-    QWidget *developer = makeSettingsCard(tr("Fejlesztői"), &body, content);
+    QWidget *developer = makeSettingsCard(tr("Fejlesztői"), &body, m_settingsContent);
     developer->setObjectName(QStringLiteral("developerCard"));
     m_backendUrlEdit = new QLineEdit(developer);
     m_backendUrlEdit->setObjectName(QStringLiteral("backendUrlEdit"));
@@ -608,8 +617,8 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(developer);
 
     contentLayout->addStretch(1);
-    scroll->setWidget(content);
-    cardLayout->addWidget(scroll, 1);
+    m_settingsScroll->setWidget(m_settingsContent);
+    cardLayout->addWidget(m_settingsScroll, 1);
     scrimLayout->addWidget(m_settingsCard, 1, Qt::AlignCenter);
 
     connect(m_settingsCloseButton, &QPushButton::clicked, this, [this]() { showSettings(false); });
@@ -809,6 +818,7 @@ void LauncherWindow::showSettings(bool open)
 {
     if (m_overlay == nullptr)
         return;
+    updateSettingsCardGeometry();
     m_overlay->setGeometry(centralWidget()->rect());
     m_overlay->setVisible(open);
     if (open) {
@@ -818,6 +828,37 @@ void LauncherWindow::showSettings(bool open)
     } else {
         m_settingsButton->setFocus(Qt::OtherFocusReason);
     }
+}
+
+void LauncherWindow::updateSettingsCardGeometry()
+{
+    if (m_settingsCard == nullptr || m_settingsScroll == nullptr || m_settingsContent == nullptr)
+        return;
+
+    // Design 7.3: 720 lp wide, but never wider than the window allows.
+    constexpr int kOverlayMargin = 24;
+    constexpr int kCardPadding = 24;
+    constexpr int kCardVerticalPadding = 20;
+    const int availableWidth = qMax(320, width() - 2 * kOverlayMargin);
+    m_settingsCard->setFixedWidth(qMin(qRound(720.0 * m_uiScale), availableWidth));
+
+    QLayout *cardLayout = m_settingsCard->layout();
+    if (cardLayout != nullptr)
+        cardLayout->activate();
+    const int headerHeight = cardLayout != nullptr && cardLayout->count() > 0
+        ? cardLayout->itemAt(0)->sizeHint().height()
+        : 32;
+
+    // QScrollArea::sizeHint() caches a small value and caps it, so the card
+    // would stay short and scroll even when the window has room. Measure the
+    // content at the width it will get instead, and stop at the free height.
+    const int viewportWidth = qMax(240, m_settingsCard->width() - 2 * kCardPadding - 8);
+    const int contentHeight = m_settingsContent->hasHeightForWidth()
+        ? m_settingsContent->heightForWidth(viewportWidth)
+        : m_settingsContent->sizeHint().height();
+    const int chrome = 2 * kCardVerticalPadding + headerHeight + 12;
+    const int maxScroll = qMax(160, height() - 2 * kOverlayMargin - chrome);
+    m_settingsScroll->setFixedHeight(qMin(contentHeight, maxScroll));
 }
 
 bool LauncherWindow::isSkinEditorOpen() const
@@ -1009,14 +1050,15 @@ void LauncherWindow::updateAuthUi()
         m_adminButton->setObjectName(QStringLiteral("adminButton"));
         body->addWidget(m_adminButton);
         connect(m_adminButton, &QPushButton::clicked, this, &LauncherWindow::onOpenAdminClicked);
-        auto *content = m_settingsCard->findChild<QScrollArea *>()->widget();
-        static_cast<QVBoxLayout *>(content->layout())->insertWidget(
-            content->layout()->count() - 1, card);
+        static_cast<QVBoxLayout *>(m_settingsContent->layout())
+            ->insertWidget(m_settingsContent->layout()->count() - 1, card);
         m_adminCard = card;
+        updateSettingsCardGeometry();
     } else if (!m_admin && m_adminCard != nullptr) {
         m_adminCard->deleteLater();
         m_adminCard = nullptr;
         m_adminButton = nullptr;
+        updateSettingsCardGeometry();
     }
 
     if (loggedIn) {
@@ -1793,11 +1835,10 @@ void LauncherWindow::refreshJavaStatus()
         m_javaPath = m_javaResolver ? m_javaResolver() : QString();
         m_javaResolved = true;
     }
-    m_javaStatusLabel->setText(
-        m_javaPath.isEmpty()
-            ? tr("Nem található Java 21 vagy újabb.")
-            : tr("Java rendben: %1")
-                  .arg(PathDisplay::withSoftBreaks(QDir::toNativeSeparators(m_javaPath))));
+    // Principle 4.2: the player does not see technical detail on the hub, so
+    // the readiness line stays short and the full path lives in the tooltip.
+    m_javaStatusLabel->setText(m_javaPath.isEmpty() ? tr("Nem található Java 21 vagy újabb.")
+                                                   : tr("Java 21 kész."));
     m_javaStatusLabel->setToolTip(m_javaPath.isEmpty()
                                       ? QString()
                                       : QDir::toNativeSeparators(m_javaPath));
@@ -2091,8 +2132,12 @@ qreal LauncherWindow::computeUiScale() const
 void LauncherWindow::applyUiScale()
 {
     const qreal scale = computeUiScale();
-    if (qFuzzyCompare(scale, m_uiScale))
+    if (qFuzzyCompare(scale, m_uiScale)) {
+        // The damped scale is clamped at the extremes, but the settings card
+        // still has to follow the available width.
+        updateSettingsCardGeometry();
         return;
+    }
     m_uiScale = scale;
 
     // Restyling is the expensive part, so it only happens when the change is
@@ -2113,10 +2158,11 @@ void LauncherWindow::applyUiScale()
 
     if (m_skinEditor != nullptr)
         m_skinEditor->setUiScale(m_uiScale);
+    if (m_authView != nullptr)
+        m_authView->setUiScale(m_uiScale);
     if (m_skinStage != nullptr)
         m_skinStage->setUiScale(m_uiScale);
-    if (m_settingsCard != nullptr)
-        m_settingsCard->setMaximumWidth(qRound(720.0 * m_uiScale));
+    updateSettingsCardGeometry();
 }
 
 QString LauncherWindow::formatMb(int mb)

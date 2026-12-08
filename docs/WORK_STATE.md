@@ -1,49 +1,78 @@
-## 2026-12-08 - GUI polish pass, IN PROGRESS (feat/launcher-gui-polish)
+## 2026-12-08 - GUI polish pass COMPLETE (feat/launcher-gui-polish)
 
-Status: the polish pass is committed mid-way. The code builds and the whole
-CTest suite passes (36/36), but the visual review of the hub, the skin editor
-and drag & drop has not been done yet, so nothing here is claimed as finished.
+Status: the polish pass is finished on this branch. The code builds, CTest is
+36/36 (offscreen, 29 of them in `test_launcher_window`), and every screen was
+launched and captured on real Windows at 1600x950, at the default 1177x576 and
+at 960x540, including the light theme. First half is commit `6ba8c2e`; the
+visual-review fixes below are the follow-up commit.
 
-Done and verified:
-- `gui/TitleBar`: the three caption buttons are self-painted QPushButtons
-  (`WindowButton`) with the five states (normal, hover, pressed,
-  drag-out-while-pressed, disabled), plus `TitleBar::windowButtonsRect()`.
-- `gui/LauncherWindow` `WM_NCHITTEST`: the button strip returns HTCLIENT, the
-  rest of the bar HTCAPTION, the borders keep their HT* resize values, so the
-  native pressed frame and the swallowed first click are gone.
-- `gui/Theme`: a base `QPushButton` rule (every button gets shape and padding),
-  one thin (8px) arrow-less rounded scrollbar for both orientations and both
-  themes, theme-dependent `overlayVeil`/`glassPanel` tokens, transparent
-  `#hub`/`#launcherScreens`, and `styleSheet(Mode|Palette, qreal uiScale)` with
-  a damped scale (fonts, paddings, radii, heights; hairlines and the scrollbar
-  stay fixed).
-- `gui/LauncherWindow`: central `uiScale()` = clamp(1.0 + 0.42 * (windowScale-1),
-  0.92, 1.45) at a 1024x576 base, applied to the stylesheet (only when it moves
-  by >= 0.04), the play button, the skin stage (360x500 base) and the skin
-  editor.
-- `gui/HubBackdrop`: `fallbackImage()` paints an original blocky landscape
-  (sky, sun, clouds, three hill layers, grass ground) so the hub always has a
-  blurred + scrimmed + vignetted backdrop; no copied screenshot, no licence
-  question.
-- `gui/SkinView`: vanilla 64x64 outer layer (hat, jacket, both sleeves, both
-  pant legs) inflated half a unit, depth sorted with a tie bias and drawn with
-  plain alpha (no multiply shade), so transparent pixels stay transparent;
-  pitch + yaw drag with a damped spin-down; painted in-game style nametag that
-  follows the head angle; `.png` drag & drop emitting `skinDropped`.
-- `gui/SkinEditOverlay`: 420x600 preview (~3x) clamped to the card, no
-  horizontal scrollbar, `ScrollBarAsNeeded` vertically, `openWithSkin()` /
-  `loadSkinFile()` for the drop path (preview only, no auto upload),
-  `setUiScale()`.
+Done in `6ba8c2e`:
+- `gui/TitleBar`: the three caption buttons are self-painted QPushButtons with
+  the five states, plus `TitleBar::windowButtonsRect()`.
+- `gui/LauncherWindow` `WM_NCHITTEST`: HTCLIENT over the button strip, the rest
+  of the bar HTCAPTION, borders keep their resize values.
+- `gui/Theme`: base `QPushButton` rule, one thin arrow-less scrollbar, theme
+  `overlayVeil`/`glassPanel` tokens, transparent `#hub`/`#launcherScreens`, and
+  `styleSheet(palette, uiScale)` with a damped scale.
+- `gui/LauncherWindow`: central `uiScale()` clamp(1.0 + 0.42*(s-1), 0.92, 1.45)
+  at a 1024x576 base, applied to the sheet (>= 0.04 change), the play button,
+  the 360x500 skin stage and the skin editor.
+- `gui/HubBackdrop::fallbackImage()`: an original painted blocky landscape.
+- `gui/SkinView`: vanilla 64x64 outer layer with alpha preserved and a depth
+  tie bias, pitch + yaw drag with damped spin-down, painted nametag, `.png`
+  drop emitting `skinDropped`.
+- `gui/SkinEditOverlay`: 3x preview, no horizontal scrollbar,
+  `openWithSkin()`/`loadSkinFile()` for the drop path, `setUiScale()`.
 
-Still to do (next session, same branch):
-1. Visual check of the hub, the settings overlay and the skin editor with the
-   dev backend running (`node tools/dev-backend/server.mjs`, `teszt` /
-   `Teszt1234`); nothing beyond the auth screen has been looked at yet.
-2. Drag & drop has no automated test and has not been tried by hand.
-3. No test asserts the outer skin layer itself (the 64x64 fixture was fixed to
-   clear its overlay regions instead).
-4. `docs/LAUNCHER_GUI_DESIGN.md` still describes the old 140x200 stage and has
-   no section for the scale rule or the fallback background.
+Visual-review fixes (this commit):
+- `gui/AuthView`: the auth card no longer stretches to the tallest stacked
+  page. `refreshPageGeometry()` activates the visible page, measures its
+  layout, sets the stack minimum and gives the scroll area an explicit height
+  (`min(visibleHint, available - chrome)`), so the card grows with the window
+  instead of leaving filler space, and the registration form scrolls inside
+  the card. `setUiScale(qreal)` (0.85-1.5) is threaded through
+  `Theme::styleSheet`; a `StyleChange` event refits after the sheet is polished.
+- Auth password toggle: `👁` emoji (a colour font that ignored the theme) is
+  now the plain "Mutat"/"Elrejt" text in the `class="eye"` rule.
+- `gui/Theme`: the base button padding/min-height was stretching fixed-size
+  square buttons, leaving the settings gear and both overlay X buttons empty.
+  `#settingsButton`, `#settingsCloseButton` and `#skinEditCloseButton` reset
+  `padding`/`min-height` and set an appropriate glyph size.
+- Hub: the Java line is "Java 21 kész." with the full path in the tooltip
+  (design 4.2 keeps technical detail off the hub); the play-column hint/status/
+  Java labels take the full column width before wrapping, so the "Nincs játék
+  példány..." sentence is no longer clipped; `serverDetailLabel` does not wrap,
+  so "· local-dev" is visible; the nametag anchors on the head's top-face centre
+  with a real gap, so it never overlaps the head.
+- Settings overlay: `updateSettingsCardGeometry()` measures the content at the
+  real viewport width and sets the card/scroll height, removing the horizontal
+  scrollbar and the clipped RAM explanation; the admin card is inserted through
+  the real content member instead of `findChild<QScrollArea*>()`.
+- Skin editor: `updatePreviewSize()` now sizes the card explicitly (width
+  760 x scale clamped to the window; height = chrome + preview + below-content,
+  capped to the available height) because a centred card otherwise collapses
+  to `QScrollArea::sizeHint()` and the preview hangs out behind a scrollbar.
+  The preview gets only what is left after the real below-content height
+  (`contentBelowPreviewHeight()` walks the layout, including the empty slot
+  row's spacing, plus 8 px slack). No scrollbar at 1600x950, 1177x576 or
+  960x540; the card and X render in both themes.
+- `ui/SkinPreviewWidget`: the avatar label stays hidden until a pixmap arrives
+  (an empty 64x64 block was dead space) and the upload button is inline.
+
+Tests:
+- `test_launcher_window` now has 29 cases; new: `authCardFitsTheVisibleForm`,
+  `skinEditorFitsTheCardAroundThePreview` (preview inside the card, no
+  vertical scrollbar at 1600x950, shrinks at 960x540) and
+  `skinEditorAcceptsPngDropLikeTheHub` (editor drop, rejected non-PNG, and the
+  hub `skinDropped` -> editor forwarding).
+- `ctest --test-dir build` = 36/36.
+
+Not done / known limits:
+- A real OS-level drag & drop (from Explorer) was not performed by hand; the
+  handler and forwarding paths are covered by tests.
+- 125-200% DPI, 4K, reduced motion and the 7.3.4 destructive modals remain.
+- The Go backend cannot be built or tested locally (no toolchain).
+
 
 ## 2026-12-08 - Hub + skins + launch states complete (feat/launcher-gui-foundation)
 

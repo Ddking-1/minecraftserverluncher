@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### GUI polish: own window controls, theme-wide buttons and scrollbars, damped scaling, skin outer layer (2026-12-08, branch `feat/launcher-gui-polish`, in progress)
+### GUI polish: own window controls, theme-wide buttons and scrollbars, damped scaling, skin outer layer (2026-12-08, branch `feat/launcher-gui-polish`)
 
 - `gui/TitleBar` draws its three caption buttons itself in five states and
   reports their rectangle; `WM_NCHITTEST` answers HTCLIENT there instead of
@@ -27,6 +27,34 @@
 - `gui/SkinEditOverlay` shows a ~3x preview clamped to the card, never scrolls
   horizontally, hides the vertical bar when it is not needed, and loads a
   dropped or dropped-on-hub skin into the preview without uploading it.
+
+Follow-up from the real-window visual review:
+- `gui/AuthView` sizes the card to the visible stacked page (not the tallest,
+  registration one) and gives the scroll area an explicit height, so a larger
+  window grows the card instead of padding it with filler; registration still
+  scrolls inside the card. `setUiScale()` keeps the scaled sheet when the theme
+  changes, and a `StyleChange` refit removes a spurious scrollbar. The password
+  toggle is themed text ("Mutat"/"Elrejt") instead of a colour-font emoji.
+- `gui/Theme` resets the base button padding/min-height for the fixed 36x36
+  settings gear and the 28x28 overlay X buttons, which were rendering empty.
+- Hub fixes: "Java 21 kész." with the real path in the tooltip (design 4.2),
+  full-width wrapped hint/status/Java labels so the no-instance sentence is not
+  clipped, unwrapped server detail so "· local-dev" is visible, and the nametag
+  anchored above the head's top face instead of over it.
+- `gui/LauncherWindow::updateSettingsCardGeometry()` measures the settings
+  content at its real width and sizes the card, removing the horizontal
+  scrollbar and the clipped memory explanation; the admin card goes through the
+  real content member.
+- `gui/SkinEditOverlay::updatePreviewSize()` sizes the card from the design
+  width and from the real content height (preview + controls, via
+  `contentBelowPreviewHeight()`), so the preview no longer overflows the card
+  behind a scrollbar at 1600x950, 1177x576 or 960x540.
+- `ui/SkinPreviewWidget` hides the avatar until a pixmap exists and keeps the
+  upload button inline.
+- Tests: `authCardFitsTheVisibleForm`,
+  `skinEditorFitsTheCardAroundThePreview`, `skinEditorAcceptsPngDropLikeTheHub`
+  (editor drop, non-PNG refusal, hub drop forwarding); `test_launcher_window`
+  is 29 cases and `ctest` is 36/36.
 
 ### Hub from the server config, real skin texturing, launch phases (2026-12-08, branch `feat/launcher-gui-foundation`)
 

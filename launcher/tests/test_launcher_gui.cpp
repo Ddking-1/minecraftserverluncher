@@ -5,9 +5,12 @@
 #include <QtTest>
 
 #include <QImage>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStackedWidget>
 
@@ -37,6 +40,7 @@ private slots:
     void authPasswordStrength();
     void authShowsOneFormAtATime();
     void authEyeToggleKeepsTheFocus();
+    void authCardFitsTheVisibleForm();
     void authRefusesInvalidRegistrationBeforeEmitting();
     void authEmitsRegistrationWhenValid();
 };
@@ -428,6 +432,44 @@ void TestLauncherGui::authEyeToggleKeepsTheFocus()
     QVERIFY(password->hasFocus());
     eye->click();
     QCOMPARE(password->echoMode(), QLineEdit::Password);
+}
+
+void TestLauncherGui::authCardFitsTheVisibleForm()
+{
+    AuthView view;
+    view.resize(1024, 620);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+    auto *card = view.findChild<QFrame *>(QStringLiteral("authCard"));
+    auto *scroll = view.findChild<QScrollArea *>(QStringLiteral("authScroll"));
+    QVERIFY(card != nullptr && scroll != nullptr);
+
+    // The login form is short: the card must not keep the registration height
+    // and spread its rows apart with empty filler.
+    QTest::qWait(50);
+    const int loginHeight = card->height();
+    QVERIFY(!scroll->verticalScrollBar()->isVisible());
+
+    // The registration form is taller than the card, so it scrolls inside it
+    // and the card still fits the window.
+    view.setView(AuthView::View::Register);
+    QTest::qWait(50);
+    QVERIFY(scroll->verticalScrollBar()->isVisible());
+    QVERIFY(card->height() <= view.height());
+    QVERIFY(card->height() >= loginHeight);
+
+    view.setView(AuthView::View::Login);
+    QTest::qWait(50);
+    QVERIFY(!scroll->verticalScrollBar()->isVisible());
+
+    // A larger window grows the card a little instead of stretching the form.
+    // The window owns the damped scale and passes it here (design 6.6).
+    view.resize(1600, 950);
+    view.setUiScale(1.236);
+    QTest::qWait(50);
+    QVERIFY(card->width() > 480);
+    QVERIFY(!scroll->verticalScrollBar()->isVisible());
 }
 
 void TestLauncherGui::authRefusesInvalidRegistrationBeforeEmitting()

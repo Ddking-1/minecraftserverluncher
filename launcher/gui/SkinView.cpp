@@ -682,10 +682,10 @@ void SkinView::paintEvent(QPaintEvent *event)
 void SkinView::paintNameTag(QPainter &painter, float yawRadians, float headYaw,
                             float pitchRadians)
 {
-    // Anchor on the top-front edge of the head, transformed by the same yaw and
-    // pitch as the geometry, so the tag stays glued to the character and does
-    // not float in a fixed screen spot.
-    Vec3 anchor{0.0f, 32.5f, 4.0f};
+    // Anchor on the centre of the head's top face, transformed by the same yaw
+    // and pitch as the geometry, so the tag stays glued to the character and
+    // does not float in a fixed screen spot.
+    Vec3 anchor{0.0f, 32.5f, 0.0f};
     anchor = rotateY(anchor, headYaw);
     anchor = rotateY(anchor, yawRadians);
     const QPointF projected = project(rotateX(anchor, Vec3{0.0f, 18.0f, 0.0f}, pitchRadians));
@@ -702,8 +702,12 @@ void SkinView::paintNameTag(QPainter &painter, float yawRadians, float headYaw,
     const int textWidth = metrics.horizontalAdvance(text);
     const int padX = qMax(6, pixelSize / 2);
     const int padY = qMax(3, pixelSize / 4);
-    const QRectF plate(-textWidth / 2.0 - padX, -pixelSize - padY * 2.0 - 8.0,
-                       textWidth + padX * 2.0, metrics.height() + padY * 2.0);
+    // Keep the plate clear of the visible top face: a tag touching the head
+    // reads as clipped, especially while the character turns.
+    const qreal gap = qMax(6.0, pixelSize * 0.7);
+    const qreal plateHeight = metrics.height() + padY * 2.0;
+    const QRectF plate(-textWidth / 2.0 - padX, -gap - plateHeight,
+                       textWidth + padX * 2.0, plateHeight);
 
     // A nametag in game is a black translucent plate with white text. The tilt
     // follows a damped share of the head angle so it stays readable.
