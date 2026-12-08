@@ -243,15 +243,22 @@ function launcherConfig() {
 }
 
 function newsPayload() {
+    // published_at is optional in the launcher: the first item is dated today so
+    // the "today shows only the time" rule is visible in the dev build, the
+    // second is a few days old and shows a date.
+    const now = new Date();
+    const older = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
     return {
         items: [
             {
                 title: 'Helyi fejlesztoi backend',
                 body: 'A launcher egy helyi mock szerverhez csatlakozik a 127.0.0.1:8787 cimen. Ez nem eles rendszer.',
+                published_at: now.toISOString(),
             },
             {
                 title: 'Teszt fiok',
                 body: 'A bejelentkezeshez hasznald a README-ben leirt fejlesztoi fiokot. Az adatok ujrainditasnal torlodnek.',
+                published_at: older.toISOString(),
             },
         ],
     };

@@ -438,10 +438,13 @@ void HubBackdrop::paintEvent(QPaintEvent *event)
     painter.fillRect(area, paletteScrim());
 
     if (m_vignette) {
+        // Light mode keeps only a whisper of a vignette: the daytime art is the
+        // background now, so a dark corner gradient would just dirty it.
+        const int edge = m_mode == Theme::Mode::Light ? 36 : 110;
         QRadialGradient vignette(area.center(), qMax(area.width(), area.height()) * 0.72);
         vignette.setColorAt(0.0, QColor(0, 0, 0, 0));
         vignette.setColorAt(0.62, QColor(0, 0, 0, 0));
-        vignette.setColorAt(1.0, QColor(0, 0, 0, 110));
+        vignette.setColorAt(1.0, QColor(0, 0, 0, edge));
         painter.fillRect(area, vignette);
     }
 }

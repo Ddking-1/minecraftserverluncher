@@ -5,6 +5,30 @@
 > **Utolsó frissítés:** 2026-12-08
 > **Branch:** `feat/launcher-gui-motion-and-confirmations`
 
+### Implementációs állapot (2026-12-08, skin-póz, mozgás és hibajelentés)
+
+A harmadik GUI-kör a mozgásra, a hírekre és a hibajelentés biztonságára
+fókuszált:
+
+- **Skin:** a karakter alapból 15°-kal jobbra fordul (`kRestYawDegrees =
+  -15.0f`), a vetítés közepe 0.44/0.60, így a színpad balra-lejjebb került. A
+  név-plate már nem dől a fejjel: screen-aligned billboard, 90°-os yaw-nál is
+  olvasható (a korábbi squeeze/tilt megszűnt).
+- **Átmenetek:** auth ↔ hub és a téma-váltás pillanatkép-alapú crossfade
+  (200/220 ms), overlay nyitás/zárás 140/120 ms, generáció-tokennel. A
+  beállítások, hírek és skin editor alatt a címsáv gombjai is működnek.
+- **Hírek:** widget-alapú lista 1 px-es, 80%-os elválasztóval; kisebb dátum,
+  mai hírnál csak az idő; a kártya magassága a tartalomból számol.
+- **Világos hub:** a scrim 25%-ra csökkent, hogy a nappali pixel-art látsszon;
+  az overlay-ek megtartják az 58%-os fátylat.
+- **Jelszó:** minimum 8 karakter + nagybetű + szám; a mérő 4 szegmenses, három
+  fix kritériummal (8 karakter, nagybetű, speciális karakter) és egy 12
+  karakteres sávval.
+- **Hibajelentés:** üres jelentés tiltva, napló nélkül nincs fájlválasztó,
+  küldés előtt kliensoldali napló-scan (`LogSafetyScanner`).
+- **Visszajelzés:** a beállítások gombjai nyomott állapotban sötétednek és
+  1 px-et mozdulnak; a frissítés-ellenőrzés állapotsort és 30 s cooldown-t kap.
+
 ### Implementációs állapot (2026-12-08, globális méret és skin-javítás)
 
 Ugyanezen az ágon egy második GUI-kör is lezárult:
@@ -30,7 +54,8 @@ Ugyanezen az ágon egy második GUI-kör is lezárult:
   launch oszlopba kerül). A „Hírek” appon belüli overlayt nyit, a jobb oldali
   kártya csak az első hír rövid teaserét mutatja.
 - **Világos téma:** saját nappali pixel-art háttér (ég, felhők, dombok, fű), a
-  scrim 73%-ra, az overlay fátyol 58%-ra világosodott, hogy a háttér látszódjon.
+  scrim világosodott, az overlay fátyol 58% maradt, hogy a háttér látszódjon.
+  (A legutóbbi körben a hub scrim 25%-ra csökkent — lásd 6.3.)
 - **Fullscreen:** a maximalizált ablak kliense a monitor munkaterületére esik,
   nincs pár pixeles szél-eltolás (`WM_NCCALCSIZE` + `IsZoomed`).
 
@@ -529,7 +554,7 @@ igényel újrarajzolást.
 | `danger` | `#9C332C` | hiba | 7.2:1 |
 | `danger-fill` | `#A83A32` | destruktív gomb | fehérrel 6.3:1 |
 | `warning` | `#6B4E08` | figyelmeztetés | 7.7:1 |
-| `scrim` | `rgba(244,246,248,0.73)` | tartalom a háttérkép felett | `text-primary`-val 13.5:1 |
+| `scrim` | `rgba(244,246,248,0.25)` | tartalom a háttérkép felett | `text-primary`-val 16:1 |
 | `overlay-veil` | `rgba(244,246,248,0.58)` | overlay alatti fátyol | – |
 | `glass-panel` | `rgba(255,255,255,0.87)` | overlay kártya | `text-primary`-val 14:1 |
 
@@ -540,6 +565,11 @@ igényel újrarajzolást.
 > világos téma saját nappali pixel-art tájképet rajzol (ég, felhők, dombok,
 > fű), hogy a háttér ne tűnjön el a fehér scrim alatt; a sötét téma esti
 > tájképet használ.
+>
+> A hub `scrim`-je világos módban szándékosan nagyon halvány (25%), hogy a
+> nappali pixel-art látsszon; a beállítások/hírek overlay saját, erősebb
+> `overlay-veil`-t (58%) kap, hogy a kártya alatt legyen olvasható padló. A
+> `HubBackdrop` világos vignettje is halvány (alpha 36), a sötét marad 110.
 
 ### 6.4 Layout háló és tier-ek
 
@@ -623,6 +653,11 @@ háttérkép réteget, amely teljes felületű.
 - **Animáció:** csak állapotváltásra (hover, nyomás, nyitás/zárás). Nincs
   "belépő" animáció a főképernyőn, nincs parallax, nincs folyamatos mozgás.
   A 3D skin az egyetlen folyamatos animáció, és az is a játék karakteré.
+- **Megvalósított átmenetek:** minden menüváltás (auth ↔ hub) és téma-váltás
+  pillanatkép-alapú crossfade (200 ms, illetve 220 ms); az overlay nyitás
+  140 ms `OutCubic`, zárás 120 ms `InCubic`. A záró fade után az overlay
+  tényleg eltűnik, de egy generáció-számláló (`m_overlayFadeToken`) megvédi
+  a közben újranyitott panelt. Csökkentett mozgásnál minden átmenet azonnali.
 - **Globális méret:** a `uiScale` a teljes felületre hat (betűk, vezérlők,
   kártyák, skin stage). A Megjelenés kártyán állítható 100–200% között, alap
   150%; a tényleges tényező `percent / 150.0`, a widgetek 150%-on az eredeti
@@ -1072,12 +1107,24 @@ alatt, egy keskeny oszlopban (max. 320 lp széles):
 A rail „Hírek megnyitása” gombja nem rendszeres üzenetdobozt nyit, hanem a
 beállításokkal azonos mintájú overlayt:
 
-- A hub fölé `scrim` kerül (`#newsOverlay`), középen egy `#newsCard` kártya
-  (680 × 540 lp × `uiScale`, a szélesség/magasság a hub méretéhez vágva).
+- A hub fölé `scrim` kerül (`#newsOverlay`), középen egy `#newsCard` kártya.
+  A kártya szélessége 680 lp × `uiScale`, a hub szélességéhez vágva; a
+  **magassága a tartalomból számol** (`#newsList` `sizeHint` + 96 lp keret),
+  `qBound(minHeight, wanted, maxHeight)` közt, így rövid hírfolyam nem hagy
+  üres kártyát, hosszú esetén megjelenik a görgetősáv.
 - Fejléc: „Hírek” (`type-h1`) + bezárás X. Esc is zár; a kártya nem
   méretezhető át, és a háttér a hub marad.
-- A törzs egy írásvédett, kijelölhető `QTextBrowser` (`#newsBody`), a hírek
-  címmel és szöveggel, üres esetén „Nincs új hír.”.
+- A törzs **valódi widget-lista**, nem rich text: `QScrollArea` (`#newsScroll`)
+  + `QWidget#newsList` + `QVBoxLayout`. Minden bejegyzés egy `QLabel`
+  cím (`#newsEntryTitle`), egy kisebb dátum (`#newsEntryDate`) és egy törő
+  szöveg (`#newsEntryBody`). A címek és a törzs sima szövegként jelennek meg.
+- A bejegyzések között **1 px magas, 80% széles, középre igazított**
+  elválasztó (`QFrame#newsSeparator`, `setFixedHeight(1)`), két egyenlő
+  `addStretch(1)` közrefogva, `addWidget(line, 8)` aránnyal. A rich text
+  `<hr>`/táblázat nem ad megbízható 1 px-es vonalat, ezért lett widget.
+- A dátum a `published_at` ISO mezőből jön; hiányzó/hibás dátum esetén a
+  dátum-sor kimarad. Ha a hír **ma** jelent meg, csak az idő látszik
+  (`HH:mm`), egyébként a rövid dátum (`QLocale`, pl. `2026. 12. 05.`).
 - A lap bezárása után a rail teaser megmarad; a teljes lista csak itt látszik.
 - Átméretezéskor az overlay újra a hub teljes területére igazodik.
 
@@ -1086,10 +1133,16 @@ beállításokkal azonos mintájú overlayt:
 #### 7.3.1 Megnyitás és forma
 
 - A fogaskerék gombra kattintva **overlay** nyílik a hub fölött:
-  - a hub elsötétül (`scrim`, 240 ms fade),
+  - a hub elsötétül (`scrim`), az overlay 140 ms alatt beúszik (záráskor
+    120 ms alatt elhalványul),
   - az overlay kártya 720 lp széles, max. a szélesség - 48 lp, max. magasság
     a hub magassága - 48 lp, saját görgetéssel,
   - `radius-lg`, `surface-1`, 1 lp border.
+- Az overlay a `centralWidget()` gyermeke (nem a `QStackedWidget`-é), mert a
+  stacked widget csak az aktuális lapot teszi elérhetővé az accessibility
+  fának. Nyitáskor a címsáv `raise()`-elődik az overlay fölé, így a
+  minimalizálás / teljes képernyő / bezárás gombok a nyitott kártya alatt is
+  működnek, a sötétítés pedig marad.
 - A kártya magassága a tartalomhoz igazodik, nem a `QScrollArea` sizeHintjéhez
   (az a saját gyorsítótárazott értékére zsugorítaná, és a tartalom kilógna).
   A görgetősáv csak akkor jelenik meg, ha a tartalom a rendelkezésre álló
@@ -1147,6 +1200,23 @@ Az overlay egy oszlop, kártyákkal, sorrenddel:
 | Launcher törlése | modális: két lépés (első: figyelmeztetés, második: megerősítés begépeléssel) |
 | Jelszó módosítása | a rendszer böngészőjében nyílik, nem a launcherben |
 | Hibajelentés | nincs megerősítés, de a beküldés előtt látszik, mi kerül elküldésre |
+
+- **Hibajelentés kliensoldali őrei:** a dialógus a jelentés szövegét és a
+  launcher saját naplóját mutatja, fájlválasztót nem nyit. „Napló
+  megtekintése” napló nélkül csak egy súgósort mutat („Még nincs napló ezen a
+  gépen.”). Teljesen üres jelentést (nincs üzenet és nincs napló) nem lehet
+  elküldeni: a Küldés gomb letiltva marad, illetve hibaüzenet jelenik meg.
+- **Napló-ellenőrzés:** küldés előtt a `core/LogSafetyScanner` végigfut a
+  naplón, és a egyértelmű támadó mintákat (Windows `cmd /c` /
+  `powershell -enc`, `rm -rf /`, `mkfs`, `dd if=/dev/zero`, `/bin/sh -c`,
+  `curl … | sh`, OSC 52 / `\x1b[2J` terminál-injekció, `<script` /
+  `javascript:`, `../../../` könyvtár-bejárás) visszautasítja. Ilyenkor a
+  jelentés napló nélkül küldhető tovább, a napló-csatolás automatikusan
+  kikapcsol. A scanner csak egyértelmű mintákat fog meg: egy normál
+  stack trace sosem lesz „támadás”.
+- **Szerveroldali teendő (nyitott):** a `/api/v1/crash-reports` végpontnak
+  ugyanezt az ellenőrzést el kell végeznie a beérkező naplón, és a naplót
+  tárolás/megjelenítés előtt escape-elni kell (lásd `docs/BACKLOG.md` A10).
 
 - A modális ablak: 480 lp széles (a `uiScale`-lel skálázva), `radius-lg`,
   `surface-1`, fejléc + törzs + lábléc (Mégse / Megerősítés).

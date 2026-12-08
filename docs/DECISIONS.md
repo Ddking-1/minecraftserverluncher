@@ -912,3 +912,118 @@ Affected files:
 Reversible: yes
 
 Legal review required: no
+
+Amendment (2026-12-08):
+The plate is no longer a child of the rotated head. At 90° yaw the squeezed
+plate became unreadable, so it is drawn as a screen-aligned billboard that
+keeps its width and height (`foreshorten = 1.0`) and is clamped to the top of
+the head. The font, 2× nearest-neighbour upscale and plate sizing rules are
+unchanged. `SkinView::restYawDegrees()` exposes the -15° rest pose for tests.
+
+## DECISION-019: The caption bar and the news feed survive every overlay
+
+Date: 2026-12-08
+Status: ACCEPTED
+Task branch: `feat/launcher-gui-motion-and-confirmations`
+
+Context:
+The settings, news and skin-editor overlays cover the whole client area, so the
+title bar was pushed under them and minimize / maximize / close became dead
+while a card was open. An earlier attempt hosted the overlays inside the
+`QStackedWidget`, which hid them from the accessibility tree (the stack only
+exposes its current page). The news overlay also needed a reliable 1 px
+separator at 80% width, which Qt rich text does not draw: `<hr>` ignores
+alignment and an `<table bgcolor>` row rendered 2-3 px on Windows.
+
+Decision:
+- Every overlay is a child of `centralWidget()`, not of the screen stack, and
+  `m_titleBar->raise()` runs after each open. The scrim stays, the caption
+  buttons stay clickable, and the overlay remains visible to assistive tech.
+- Overlay motion is a 140 ms `OutCubic` fade in and a 120 ms `InCubic` fade
+  out. `m_settingsOpen` is logical state (not `isVisible()`), and a
+  `m_overlayFadeToken` counter stops a stale fade from hiding a panel that was
+  reopened during the animation.
+- Screen changes (auth ↔ hub) and theme changes dissolve through a `grab()`
+  snapshot (`QLabel#themeFadeVeil`, 200/220 ms). Reduced motion makes every
+  transition immediate.
+- The news feed is a real widget list (`QScrollArea` + `QWidget#newsList` +
+  `QVBoxLayout`), one label each for title, date and body. A separator is a
+  `QFrame` fixed to 1 px, centred between two equal stretches
+  (`addWidget(line, 8)` for the 80% width). The card height follows
+  `m_newsList->sizeHint().height()` + 96 lp chrome, clamped to the available
+  height. Today's entry shows only `HH:mm`; older entries show a short date.
+- The light hub scrim drops to 25% so the daylight art reads; the overlay veil
+  stays at 58% for card legibility.
+
+Alternatives:
+- A `QDialog` for the news reader: rejected, it would break the scrim/card
+  pattern and the theme inheritance.
+- Rich text with `<hr>`/tables: rejected after measuring 2-3 px lines that
+  ignored the 80% width.
+- Keeping the title bar outside the overlay (no scrim over it): it still
+  looked disconnected from the dimmed hub.
+
+Consequences:
+- Overlays must be raised again if a later feature inserts a widget above
+  them; the settings/news/skin-editor paths already do it.
+- The fade token is the only guard against overlapping animations; new overlay
+  code must bump it through `fadeOverlayIn/Out`.
+
+Affected files:
+`launcher/gui/LauncherWindow.cpp`, `launcher/gui/LauncherWindow.h`,
+`launcher/gui/Theme.cpp`, `docs/LAUNCHER_GUI_DESIGN.md`
+
+Reversible: yes
+
+Legal review required: no
+
+## DECISION-020: Crash reports are refused when empty or payload-looking
+
+Date: 2026-12-08
+Status: ACCEPTED (client side); server side PENDING
+Task branch: `feat/launcher-gui-motion-and-confirmations`
+
+Context:
+The crash report is uploaded to a server other people operate and later shown
+in an admin UI. A report with no message and no log gives the developer
+nothing, and a log line can carry a shell command, a terminal escape or HTML
+aimed at the reader. Opening a file picker for "view logs" also let the player
+attach arbitrary files, which the report never promised.
+
+Decision:
+- `CrashReportDialog` shows only this machine's own log (launch log +
+  `crash.log`, capped at 256k characters). "Napló megtekintése" toggles the
+  viewer; without a log it says so instead of opening a picker.
+- A report with neither a message nor a log cannot be sent: the send button
+  stays disabled, and the handler refuses again with a status line.
+- Before upload, `core/LogSafetyScanner` scans the log for unambiguous attack
+  shapes: `cmd /c` / `powershell -enc`, `rm -rf /`, `mkfs`, `dd if=/dev/zero`,
+  `/bin/sh -c` / `bash -c`, `curl … | sh`, OSC 52 / `\x1b[2J`, `<script` /
+  `javascript:`, `../../../`. A hit refuses the upload, reports the rule and
+  the line number, and unchecks the log so the report can still be sent.
+- The server must repeat the scan on `/api/v1/crash-reports` and escape the
+  log before storing or rendering it; this is tracked in `docs/BACKLOG.md`
+  A10 and is not implemented in this round (no Go toolchain here).
+
+Alternatives:
+- Trusting the client scan: rejected, a modified client can skip it.
+- A full antivirus/heuristic engine: rejected, it would misclassify normal
+  stack traces and add a heavy dependency.
+- Refusing every report that contains a control character: rejected, ANSI
+  colour codes are normal in logs and must pass.
+
+Consequences:
+- The scanner is a courtesy filter, not a security boundary; the server check
+  remains the authoritative one.
+- New payload shapes require a rule plus a test in
+  `tests/test_log_safety_scanner.cpp`.
+
+Affected files:
+`launcher/gui/CrashReportDialog.cpp`, `launcher/gui/CrashReportDialog.h`,
+`launcher/core/LogSafetyScanner.cpp`, `launcher/core/LogSafetyScanner.h`,
+`launcher/tests/test_log_safety_scanner.cpp`, `launcher/gui/Theme.cpp`,
+`docs/LAUNCHER_GUI_DESIGN.md`, `docs/BACKLOG.md`
+
+Reversible: yes
+
+Legal review required: no

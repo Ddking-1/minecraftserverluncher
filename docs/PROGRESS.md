@@ -1,5 +1,37 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - Skin pose, motion, news and crash-report safety (feat/launcher-gui-motion-and-confirmations)
+
+- `SkinView`: 15° right rest yaw (`kRestYawDegrees`), projection centre
+  0.44/0.60 (stage sits lower-left), screen-aligned billboard nameplate with
+  `foreshorten = 1.0` and a plate-top clamp; 90° yaw no longer distorts it.
+  `SkinView::restYawDegrees()` added.
+- Overlays: parented to `centralWidget()` (accessibility) with the title bar
+  raised after open, so caption buttons work over settings/news/skin editor.
+  Fade in 140 ms / out 120 ms with `m_overlayFadeToken`; `m_settingsOpen` is
+  logical state. Auth↔hub and theme switches use a 200/220 ms snapshot
+  crossfade (`themeFadeVeil`). Reduced motion keeps everything instant.
+- News: widget list (title/date/body labels) instead of `QTextBrowser`; a 1 px
+  `#newsSeparator` centred at 80%, smaller date, today only `HH:mm`; card
+  height from the list `sizeHint` + 96 lp chrome. Dev backend now sends
+  `published_at`.
+- Light hub: scrim 25% (alpha 64), vignette 36; overlay veil stays 58%.
+- Password: 8 chars + uppercase + digit accepted; score 0-4 with three fixed
+  criteria (8, uppercase, special) and a 12-char segment; 4-bar meter.
+  Bad credentials: "Hibás a felhasználónév vagy a jelszó.\nPróbáld újra."
+- Settings: update check status line (ok/error/checking), 30 s cooldown on the
+  button, 20 s timeout, `setUpdateCheckAvailable()`; pressed feedback for
+  secondary/caption buttons.
+- Crash report: `core/LogSafetyScanner` (7 rule groups) + 5 tests;
+  `CrashReportDialog` refuses empty reports, never opens a file picker, toggles
+  the local log, and refuses payload-looking logs (auto-unchecks the log).
+  Dialog gets the active palette explicitly (`QDialog#crashDialog`).
+- Tests: `ctest` 37/37 offscreen (new `log_safety_scanner`), build clean with
+  `-Werror`.
+- Verified live: auth -> hub, settings, theme crossfade, news overlay, crash
+  dialog empty/log/attack cases. Not verified: hardware DPI, Go backend (no Go
+  toolchain).
+
 ## 2026-12-08 - Global scale, skin fix and light-theme pass (feat/launcher-gui-motion-and-confirmations)
 
 - `SkinView`: fixed the inverted perspective divide (`kCameraDistance - z`),

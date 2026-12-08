@@ -36,6 +36,7 @@
 #include <QFileDialog>
 #include <QFrame>
 #include <QGridLayout>
+#include <QGraphicsOpacityEffect>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -47,6 +48,8 @@
 #include <QLineEdit>
 #include <QList>
 #include <QLocale>
+#include <QDate>
+#include <QDateTime>
 #include <QMenu>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
@@ -56,10 +59,10 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProgressBar>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
-#include <QTextBrowser>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStackedWidget>
@@ -113,6 +116,35 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     m_slowLaunchTimer->setSingleShot(true);
     m_slowLaunchTimer->setInterval(8000);
     connect(m_slowLaunchTimer, &QTimer::timeout, this, &LauncherWindow::onLaunchSlow);
+    // "Frissítés keresése" feedback: the result line is shown in the settings
+    // card, and after an answer the button sleeps for 30 s so a curious click
+    // does not hammer the update endpoint.
+    m_updateResultTimeout = new QTimer(this);
+    m_updateResultTimeout->setSingleShot(true);
+    m_updateResultTimeout->setInterval(20000);
+    connect(m_updateResultTimeout, &QTimer::timeout, this, [this]() {
+        if (!m_updateCheckPending)
+            return;
+        m_updateCheckPending = false;
+        setUpdateCheckState(tr("Nem érkezett válasz a frissítés-kiszolgálótól."), QStringLiteral("error"));
+        startUpdateCooldown();
+    });
+    m_updateCooldownTimer = new QTimer(this);
+    m_updateCooldownTimer->setInterval(1000);
+    connect(m_updateCooldownTimer, &QTimer::timeout, this, [this]() {
+        if (m_updateCooldownSeconds > 0)
+            --m_updateCooldownSeconds;
+        if (m_updateCooldownSeconds <= 0) {
+            m_updateCooldownTimer->stop();
+            if (m_checkUpdateButton != nullptr) {
+                m_checkUpdateButton->setEnabled(true);
+                m_checkUpdateButton->setText(tr("Frissítés keresése"));
+            }
+            return;
+        }
+        if (m_checkUpdateButton != nullptr)
+            m_checkUpdateButton->setText(tr("Frissítés (%1 s)").arg(m_updateCooldownSeconds));
+    });
     // Frameless, but with the native resize frame kept (spec 5.1, route B):
     // the window manager still owns resize, snap and animations, the client
     // area covers the whole window, and this window draws its own title bar.
@@ -164,6 +196,11 @@ void LauncherWindow::buildUi()
 
     // The overlay lives above the screens and is resized with the window.
     buildSettingsOverlay();
+    // Child of the central widget (not of the screen stack): a QStackedWidget
+    // only exposes its current page to accessibility, so an overlay parented
+    // there would vanish from the screen reader tree. The title bar is raised
+    // above the scrim when an overlay opens, so the caption buttons stay
+    // clickable without hiding the overlay from assistive tech.
     m_overlay->setParent(central);
     m_overlay->hide();
     buildNewsOverlay();
@@ -655,9 +692,17 @@ void LauncherWindow::buildSettingsOverlay()
     auto *launcherDangerRow = new QHBoxLayout();
     launcherDangerRow->addStretch(1);
     launcherDangerRow->addWidget(m_deleteLauncherButton);
+    // The check result lives under the row: "Új verzió érhető el", "Naprakész"
+    // or the failure reason, so the button click always has a visible answer.
+    m_updateCheckLabel = new QLabel(launcher);
+    m_updateCheckLabel->setObjectName(QStringLiteral("updateCheckLabel"));
+    m_updateCheckLabel->setTextFormat(Qt::PlainText);
+    m_updateCheckLabel->setWordWrap(true);
+    m_updateCheckLabel->hide();
     body->addWidget(m_versionLabel);
     body->addWidget(m_offlineCheck, 0, Qt::AlignLeft);
     body->addLayout(launcherRow);
+    body->addWidget(m_updateCheckLabel);
     body->addLayout(launcherDangerRow);
     contentLayout->addWidget(launcher);
 
@@ -735,7 +780,7 @@ void LauncherWindow::buildSettingsOverlay()
             QDesktopServices::openUrl(url);
     });
     connect(m_checkUpdateButton, &QPushButton::clicked, this,
-            &LauncherWindow::updateCheckRequested);
+            &LauncherWindow::onCheckUpdateClicked);
     connect(m_crashButton, &QPushButton::clicked, this, &LauncherWindow::onCrashReportClicked);
     connect(m_openLogButton, &QPushButton::clicked, this, &LauncherWindow::onOpenLogClicked);
     connect(m_saveBackendButton, &QPushButton::clicked, this, &LauncherWindow::onSaveBackendUrl);
@@ -782,16 +827,99 @@ void LauncherWindow::buildNewsOverlay()
     header->addWidget(close);
     cardLayout->addLayout(header);
 
-    m_newsBody = new QTextBrowser(m_newsCard);
-    m_newsBody->setObjectName(QStringLiteral("newsBody"));
-    m_newsBody->setFrameShape(QFrame::NoFrame);
-    m_newsBody->setOpenExternalLinks(false);
-    m_newsBody->setTextInteractionFlags(Qt::TextSelectableByMouse
-                                        | Qt::TextSelectableByKeyboard);
-    cardLayout->addWidget(m_newsBody, 1);
+    m_newsScroll = new QScrollArea(m_newsCard);
+    m_newsScroll->setObjectName(QStringLiteral("newsScroll"));
+    m_newsScroll->setWidgetResizable(true);
+    m_newsScroll->setFrameShape(QFrame::NoFrame);
+    m_newsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_newsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_newsList = new QWidget(m_newsScroll);
+    m_newsList->setObjectName(QStringLiteral("newsList"));
+    m_newsListLayout = new QVBoxLayout(m_newsList);
+    m_newsListLayout->setContentsMargins(0, 0, 8, 0);
+    m_newsListLayout->setSpacing(0);
+    m_newsScroll->setWidget(m_newsList);
+    cardLayout->addWidget(m_newsScroll, 1);
     scrimLayout->addWidget(m_newsCard, 1, Qt::AlignCenter);
 
     connect(close, &QPushButton::clicked, this, [this]() { showNewsOverlay(false); });
+}
+
+void LauncherWindow::updateNewsHtml()
+{
+    if (m_newsListLayout == nullptr)
+        return;
+    // The feed is rebuilt as widgets instead of one rich-text blob: only real
+    // widgets give a guaranteed 1 px separator and a stable 80 % width across
+    // platforms, and the date line can be a real, smaller label.
+    auto clearLayout = [this]() {
+        while (QLayoutItem *item = m_newsListLayout->takeAt(0)) {
+            if (QWidget *widget = item->widget())
+                widget->deleteLater();
+            delete item;
+        }
+    };
+    clearLayout();
+
+    if (m_news.isEmpty()) {
+        auto *empty = new QLabel(m_newsEmptyText, m_newsList);
+        empty->setObjectName(QStringLiteral("newsEmpty"));
+        empty->setWordWrap(true);
+        empty->setTextFormat(Qt::PlainText);
+        m_newsListLayout->addWidget(empty);
+        m_newsListLayout->addStretch(1);
+        return;
+    }
+
+    for (int i = 0; i < m_news.size(); ++i) {
+        const NewsEntry &entry = m_news.at(i);
+        if (i > 0) {
+            // 80 % wide, centred, one pixel tall: two equal spacers and a frame
+            // with eight times their stretch.
+            auto *row = new QWidget(m_newsList);
+            row->setObjectName(QStringLiteral("newsSeparatorRow"));
+            auto *rowLayout = new QHBoxLayout(row);
+            rowLayout->setContentsMargins(0, 10, 0, 10);
+            rowLayout->setSpacing(0);
+            rowLayout->addStretch(1);
+            auto *line = new QFrame(row);
+            line->setObjectName(QStringLiteral("newsSeparator"));
+            line->setFixedHeight(1);
+            line->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            rowLayout->addWidget(line, 8);
+            rowLayout->addStretch(1);
+            m_newsListLayout->addWidget(row);
+        }
+        if (!entry.title.isEmpty()) {
+            auto *title = new QLabel(entry.title, m_newsList);
+            title->setObjectName(QStringLiteral("newsEntryTitle"));
+            title->setWordWrap(true);
+            title->setTextFormat(Qt::PlainText);
+            title->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            m_newsListLayout->addWidget(title);
+        }
+        if (entry.published.isValid()) {
+            // Today only needs the clock: "14:32" says more than today's date.
+            const QString when = entry.published.date() == QDate::currentDate()
+                                     ? entry.published.toString(QStringLiteral("HH:mm"))
+                                     : QLocale().toString(entry.published.date(),
+                                                          QLocale::ShortFormat);
+            auto *date = new QLabel(when, m_newsList);
+            date->setObjectName(QStringLiteral("newsEntryDate"));
+            date->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            m_newsListLayout->addWidget(date);
+        }
+        if (!entry.body.isEmpty()) {
+            auto *body = new QLabel(entry.body, m_newsList);
+            body->setObjectName(QStringLiteral("newsEntryBody"));
+            body->setWordWrap(true);
+            body->setTextFormat(Qt::PlainText);
+            body->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            m_newsListLayout->addWidget(body);
+        }
+        m_newsListLayout->addSpacing(2);
+    }
+    m_newsListLayout->addStretch(1);
 }
 
 void LauncherWindow::showNewsOverlay(bool open)
@@ -799,19 +927,36 @@ void LauncherWindow::showNewsOverlay(bool open)
     if (m_newsOverlay == nullptr)
         return;
     if (!open) {
-        m_newsOverlay->hide();
+        fadeOverlayOut(m_newsOverlay);
         return;
     }
-    QWidget *central = centralWidget();
-    if (central != nullptr) {
-        m_newsOverlay->setGeometry(central->rect());
+    QWidget *area = centralWidget();
+    if (area != nullptr) {
+        m_newsOverlay->setGeometry(area->rect());
         if (m_newsCard != nullptr) {
-            m_newsCard->setFixedSize(qMin(qRound(680.0 * m_uiScale), central->width() - 48),
-                                     qMin(qRound(540.0 * m_uiScale), central->height() - 48));
+            const int cardWidth = qMin(qRound(680.0 * m_uiScale), area->width() - 48);
+            // Height follows the content: a short feed should not leave a big
+            // empty card, a long one still gets its scroll area.
+            constexpr int kCardChrome = 96; // header, paddings, list margins
+            int content = 0;
+            if (m_newsList != nullptr) {
+                m_newsList->setFixedWidth(qMax(160, cardWidth - 48 - 8));
+                content = m_newsList->sizeHint().height();
+            }
+            const int wanted = qRound(content + kCardChrome * m_uiScale);
+            const int maxHeight = area->height() - 48;
+            const int minHeight = qRound(220.0 * m_uiScale);
+            m_newsCard->setFixedSize(cardWidth, qBound(qMin(minHeight, maxHeight),
+                                                       wanted, maxHeight));
         }
     }
+    const bool wasVisible = m_newsOverlay->isVisible();
     m_newsOverlay->show();
     m_newsOverlay->raise();
+    if (m_titleBar != nullptr)
+        m_titleBar->raise();
+    if (!wasVisible)
+        fadeOverlayIn(m_newsOverlay);
 }
 
 void LauncherWindow::loadSettings()
@@ -927,16 +1072,115 @@ void LauncherWindow::applyTheme()
         m_settingsButton->setIcon(Theme::settingsIcon(palette.textPrimary, 20));
         m_settingsButton->setIconSize(QSize(20, 20));
     }
+    // Rebuild the news list so every label is recreated against the new
+    // palette (the separator and date colours are part of the same shift).
+    updateNewsHtml();
     refreshHub();
     update();
 }
 
 void LauncherWindow::setThemeMode(Theme::Mode mode)
 {
+    const bool animate = isVisible() && m_theme != mode && !m_settings.reducedMotion;
+    // Grab the frame *before* the switch and dissolve it over the new one: the
+    // backdrop art, the cards and the chrome all change together, which reads
+    // as one crossfade (design 6.6 "only state changes animate", but a theme
+    // change is a state change of the whole surface).
+    QLabel *veil = nullptr;
+    if (animate) {
+        const QPixmap snapshot = grab();
+        if (!snapshot.isNull()) {
+            veil = new QLabel(this);
+            veil->setObjectName(QStringLiteral("themeFadeVeil"));
+            veil->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            veil->setAttribute(Qt::WA_NoSystemBackground, true);
+            veil->setPixmap(snapshot);
+            veil->setGeometry(rect());
+            veil->show();
+            veil->raise();
+        }
+    }
     m_theme = mode;
     m_settings.theme = Theme::modeName(mode);
     applyTheme();
     (void)saveSettings();
+    if (veil != nullptr)
+        fadeOutAndDelete(veil, 220);
+}
+
+void LauncherWindow::fadeOutAndDelete(QWidget *widget, int milliseconds)
+{
+    if (widget == nullptr)
+        return;
+    if (m_settings.reducedMotion || milliseconds <= 0) {
+        widget->deleteLater();
+        return;
+    }
+    auto *effect = new QGraphicsOpacityEffect(widget);
+    effect->setOpacity(1.0);
+    widget->setGraphicsEffect(effect);
+    auto *animation = new QPropertyAnimation(effect, "opacity", this);
+    animation->setDuration(milliseconds);
+    animation->setStartValue(1.0);
+    animation->setEndValue(0.0);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    connect(animation, &QPropertyAnimation::finished, widget, &QObject::deleteLater);
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void LauncherWindow::fadeOverlayIn(QWidget *overlay)
+{
+    if (overlay == nullptr)
+        return;
+    // The previous effect (if any) is dropped first: an opacity layer left on a
+    // live overlay would rasterise its text for no benefit.
+    overlay->setGraphicsEffect(nullptr);
+    if (m_settings.reducedMotion)
+        return;
+    auto *effect = new QGraphicsOpacityEffect(overlay);
+    effect->setOpacity(0.0);
+    overlay->setGraphicsEffect(effect);
+    auto *animation = new QPropertyAnimation(effect, "opacity", this);
+    animation->setDuration(140);
+    animation->setStartValue(0.0);
+    animation->setEndValue(1.0);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    const quint64 token = ++m_overlayFadeToken;
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+    // Drop the layer once it is fully visible, so the card paints crisply.
+    QTimer::singleShot(190, overlay, [overlay, this, token]() {
+        if (token != m_overlayFadeToken)
+            return; // a newer open/close owns the effect now
+        overlay->setGraphicsEffect(nullptr);
+    });
+}
+
+void LauncherWindow::fadeOverlayOut(QWidget *overlay)
+{
+    if (overlay == nullptr)
+        return;
+    const quint64 token = ++m_overlayFadeToken;
+    if (m_settings.reducedMotion || !overlay->isVisible()) {
+        overlay->setGraphicsEffect(nullptr);
+        overlay->hide();
+        return;
+    }
+    overlay->setGraphicsEffect(nullptr);
+    auto *effect = new QGraphicsOpacityEffect(overlay);
+    effect->setOpacity(1.0);
+    overlay->setGraphicsEffect(effect);
+    auto *animation = new QPropertyAnimation(effect, "opacity", this);
+    animation->setDuration(120);
+    animation->setStartValue(1.0);
+    animation->setEndValue(0.0);
+    animation->setEasingCurve(QEasingCurve::InCubic);
+    connect(animation, &QPropertyAnimation::finished, this, [this, overlay, token]() {
+        if (token != m_overlayFadeToken)
+            return; // reopened during the fade: keep it visible
+        overlay->hide();
+        overlay->setGraphicsEffect(nullptr);
+    });
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 Theme::Mode LauncherWindow::themeMode() const
@@ -974,7 +1218,28 @@ void LauncherWindow::applyReducedMotion()
 
 void LauncherWindow::showScreen(Screen screen)
 {
-    m_screens->setCurrentIndex(screen == Screen::Hub ? 1 : 0);
+    const int index = screen == Screen::Hub ? 1 : 0;
+    const bool animate = isVisible() && m_screens->currentIndex() != index
+                         && !m_settings.reducedMotion;
+    if (animate) {
+        // A snapshot of the outgoing screen dissolves over the incoming one, so
+        // signing in and out is a single 200 ms move instead of a hard cut.
+        const QPixmap snapshot = grab();
+        m_screens->setCurrentIndex(index);
+        if (!snapshot.isNull()) {
+            auto *veil = new QLabel(this);
+            veil->setObjectName(QStringLiteral("themeFadeVeil"));
+            veil->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            veil->setAttribute(Qt::WA_NoSystemBackground, true);
+            veil->setPixmap(snapshot);
+            veil->setGeometry(rect());
+            veil->show();
+            veil->raise();
+            fadeOutAndDelete(veil, 200);
+        }
+    } else {
+        m_screens->setCurrentIndex(index);
+    }
     m_titleBar->setTitle(screen == Screen::Hub ? tr("Minecraft") : tr("Üdvözöllek"));
 }
 
@@ -1037,7 +1302,7 @@ bool LauncherWindow::isLaunching() const
 
 bool LauncherWindow::isSettingsOpen() const
 {
-    return m_overlay != nullptr && m_overlay->isVisible();
+    return m_settingsOpen;
 }
 
 void LauncherWindow::showSettings(bool open)
@@ -1045,14 +1310,26 @@ void LauncherWindow::showSettings(bool open)
     if (m_overlay == nullptr)
         return;
     updateSettingsCardGeometry();
-    m_overlay->setGeometry(centralWidget()->rect());
-    m_overlay->setVisible(open);
+    // The overlay covers the whole client area; the title bar is raised above
+    // it so minimize / maximize / close keep working while a card is open.
+    QWidget *area = centralWidget();
+    if (area != nullptr)
+        m_overlay->setGeometry(area->rect());
+    m_settingsOpen = open;
     if (open) {
+        m_overlay->setVisible(true);
         m_overlay->raise();
+        if (m_titleBar != nullptr)
+            m_titleBar->raise();
+        fadeOverlayIn(m_overlay);
         m_overlay->setFocus();
         m_settingsCloseButton->setFocus(Qt::OtherFocusReason);
     } else {
-        m_settingsButton->setFocus(Qt::OtherFocusReason);
+        // The fade keeps the card visible for ~120 ms, but the state is already
+        // closed; a reopen during the fade cancels the pending hide.
+        fadeOverlayOut(m_overlay);
+        if (m_settingsButton != nullptr)
+            m_settingsButton->setFocus(Qt::OtherFocusReason);
     }
 }
 
@@ -1103,6 +1380,8 @@ void LauncherWindow::ensureSkinEditor()
         return;
     if (m_skinClient == nullptr)
         m_skinClient = new SkinClient(m_authClient, this);
+    // Child of the central widget like the other overlays (accessibility), and
+    // the title bar is raised above it after open().
     QWidget *host = centralWidget() != nullptr ? centralWidget() : this;
     m_skinEditor = new SkinEditOverlay(host);
     m_skinEditor->setSkinClient(m_skinClient);
@@ -1127,13 +1406,32 @@ void LauncherWindow::showSkinEditor(bool open)
         m_skinEditor->setUploadEnabled(isLoggedIn() && !m_offline);
         if (!m_skinImage.isNull())
             m_skinEditor->setCurrentSkin(m_skinImage);
-        m_skinEditor->setGeometry(centralWidget() != nullptr ? centralWidget()->rect()
-                                                             : rect());
         m_skinEditor->open();
+        if (m_titleBar != nullptr)
+            m_titleBar->raise();
+        fadeOverlayIn(m_skinEditor);
         return;
     }
-    if (m_skinEditor != nullptr)
+    if (m_skinEditor != nullptr) {
+        // Snapshot first: the editor hides instantly (its state is closed right
+        // away), the picture fades out over the hub, so closing still moves.
+        auto *host = centralWidget();
+        const QPixmap snapshot = m_settings.reducedMotion ? QPixmap() : m_skinEditor->grab();
         m_skinEditor->close();
+        if (!snapshot.isNull() && host != nullptr) {
+            auto *veil = new QLabel(host);
+            veil->setObjectName(QStringLiteral("themeFadeVeil"));
+            veil->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            veil->setAttribute(Qt::WA_NoSystemBackground, true);
+            veil->setPixmap(snapshot);
+            veil->setGeometry(0, 0, host->width(), host->height());
+            veil->show();
+            veil->raise();
+            if (m_titleBar != nullptr)
+                m_titleBar->raise();
+            fadeOutAndDelete(veil, 140);
+        }
+    }
 }
 
 void LauncherWindow::openSkinEditorForTesting()
@@ -1587,15 +1885,17 @@ void LauncherWindow::onSkinUploadFinished(bool success, const QString &skinId, c
 void LauncherWindow::onNewsClicked()
 {
     if (m_authClient == nullptr || m_authClient->backendUrl().isEmpty()) {
-        if (m_newsBody != nullptr)
-            m_newsBody->setPlainText(tr("Előbb add meg a backend URL-t a beállításokban."));
+        m_news.clear();
+        m_newsEmptyText = tr("Előbb add meg a backend URL-t a beállításokban.");
+        updateNewsHtml();
         showNewsOverlay(true);
         return;
     }
     // Open the in-app reader immediately with a loading line, instead of
     // blocking the window with a native message box.
-    if (m_newsBody != nullptr)
-        m_newsBody->setPlainText(tr("Hírek betöltése…"));
+    m_news.clear();
+    m_newsEmptyText = tr("Hírek betöltése…");
+    updateNewsHtml();
     showNewsOverlay(true);
 
     auto *manager = new QNetworkAccessManager(this);
@@ -1605,41 +1905,47 @@ void LauncherWindow::onNewsClicked()
     connect(reply, &QNetworkReply::finished, this, [this, reply, manager]() {
         if (reply->error() == QNetworkReply::NoError) {
             const QJsonDocument doc = QJsonDocument::fromJson(reply->read(512 * 1024));
-            QString text;
             QString teaser;
+            m_news.clear();
             const QJsonArray items = doc.object().value(QStringLiteral("items")).toArray();
             for (const QJsonValue &value : items) {
                 const QJsonObject object = value.toObject();
-                const QString title = object.value(QStringLiteral("title")).toString().left(200);
-                const QString body = object.value(QStringLiteral("body")).toString().left(500);
-                text += QStringLiteral("%1\n%2\n\n").arg(title, body);
-                if (teaser.isEmpty()) {
+                NewsEntry entry;
+                entry.title = object.value(QStringLiteral("title")).toString().left(200);
+                entry.body = object.value(QStringLiteral("body")).toString().left(500);
+                // The server may or may not send a timestamp; a missing or
+                // unparsable one simply hides the date line.
+                const QString published = object.value(QStringLiteral("published_at")).toString();
+                entry.published = QDateTime::fromString(published, Qt::ISODate);
+                m_news.append(entry);
+                if (teaser.isEmpty() && !entry.body.isEmpty()) {
                     // Cut on a word boundary and mark the omission; a hard
                     // left(90) ended mid-word ("eles rends").
-                    QString preview = body.left(120).simplified();
-                    if (preview.size() < body.simplified().size()) {
+                    QString preview = entry.body.left(120).simplified();
+                    if (preview.size() < entry.body.simplified().size()) {
                         const int lastSpace = preview.lastIndexOf(QLatin1Char(' '));
                         if (lastSpace > 40)
                             preview.truncate(lastSpace);
                         preview += QChar(0x2026);
                     }
-                    teaser = QStringLiteral("%1\n%2").arg(title, preview);
+                    teaser = QStringLiteral("%1\n%2").arg(entry.title, preview);
                 }
-                if (text.size() > 4000)
+                if (m_news.size() >= 40)
                     break;
             }
             const QString empty = tr("Nincs új hír.");
             // The rail is a teaser only; the whole feed lives in the overlay.
             m_railNewsLabel->setText(teaser.isEmpty() ? empty : teaser);
-            if (m_newsBody != nullptr)
-                m_newsBody->setPlainText(text.isEmpty() ? empty : text);
+            m_newsEmptyText = empty;
+            updateNewsHtml();
             showNewsOverlay(true);
         } else {
             const QString message =
                 tr("Hírek betöltése sikertelen: %1")
                     .arg(FriendlyError::explain(reply->errorString()));
-            if (m_newsBody != nullptr)
-                m_newsBody->setPlainText(message);
+            m_news.clear();
+            m_newsEmptyText = message;
+            updateNewsHtml();
             showNewsOverlay(true);
             showStatus(message);
         }
@@ -1651,6 +1957,16 @@ void LauncherWindow::onNewsClicked()
 void LauncherWindow::onCrashReportClicked()
 {
     CrashReportDialog dialog(m_authClient ? m_authClient->backendUrl() : QString(), this);
+    // The dialog is a separate top-level window, so it does not inherit the
+    // launcher's stylesheet: apply the active palette explicitly.
+    QColor accentFill;
+    QColor onAccent;
+    if (const ServerConfig::Server *server = activeServer()) {
+        accentFill = QColor(server->accentFill);
+        onAccent = QColor(server->onAccent);
+    }
+    dialog.setStyleSheet(Theme::styleSheet(
+        Theme::paletteWithAccent(m_theme, accentFill, onAccent, nullptr), m_uiScale));
     // The same strings go into the request and into the disclosure above the
     // log, so the dialog cannot describe something other than what it sends.
     const QString machine = QSysInfo::machineHostName();
@@ -1724,15 +2040,83 @@ void LauncherWindow::showStatus(const QString &message)
         m_launchStatusLabel->setText(message);
 }
 
+void LauncherWindow::setUpdateCheckAvailable(bool available)
+{
+    m_updateCheckAvailable = available;
+}
+
+void LauncherWindow::onCheckUpdateClicked()
+{
+    if (m_checkUpdateButton == nullptr)
+        return;
+    if (m_updateCheckPending || m_updateCooldownTimer->isActive())
+        return;
+    if (!m_updateCheckAvailable) {
+        // No signing key in this build: there is no endpoint to ask, so say so
+        // instead of spinning forever. No request is made, so no cooldown.
+        setUpdateCheckState(tr("Ez a build nem tud frissítést ellenőrizni."),
+                            QStringLiteral("error"));
+        return;
+    }
+    m_updateCheckPending = true;
+    setUpdateCheckState(tr("Frissítés ellenőrzése…"), QStringLiteral("checking"));
+    m_checkUpdateButton->setEnabled(false);
+    m_checkUpdateButton->setText(tr("Ellenőrzés…"));
+    if (m_updateResultTimeout != nullptr)
+        m_updateResultTimeout->start();
+    emit updateCheckRequested();
+}
+
+void LauncherWindow::setUpdateCheckState(const QString &text, const QString &state)
+{
+    if (m_updateCheckLabel == nullptr)
+        return;
+    m_updateCheckLabel->setText(text);
+    m_updateCheckLabel->setProperty("state", state);
+    m_updateCheckLabel->style()->unpolish(m_updateCheckLabel);
+    m_updateCheckLabel->style()->polish(m_updateCheckLabel);
+    m_updateCheckLabel->setVisible(!text.isEmpty());
+}
+
+void LauncherWindow::startUpdateCooldown()
+{
+    // A hidden 30 s floor between two manual checks. The button counts down in
+    // place, so a click is not silently swallowed.
+    if (m_updateCooldownTimer == nullptr)
+        return;
+    m_updateCooldownSeconds = 30;
+    if (m_checkUpdateButton != nullptr) {
+        m_checkUpdateButton->setEnabled(false);
+        m_checkUpdateButton->setText(tr("Frissítés (%1 s)").arg(m_updateCooldownSeconds));
+    }
+    m_updateCooldownTimer->start();
+}
+
 void LauncherWindow::showUpdateAvailable(const QString &version)
 {
     showStatus(tr("Új verzió érhető el: %1").arg(version));
+    // The startup check runs silently: only a check started from the settings
+    // button gets the in-place result and the cooldown.
+    if (!m_updateCheckPending)
+        return;
+    m_updateCheckPending = false;
+    if (m_updateResultTimeout != nullptr)
+        m_updateResultTimeout->stop();
+    setUpdateCheckState(tr("Új verzió érhető el: %1").arg(version), QStringLiteral("ok"));
+    startUpdateCooldown();
 }
 
 void LauncherWindow::showUpdateCheckFailed(const QString &reason)
 {
     showStatus(tr("A frissítés-ellenőrzés nem sikerült. A launcher használható."));
     qWarning() << "update check failed:" << reason;
+    if (!m_updateCheckPending)
+        return;
+    m_updateCheckPending = false;
+    if (m_updateResultTimeout != nullptr)
+        m_updateResultTimeout->stop();
+    setUpdateCheckState(tr("A frissítés-ellenőrzés nem sikerült."), QStringLiteral("error"));
+    startUpdateCooldown();
 }
 
 void LauncherWindow::populateServerMenu()
@@ -2609,12 +2993,13 @@ void LauncherWindow::closeEvent(QCloseEvent *event)
 void LauncherWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
-    if (m_overlay != nullptr && centralWidget() != nullptr)
-        m_overlay->setGeometry(centralWidget()->rect());
+    QWidget *area = centralWidget();
+    if (m_overlay != nullptr && area != nullptr)
+        m_overlay->setGeometry(area->rect());
     if (m_newsOverlay != nullptr && m_newsOverlay->isVisible())
         showNewsOverlay(true);
-    if (m_skinEditor != nullptr && m_skinEditor->isVisible() && centralWidget() != nullptr)
-        m_skinEditor->setGeometry(centralWidget()->rect());
+    if (m_skinEditor != nullptr && m_skinEditor->isVisible() && area != nullptr)
+        m_skinEditor->setGeometry(area->rect());
     applyUiScale();
     applyTier();
     syncHubOverlays();

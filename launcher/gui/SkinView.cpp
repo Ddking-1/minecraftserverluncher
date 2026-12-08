@@ -36,6 +36,17 @@ constexpr float kWalkCycleSeconds = 1.6f;
 // ahead. Only the head tips back; the body stays upright.
 constexpr float kHeadRestPitchDegrees = -9.0f;
 
+// Rest yaw: the whole character (body included) stands turned a little to the
+// viewer's right, so the hub shows a three-quarter pose instead of a flat
+// front. The idle return eases back to this angle, not to zero.
+constexpr float kRestYawDegrees = -15.0f;
+
+// The stage is wider than the character, so the projection centre is pulled
+// towards the window edge and down. Both are fractions of the widget size, so
+// the composition survives the UI scale.
+constexpr qreal kProjectCenterX = 0.44;
+constexpr qreal kProjectCenterY = 0.60;
+
 // Interaction numbers from design 7.2.4: 0.35 deg/lp, a 3 lp click threshold,
 // 3 s without interaction before the angle eases back over 1.2 s.
 constexpr float kDegreesPerLp = 0.35f;
@@ -107,6 +118,9 @@ SkinView::SkinView(QWidget *parent)
     setAcceptDrops(true);
     setToolTip(tr("Húzd el a karaktert a forgatáshoz, ejts rá egy .png skint, vagy kattints a skin szerkesztéséhez."));
     setFocusPolicy(Qt::NoFocus);
+
+    // Three-quarter rest pose; the idle return eases back here.
+    m_yaw = kRestYawDegrees;
 
     m_timer->setInterval(16);
     connect(m_timer, &QTimer::timeout, this, [this]() {
@@ -187,6 +201,11 @@ void SkinView::setYawDegrees(float degrees)
 float SkinView::yawDegrees() const
 {
     return m_yaw;
+}
+
+float SkinView::restYawDegrees()
+{
+    return kRestYawDegrees;
 }
 
 void SkinView::setPitchDegrees(float degrees)
@@ -307,7 +326,7 @@ void SkinView::advanceAnimation(double seconds)
         }
         m_idleSeconds = kIdleSeconds;
         remaining -= qMax(0.0, toThreshold);
-        if (qAbs(m_yaw) < 0.0001f && qAbs(m_pitch) < 0.0001f)
+        if (qAbs(m_yaw - kRestYawDegrees) < 0.0001f && qAbs(m_pitch) < 0.0001f)
             return; // already at rest, nothing to ease
         m_returning = true;
         m_returnFromYaw = m_yaw;
@@ -318,10 +337,10 @@ void SkinView::advanceAnimation(double seconds)
     m_returnSeconds = qMin(kReturnSeconds, m_returnSeconds + remaining);
     const double t = m_returnSeconds / kReturnSeconds;
     const float eased = static_cast<float>(1.0 - smoothStep(t));
-    m_yaw = m_returnFromYaw * eased;
+    m_yaw = kRestYawDegrees + (m_returnFromYaw - kRestYawDegrees) * eased;
     m_pitch = m_returnFromPitch * eased;
     if (m_returnSeconds >= kReturnSeconds) {
-        m_yaw = 0.0f;
+        m_yaw = kRestYawDegrees;
         m_pitch = 0.0f;
         m_returning = false;
         m_returnSeconds = 0.0;
@@ -368,8 +387,8 @@ bool SkinView::needsTimer() const
         return false;
     // A parked window must not spin: the timer only runs for a walk, a drag,
     // inertia or a pending idle return.
-    return m_walking || m_dragging || m_spinning || m_returning || qAbs(m_yaw) > 0.0001f
-           || qAbs(m_pitch) > 0.0001f;
+    return m_walking || m_dragging || m_spinning || m_returning
+           || qAbs(m_yaw - kRestYawDegrees) > 0.0001f || qAbs(m_pitch) > 0.0001f;
 }
 
 void SkinView::syncTimer()
@@ -527,9 +546,9 @@ QPointF SkinView::project(const Vec3 &point) const
     const float focal = height() * 2.4f;
     const float depth = kCameraDistance - point.z;
     if (depth < 1.0f)
-        return QPointF(width() * 0.5, height() * 0.5);
-    return QPointF(width() * 0.5 + point.x * focal / depth,
-                   height() * 0.575 - (point.y - kLookAtY) * focal / depth);
+        return QPointF(width() * kProjectCenterX, height() * kProjectCenterY);
+    return QPointF(width() * kProjectCenterX + point.x * focal / depth,
+                   height() * kProjectCenterY - (point.y - kLookAtY) * focal / depth);
 }
 
 QColor SkinView::shade(const QColor &base, float factor)
@@ -745,13 +764,11 @@ void SkinView::paintNameTag(QPainter &painter, float yawRadians, float headYaw,
     anchor = rotateY(anchor, yawRadians);
     const QPointF projected = project(rotateX(anchor, Vec3{0.0f, 18.0f, 0.0f}, pitchRadians));
 
-    // The plate belongs to the character: it narrows as the head turns away
-    // and tips with the same yaw, so it reads as attached rather than a sticker.
-    const float yawDegrees = qRadiansToDegrees(headYaw + yawRadians);
-    const qreal yawCos = qAbs(qCos(qDegreesToRadians(yawDegrees)));
-    const qreal squeeze = 0.45 + 0.55 * yawCos;
-    const qreal tilt = qBound(-16.0f, yawDegrees * 0.22f, 16.0f);
-    const qreal foreshorten = 0.78 + 0.22 * qCos(pitchRadians);
+    // Billboard, not a decal: the plate keeps its screen-aligned shape and only
+    // rides the head anchor. Squeezing it with the yaw looked detached at ~90°
+    // (a tilted sliver floating beside the head), which is exactly the pose the
+    // player turns to while inspecting the skin.
+    const qreal foreshorten = 1.0;
 
     const int pixel = qBound(7, qRound(9.0 * m_uiScale), 13);
     QFont font = painter.font();
@@ -769,7 +786,7 @@ void SkinView::paintNameTag(QPainter &painter, float yawRadians, float headYaw,
     // The label is drawn at twice its native size, so the width budget is
     // divided by the upscale as well; otherwise a long name would grow past the
     // widget once the image was blown up.
-    const int maxTextWidth = qMax(30, qRound((width() - 32) / (squeeze * upscale)));
+    const int maxTextWidth = qMax(30, qRound((width() - 20) / upscale));
     const QString text = metrics.elidedText(m_nameTag, Qt::ElideRight, maxTextWidth);
     const int textWidth = metrics.horizontalAdvance(text);
     const int padX = pixel;
@@ -798,8 +815,13 @@ void SkinView::paintNameTag(QPainter &painter, float yawRadians, float headYaw,
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, false);
     painter.translate(projected);
-    painter.rotate(tilt);
-    painter.scale(squeeze, foreshorten);
+    painter.scale(1.0, foreshorten);
+
+    // Never let the plate leave the top of the stage: clamp the anchor so a
+    // steep pitch or a tall scale keeps the whole frame visible.
+    const qreal plateTop = -gap - plateHeight;
+    if (projected.y() + plateTop < 2.0)
+        painter.translate(0.0, 2.0 - (projected.y() + plateTop));
 
     const QRectF plate(-plateWidth / 2.0, -gap - plateHeight, plateWidth, plateHeight);
     painter.setPen(Qt::NoPen);

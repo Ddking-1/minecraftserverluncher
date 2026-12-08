@@ -467,9 +467,11 @@ void TestLauncherWindow::skinViewEasesBackAfterIdle()
     QVERIFY(skin.yawDegrees() < 40.0f);
     QVERIFY(skin.yawDegrees() > 35.0f);
 
-    // 1.3 s is enough to finish the ease and park the character at 0.
+    // 1.3 s is enough to finish the ease and park the character at its
+    // three-quarter rest pose.
     skin.advanceAnimation(1.3);
-    QCOMPARE(skin.yawDegrees(), 0.0f);
+    QCOMPARE(skin.yawDegrees(), SkinView::restYawDegrees());
+    QVERIFY(SkinView::restYawDegrees() < 0.0f);
 }
 
 void TestLauncherWindow::skinViewReducedMotionParksTheCharacter()

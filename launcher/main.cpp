@@ -206,6 +206,7 @@ int main(int argc, char *argv[])
                     });
             };
             startCheck(signingKey);
+            window.setUpdateCheckAvailable(true);
             QObject::connect(&window, &LauncherWindow::updateCheckRequested, &window,
                              [startCheck, signingKey]() { startCheck(signingKey); });
         }

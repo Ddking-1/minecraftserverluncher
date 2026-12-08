@@ -1,3 +1,56 @@
+## 2026-12-08 - Skin pose, motion, news and crash-report safety COMPLETE (feat/launcher-gui-motion-and-confirmations)
+
+Status: the round is finished on this branch. `cmake --build build -j 4` is
+clean (`-Werror`) and `ctest --test-dir build` is 37/37 offscreen, including the
+new `log_safety_scanner` target (5 cases). The real window was driven with the
+mock backend: auth -> hub, settings overlay, dark/light crossfade captured
+mid-transition, the news overlay (today = time only, older = short date), and
+the crash dialog in all three states (empty, log shown, attack line rejected).
+
+Done:
+- `gui/SkinView`: `kRestYawDegrees = -15.0f`, `kProjectCenterX = 0.44`,
+  `kProjectCenterY = 0.60`; the nameplate is a billboard (`foreshorten = 1.0`,
+  squeeze/tilt removed, `plateTop` clamp); `restYawDegrees()` static getter.
+- `gui/LauncherWindow`: overlays are children of `centralWidget()` and the
+  title bar is raised after open; `fadeOverlayIn` 140 ms / `fadeOverlayOut`
+  120 ms with `m_overlayFadeToken`; `m_settingsOpen` logical state;
+  `showScreen` and `setThemeMode` snapshot crossfades (200/220 ms);
+  skin-editor close fades its snapshot over the hub.
+- News overlay rebuilt as widgets: `QScrollArea#newsScroll`,
+  `QWidget#newsList`, `QVBoxLayout`, `QLabel#newsEntryTitle/Date/Body`,
+  `QFrame#newsSeparator` (1 px, 80%, centred), card height from `sizeHint` +
+  96 lp chrome. `published_at` parsed; invalid date hides the date line.
+- Light hub: `scrim` alpha 64 (25%), `HubBackdrop` light vignette 36; overlay
+  veil stays 148. Verified in the real window.
+- `gui/AuthView`: `passwordScore` 0-4 (8 chars, uppercase, special, 12 chars),
+  `isAcceptablePassword` = 8 + uppercase + digit; 4 segments and three fixed
+  criteria labels; placeholder and error text updated.
+- `core/FriendlyError`: `kBadCredentials` = "Hibás a felhasználónév vagy a
+  jelszó.\nPróbáld újra."; `test_friendly_error` expectations updated.
+- Update check: `m_updateCheckLabel` state line, 30 s cooldown countdown on the
+  button, 20 s result timeout; `main.cpp` calls `setUpdateCheckAvailable(true)`
+  when a signing key exists.
+- Crash report: `core/LogSafetyScanner` + `test_log_safety_scanner`;
+  `CrashReportDialog` empty-report guard, log viewer toggle (no file picker,
+  "Még nincs napló ezen a gépen."), scan + automatic log uncheck, explicit
+  palette (`QDialog#crashDialog`). Theme QSS for `crashStatus`, `crashLogHint`,
+  `crashLogView`, `crashReportDisclosure`.
+- `tools/dev-backend/server.mjs`: `newsPayload()` sends `published_at` (today
+  and three days ago).
+- `launcher/CMakeLists.txt`: scanner sources in the launcher and window test
+  targets; new `log_safety_scanner` test.
+
+Tests:
+- `cmake --build build -j 4` clean; `ctest` 37/37 offscreen.
+- Live: 1600x950 dark hub, settings overlay, theme crossfade frame, news
+  overlay, crash dialog empty/log/attack. No manual check of the light hub
+  photo after the 25% scrim change (only the pixel check of the scrim value).
+
+Not done / known limits:
+- True hardware DPI/4K was not re-measured (only `QT_SCALE_FACTOR`).
+- The Go backend (`server/`) cannot be built here (no Go toolchain); the
+  server-side crash-report scan is a documented TODO (`docs/BACKLOG.md` A10).
+
 ## 2026-12-08 - Global scale, skin fix and light-theme pass COMPLETE (feat/launcher-gui-motion-and-confirmations)
 
 Status: the round is finished on this branch. The code builds and

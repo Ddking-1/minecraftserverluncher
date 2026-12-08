@@ -102,10 +102,10 @@ Palette palette(Mode mode)
         p.danger = QColor(QStringLiteral("#9C332C"));
         p.dangerFill = QColor(QStringLiteral("#A83A32"));
         p.warning = QColor(QStringLiteral("#6B4E08"));
-        p.scrim = QColor(244, 246, 248, 186); // 73%: the day backdrop stays visible
-        // Light theme: the veil lifts the backdrop, the glass panel is a frosted
-        // sheet. Both are deliberately less opaque than before so the daytime
-        // pixel-art background shows through.
+        p.scrim = QColor(244, 246, 248, 64); // 25%: the daytime art is the hub background
+        // Light theme: the hub veil is almost gone on purpose, so the pale
+        // pixel-art landscape reads as the background. The overlays keep their
+        // own, stronger veil so a settings or news card still has a floor.
         p.overlayVeil = QColor(244, 246, 248, 148); // 58%
         p.glassPanel = QColor(255, 255, 255, 222);
         return p;
@@ -415,13 +415,33 @@ QLabel#authNudge {
     font-size: 11px;
     color: %5;
 }
-QTextBrowser#newsBody {
+QScrollArea#newsScroll {
     background: transparent;
     border: none;
+}
+QWidget#newsList {
+    background: transparent;
+}
+QLabel#newsEntryTitle {
+    font-size: 16px;
+    font-weight: 600;
     color: %1;
+}
+QLabel#newsEntryDate {
+    font-size: 11px;
+    color: %5;
+}
+QLabel#newsEntryBody {
     font-size: 13px;
-    selection-background-color: %16;
-    selection-color: %18;
+    color: %4;
+}
+QLabel#newsEmpty {
+    font-size: 13px;
+    color: %4;
+}
+QFrame#newsSeparator {
+    background-color: %3;
+    border: none;
 }
 QFrame#strengthSegment {
     background-color: %17;
@@ -597,6 +617,12 @@ QPushButton#authThemeToggle:hover {
     color: %1;
     border-color: %8;
 }
+QPushButton#settingsButton:pressed, QPushButton#themeToggleButton:pressed,
+QPushButton#authThemeToggle:pressed {
+    background-color: %17;
+    border-color: %16;
+    color: %1;
+}
 QPushButton#skinEditButton {
     background: transparent;
     border: none;
@@ -664,6 +690,14 @@ QPushButton[secondary="true"] {
 }
 QPushButton[secondary="true"]:hover {
     border-color: %8;
+}
+QPushButton[secondary="true"]:pressed {
+    /* A real, visible press: darker plate, accent hairline and the label sinks
+       by a pixel, so a click never looks like it did nothing. */
+    background-color: %17;
+    border-color: %16;
+    padding-top: 9px;
+    padding-bottom: 5px;
 }
 QPushButton[secondary="true"]:checked {
     border-color: %16;
@@ -780,6 +814,44 @@ QLabel#serverConfigLabel, QLabel#serverLinksLabel {
 QLabel#backgroundErrorLabel {
     font-size: 12px;
     color: %6;
+}
+QLabel#updateCheckLabel {
+    font-size: 12px;
+    color: %4;
+}
+QLabel#updateCheckLabel[state="ok"] {
+    color: %16;
+}
+QLabel#updateCheckLabel[state="error"] {
+    color: %6;
+}
+QDialog#crashDialog {
+    background-color: %2;
+}
+QDialog#crashDialog QLabel {
+    color: %1;
+}
+QLabel#crashReportDisclosure {
+    color: %4;
+}
+QLabel#crashStatus {
+    font-size: 12px;
+    color: %4;
+}
+QLabel#crashStatus[error="true"] {
+    color: %6;
+}
+QLabel#crashLogHint {
+    font-size: 11px;
+    color: %5;
+}
+QTextEdit#crashLogView {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 6px;
+    color: %4;
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 11px;
 }
 QWidget#skinEditOverlay {
     background-color: %19;

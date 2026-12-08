@@ -318,7 +318,7 @@ QWidget *AuthView::buildRegisterPage()
 
     m_registerPassword = new QLineEdit(page);
     m_registerPassword->setObjectName(QStringLiteral("registerPasswordEdit"));
-    m_registerPassword->setPlaceholderText(tr("Legalább 10 karakter"));
+    m_registerPassword->setPlaceholderText(tr("Legalább 8 karakter, nagybetű és szám"));
     m_registerPassword->setEchoMode(QLineEdit::Password);
     m_registerPasswordError = new QLabel(page);
     m_registerPasswordError->setObjectName(QStringLiteral("authFieldError"));
@@ -326,10 +326,9 @@ QWidget *AuthView::buildRegisterPage()
     buildPasswordField(m_registerPassword, QStringLiteral("register"));
     addField(tr("Jelszó"), m_registerPassword, m_registerPasswordError);
 
-    // Strength meter: six segments, a label and a progressive criteria list.
-    // The three requirements show first; once they are met the optional steps
-    // (12 characters, a special character, 16 characters) appear. Everything
-    // runs locally, no request is sent while typing.
+    // Four segments under the title: the three requirements (8 characters, an
+    // uppercase letter, a special character) plus the optional 12-character
+    // step. Each bar tracks its own rule, so typing shows exactly what is met.
     auto *meter = new QWidget(page);
     meter->setObjectName(QStringLiteral("strengthMeter"));
     auto *meterLayout = new QVBoxLayout(meter);
@@ -339,7 +338,7 @@ QWidget *AuthView::buildRegisterPage()
     auto *segmentsRow = new QHBoxLayout();
     segmentsRow->setContentsMargins(0, 0, 0, 0);
     segmentsRow->setSpacing(4);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 4; ++i) {
         auto *segment = new QFrame(meter);
         segment->setObjectName(QStringLiteral("strengthSegment"));
         segment->setFixedHeight(4);
@@ -354,10 +353,12 @@ QWidget *AuthView::buildRegisterPage()
     m_strengthLabel->setObjectName(QStringLiteral("strengthLabel"));
     meterLayout->addWidget(m_strengthLabel);
 
+    // Fixed checklist, no progressive hiding: the same three lines are always
+    // present, and each one flips from ✗ to ✓ as it is met.
     const QStringList criteria = {
-        tr("Legalább 10 karakter"),    tr("Tartalmaz nagybetűt"),
-        tr("Tartalmaz számot"),        tr("Legalább 12 karakter"),
-        tr("Tartalmaz speciális karaktert"), tr("Legalább 16 karakter"),
+        tr("Legalább 8 karakter"),
+        tr("Legalább egy nagybetűs karakter"),
+        tr("Speciális karakter"),
     };
     for (int i = 0; i < criteria.size(); ++i) {
         auto *criterion = new QLabel(QStringLiteral("✗ ") + criteria.at(i), meter);
@@ -607,7 +608,7 @@ void AuthView::submitRegistration()
     else if (isDisposableEmail(email))
         reject(Field::Email, tr("Használj állandó e-mail címet."));
     if (!isAcceptablePassword(password))
-        reject(Field::Password, tr("Legalább 10 karakter, egy nagybetű és egy szám."));
+        reject(Field::Password, tr("Legalább 8 karakter, egy nagybetű és egy szám."));
     if (again != password)
         reject(Field::PasswordAgain, tr("A két jelszó nem egyezik."));
 
@@ -650,30 +651,25 @@ bool AuthView::isDisposableEmail(const QString &email)
 int AuthView::passwordScore(const QString &password)
 {
     static const QRegularExpression upper(QStringLiteral("[A-Z]"));
-    static const QRegularExpression digit(QStringLiteral("[0-9]"));
     static const QRegularExpression special(QStringLiteral("[^A-Za-z0-9]"));
+    // Four visible steps: 8 characters, an uppercase letter, a special
+    // character and the optional 12-character length. The digit is required by
+    // the server, but it shares the length step here instead of a bar of its own.
     int score = 0;
-    // Requirements: 10 characters, an uppercase letter and a digit. The three
-    // optional steps add a segment each: 12 characters, a special character
-    // and 16 characters.
-    if (password.size() >= 10)
+    if (password.size() >= 8)
         ++score;
     if (password.contains(upper))
         ++score;
-    if (password.contains(digit))
-        ++score;
-    if (password.size() >= 12)
-        ++score;
     if (password.contains(special))
         ++score;
-    if (password.size() >= 16)
+    if (password.size() >= 12)
         ++score;
     return score;
 }
 
 QString AuthView::strengthLabel(int score)
 {
-    switch (qBound(0, score, 6)) {
+    switch (qBound(0, score, 4)) {
     case 0:
         return tr("Túl rövid");
     case 1:
@@ -681,13 +677,9 @@ QString AuthView::strengthLabel(int score)
     case 2:
         return tr("Közepes");
     case 3:
-        return tr("Megfelelő");
-    case 4:
         return tr("Jó");
-    case 5:
-        return tr("Erős");
     default:
-        return tr("Kiváló");
+        return tr("Erős");
     }
 }
 
@@ -695,7 +687,9 @@ bool AuthView::isAcceptablePassword(const QString &password)
 {
     static const QRegularExpression upper(QStringLiteral("[A-Z]"));
     static const QRegularExpression digit(QStringLiteral("[0-9]"));
-    return password.size() >= 10 && password.contains(upper) && password.contains(digit);
+    // Minimum: 8 characters, an uppercase letter and a digit. Everything else
+    // (special characters, longer than 12) only raises the strength.
+    return password.size() >= 8 && password.contains(upper) && password.contains(digit);
 }
 
 void AuthView::updateStrength()
@@ -705,9 +699,13 @@ void AuthView::updateStrength()
     const QString password = m_registerPassword->text();
     const int score = passwordScore(password);
 
+    static const QRegularExpression upper(QStringLiteral("[A-Z]"));
+    static const QRegularExpression special(QStringLiteral("[^A-Za-z0-9]"));
+    const bool segmentsMet[4] = {password.size() >= 8, password.contains(upper),
+                                 password.contains(special), password.size() >= 12};
     for (int i = 0; i < m_strengthSegments.size(); ++i) {
         QFrame *segment = m_strengthSegments.at(i);
-        segment->setProperty("filled", i < score);
+        segment->setProperty("filled", i < 4 && segmentsMet[i]);
         segment->style()->unpolish(segment);
         segment->style()->polish(segment);
     }
@@ -728,20 +726,15 @@ void AuthView::updateStrength()
     }
     m_lastStrengthScore = empty ? -1 : score;
 
-    static const QRegularExpression upper(QStringLiteral("[A-Z]"));
-    static const QRegularExpression digit(QStringLiteral("[0-9]"));
-    static const QRegularExpression special(QStringLiteral("[^A-Za-z0-9]"));
-    const bool met[6] = {password.size() >= 10, password.contains(upper), password.contains(digit),
-                         password.size() >= 12, password.contains(special),
-                         password.size() >= 16};
-    const bool requiredMet = met[0] && met[1] && met[2];
-    for (int i = 0; i < 6; ++i) {
+    // The three fixed checklist lines stay visible; only their icon and colour
+    // change, so the rules never move around while typing.
+    const bool met[3] = {password.size() >= 8, password.contains(upper),
+                         password.contains(special)};
+    for (int i = 0; i < 3; ++i) {
         QLabel *criterion = m_criteriaLabels[i];
         if (criterion == nullptr)
             continue;
-        // Progressive disclosure: the three requirements first, the optional
-        // steps only once those are met.
-        criterion->setVisible(requiredMet ? i >= 3 : i <= 2);
+        criterion->setVisible(true);
         criterion->setText((met[i] ? QStringLiteral("✓ ") : QStringLiteral("✗ "))
                            + criterion->text().mid(2));
         criterion->setProperty("met", met[i]);
@@ -837,7 +830,7 @@ void AuthView::validateRegisterField(QLineEdit *edit)
     } else if (edit == m_registerPassword) {
         if (!isAcceptablePassword(text))
             setFieldError(edit, m_registerPasswordError,
-                          tr("Legalább 10 karakter, egy nagybetű és egy szám."));
+                          tr("Legalább 8 karakter, egy nagybetű és egy szám."));
         else
             setFieldError(edit, m_registerPasswordError, QString());
     } else if (edit == m_registerPasswordAgain) {

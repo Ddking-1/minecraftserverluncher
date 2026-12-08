@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Launcher: skin pose, menu motion, news redesign and crash-report safety (2026-12-08, branch `feat/launcher-gui-motion-and-confirmations`)
+
+- `gui/SkinView`: 15° right rest yaw (`kRestYawDegrees`), projection centre
+  0.44/0.60, and a screen-aligned billboard nameplate (no squeeze/tilt,
+  `foreshorten = 1.0`, plate clamped to the head top) that stays readable at
+  90° yaw. `restYawDegrees()` added for tests.
+- Overlays (settings, news, skin editor) are children of the central widget
+  with the title bar raised after open, so minimize/maximize/close keep working
+  over the scrim and the overlays stay in the accessibility tree. Fade in
+  140 ms, out 120 ms, guarded by `m_overlayFadeToken`; auth↔hub and theme
+  changes crossfade through a 200/220 ms snapshot veil. Reduced motion keeps
+  every transition instant.
+- News overlay rebuilt as a widget list: title/date/body labels, a 1 px
+  separator centred at 80%, smaller date, today only `HH:mm`, and a card
+  height that follows the list content. The dev backend now sends
+  `published_at`.
+- Light hub: scrim 25% (alpha 64) and a 36 vignette, so the daylight art is
+  visible; the overlay veil stays 58%.
+- `gui/AuthView`: passwords need 8 characters, an uppercase letter and a
+  digit; the meter has 4 segments, three fixed criteria (8 chars, uppercase,
+  special) and a 12-character segment. Bad credentials now read "Hibás a
+  felhasználónév vagy a jelszó. / Próbáld újra."
+- Settings: the update check reports ok/error/checking, has a 30 s cooldown
+  countdown and a 20 s result timeout; secondary and caption buttons have a
+  pressed state.
+- Crash report: new `core/LogSafetyScanner` (shell, terminal/log injection,
+  embedded script, traversal rules) with 5 tests; the dialog refuses empty
+  reports, never opens a file picker, toggles the local log, and refuses a
+  payload-looking log (unchecking it so the report can still go out). The
+  dialog is themed with the active palette. Server-side repetition is tracked
+  in `docs/BACKLOG.md` A10.
+- Tests: `ctest` 37/37 offscreen; build clean with `-Werror`.
+
 ### Launcher: global UI scale, skin projection fix and light-theme pass (2026-12-08, branch `feat/launcher-gui-motion-and-confirmations`)
 
 - `gui/SkinView`: the perspective divide no longer inverts depth

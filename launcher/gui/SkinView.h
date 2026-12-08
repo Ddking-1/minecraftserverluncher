@@ -34,6 +34,10 @@ public:
     void setYawDegrees(float degrees);
     [[nodiscard]] float yawDegrees() const;
 
+    // The rest pose the idle return eases back to: the character stands turned
+    // a little to the viewer's right instead of flat-on.
+    [[nodiscard]] static float restYawDegrees();
+
     // Vertical look, clamped so the character can never be seen from below the
     // floor or from directly above.
     void setPitchDegrees(float degrees);

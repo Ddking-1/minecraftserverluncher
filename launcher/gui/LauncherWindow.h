@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QImage>
+#include <QDateTime>
 #include <QList>
 #include <QMainWindow>
 #include <QPair>
@@ -39,7 +40,6 @@ class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
-class QTextBrowser;
 class QSlider;
 class QStackedWidget;
 class QTimer;
@@ -69,6 +69,10 @@ public:
     [[nodiscard]] InstanceList *instanceList() const;
     void setJavaResolver(std::function<QString()> resolver);
     [[nodiscard]] bool isLaunching() const;
+
+    // True when the build has a signing key and the check can reach a real
+    // update source. main.cpp sets this before the window is shown.
+    void setUpdateCheckAvailable(bool available);
 
     [[nodiscard]] QString settingsPath() const;
     [[nodiscard]] static QString defaultSettingsPath();
@@ -173,6 +177,16 @@ private:
     void applyOfflineMode(bool offline);
     void buildNewsOverlay();
     void showNewsOverlay(bool open);
+    void updateNewsHtml();
+    // Fast, reduced-motion aware transitions. The overlays fade in as a whole;
+    // a theme switch crossfades the old frame over the new one, so both the
+    // backdrop art and the cards change in one smooth dissolve.
+    void fadeOverlayIn(QWidget *overlay);
+    void fadeOverlayOut(QWidget *overlay);
+    void fadeOutAndDelete(QWidget *widget, int milliseconds);
+    void onCheckUpdateClicked();
+    void setUpdateCheckState(const QString &text, const QString &state);
+    void startUpdateCooldown();
 
     void loadSettings();
     bool saveSettings();
@@ -281,7 +295,17 @@ private:
     // pattern as settings instead of a Windows message box.
     QWidget *m_newsOverlay = nullptr;
     QFrame *m_newsCard = nullptr;
-    QTextBrowser *m_newsBody = nullptr;
+    QScrollArea *m_newsScroll = nullptr;
+    QWidget *m_newsList = nullptr;
+    QVBoxLayout *m_newsListLayout = nullptr;
+    struct NewsEntry
+    {
+        QString title;
+        QDateTime published;
+        QString body;
+    };
+    QList<NewsEntry> m_news;
+    QString m_newsEmptyText;
 
     // Settings overlay.
     QWidget *m_overlay = nullptr;
@@ -306,6 +330,18 @@ private:
     QPushButton *m_deleteProfileButton = nullptr;
     QLabel *m_versionLabel = nullptr;
     QPushButton *m_checkUpdateButton = nullptr;
+    QLabel *m_updateCheckLabel = nullptr;
+    QTimer *m_updateCooldownTimer = nullptr;
+    QTimer *m_updateResultTimeout = nullptr;
+    int m_updateCooldownSeconds = 0;
+    bool m_updateCheckPending = false;
+    bool m_updateCheckAvailable = false;
+    // Logical state, not visibility: a closing overlay is still visible for the
+    // 120 ms fade, but it is already closed for Esc / focus / test purposes.
+    bool m_settingsOpen = false;
+    // Bumped by every overlay open/close so a stale fade cannot hide a widget
+    // that was reopened in the meantime.
+    quint64 m_overlayFadeToken = 0;
     QPushButton *m_crashButton = nullptr;
     QPushButton *m_openLogButton = nullptr;
     QPushButton *m_deleteLauncherButton = nullptr;

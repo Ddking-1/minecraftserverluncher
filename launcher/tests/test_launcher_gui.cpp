@@ -376,21 +376,23 @@ void TestLauncherGui::authRegistrationRules()
 void TestLauncherGui::authPasswordStrength()
 {
     QCOMPARE(AuthView::passwordScore(QStringLiteral("")), 0);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("abcdefgh")), 0);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefg1")), 2);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefgh1!")), 4);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefghij1!")), 5);
-    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefghijklmn1!")), 6);
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("abcdefgh")), 1);   // 8 characters
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefg1")), 2);   // + uppercase
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefg1!")), 3);  // + special
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefgh1!")), 3); // still under 12
+    QCOMPARE(AuthView::passwordScore(QStringLiteral("Abcdefghij1!")), 4); // 12 characters
     QCOMPARE(AuthView::strengthLabel(0), QStringLiteral("Túl rövid"));
-    QCOMPARE(AuthView::strengthLabel(3), QStringLiteral("Megfelelő"));
-    QCOMPARE(AuthView::strengthLabel(5), QStringLiteral("Erős"));
-    QCOMPARE(AuthView::strengthLabel(6), QStringLiteral("Kiváló"));
+    QCOMPARE(AuthView::strengthLabel(1), QStringLiteral("Gyenge"));
+    QCOMPARE(AuthView::strengthLabel(2), QStringLiteral("Közepes"));
+    QCOMPARE(AuthView::strengthLabel(3), QStringLiteral("Jó"));
+    QCOMPARE(AuthView::strengthLabel(4), QStringLiteral("Erős"));
 
-    // Acceptance is the minimum rule (10 characters, uppercase, digit), not
-    // the top score.
+    // Acceptance is the minimum rule (8 characters, uppercase, digit); the
+    // special character and the 12-character length only raise the strength.
+    QVERIFY(AuthView::isAcceptablePassword(QStringLiteral("Abcdefg1")));
     QVERIFY(AuthView::isAcceptablePassword(QStringLiteral("Abcdefghij1")));
-    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("Abcdefg1")));
-    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("abcdefghij1")));
+    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("Abcdef1")));
+    QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("abcdefgh1")));
     QVERIFY(!AuthView::isAcceptablePassword(QStringLiteral("Abcdefghij")));
 }
 

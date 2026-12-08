@@ -130,7 +130,7 @@ private:
     QList<QFrame *> m_strengthSegments;
     QList<QPushButton *> m_eyeButtons;
     QLabel *m_strengthLabel = nullptr;
-    QLabel *m_criteriaLabels[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    QLabel *m_criteriaLabels[3] = {nullptr, nullptr, nullptr};
     QLabel *m_registerNudge = nullptr;
     int m_lastStrengthScore = -1;
 

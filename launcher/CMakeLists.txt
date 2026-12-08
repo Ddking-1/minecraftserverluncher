@@ -199,6 +199,16 @@ target_include_directories(test_friendly_error PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(test_friendly_error PRIVATE launcher_core Qt6::Core)
 add_test(NAME friendly_error COMMAND test_friendly_error)
 
+# The crash report's client-side log pre-flight: only unambiguous attack
+# payloads are refused, a normal stack trace always passes.
+add_executable(test_log_safety_scanner
+    tests/test_log_safety_scanner.cpp
+    core/LogSafetyScanner.cpp
+)
+target_include_directories(test_log_safety_scanner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_log_safety_scanner PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME log_safety_scanner COMMAND test_log_safety_scanner)
+
 # The game-process launcher and the update checker must also hand the UI a
 # plain Hungarian explanation instead of their raw English text.
 add_executable(test_friendly_error_paths
@@ -235,6 +245,8 @@ add_executable(MinecraftLauncher
     gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
+    core/LogSafetyScanner.cpp
+    core/LogSafetyScanner.h
     gui/ConfirmDialog.cpp
     gui/ConfirmDialog.h
     ui/SkinPreviewWidget.cpp
@@ -555,6 +567,8 @@ add_executable(test_launcher_window
     gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
+    core/LogSafetyScanner.cpp
+    core/LogSafetyScanner.h
     gui/ConfirmDialog.cpp
     gui/ConfirmDialog.h
     ui/SkinPreviewWidget.cpp

@@ -12,6 +12,47 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-08 (`feat/launcher-gui-motion-and-confirmations`, GUI polish 3, complete):**
+the third GUI round focused on motion, news, password rules and crash-report
+safety.
+
+- `SkinView`: rest yaw is -15° (`kRestYawDegrees`), the projection centre moved
+  to 0.44/0.60; the nameplate is now a screen-aligned billboard
+  (`foreshorten = 1.0`, plate clamped to the head top), so 90° yaw stays
+  readable. `SkinView::restYawDegrees()` is the test hook.
+- `LauncherWindow`: every overlay is a child of `centralWidget()` and the title
+  bar is raised after each open, so minimize/maximize/close work over the
+  settings, news and skin-editor cards while the scrim stays. Overlay fade:
+  140 ms in / 120 ms out with `m_overlayFadeToken` (a stale fade cannot hide a
+  reopened panel); `m_settingsOpen` is logical state. Screen changes and theme
+  changes are snapshot crossfades (200/220 ms) via `QLabel#themeFadeVeil`.
+  Reduced motion makes all of them immediate.
+- News: the overlay is a widget list (`QScrollArea` + `QWidget#newsList` +
+  `QVBoxLayout`): one label each for title/date/body, a 1 px `#newsSeparator`
+  centred at 80% between two stretches, a smaller date, today shows only
+  `HH:mm`, and the card height follows the list's `sizeHint` + 96 lp chrome
+  (bounded).
+- Light theme: the hub scrim is 25% (`scrim` alpha 64) so the daylight art
+  reads; the overlay veil stays 58%, and the light vignette is 36.
+- Password: minimum 8 chars + uppercase + digit; the meter has 4 segments and
+  three fixed criteria (8 chars, uppercase, special) plus a 12-char segment.
+  Wrong credentials now say "Hibás a felhasználónév vagy a jelszó.\nPróbáld
+  újra." (`FriendlyError::kBadCredentials`).
+- Settings feedback: update check has a status line and a hidden 30 s cooldown
+  (plus a 20 s result timeout); `secondary` buttons darken and move 1 px while
+  pressed.
+- Crash report: new `core/LogSafetyScanner` (shell commands, log/terminal
+  injection, embedded scripts, traversal) with 5 tests; `CrashReportDialog`
+  refuses an empty report, shows only this machine's log (no file picker),
+  toggles the viewer, and on a scanner hit refuses the upload and unchecks the
+  log. Server-side repetition is still open (BACKLOG A10, DECISION-020).
+- Verified live with the mock backend: auth -> hub, settings overlay, theme
+  crossfade mid-transition, news overlay (today = time only), empty crash
+  report disabled, log viewer toggle, and a `rm -rf /` line rejected with "gyökér
+  könyvtár törlése (sor: 5)". CTest is all green (37 tests; `test_launcher_window`
+  covers the overlays). True hardware DPI/4K and the Go backend remain
+  unverified (no Go toolchain here).
+
 **Update 2026-12-08 (`feat/launcher-gui-motion-and-confirmations`, GUI polish 2, complete):**
 the second GUI round touched every screen.
 

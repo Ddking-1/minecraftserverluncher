@@ -149,7 +149,7 @@ int main(int argc, char **argv)
         {"could not query Java version (exit 1)", "Java verziója", "unreadable Java version"},
 
         // account / session
-        {"Invalid or expired credentials", "Jelentkezz be", "expired credentials"},
+        {"Invalid or expired credentials", "Próbáld újra", "expired credentials"},
         {"That username is already taken", "foglalt", "taken username"},
         {"Too many attempts, please wait and try again", "Túl sok próbálkozás",
          "rate limited login"},
@@ -174,7 +174,7 @@ int main(int argc, char **argv)
         {"Error downloading https://api.example.com/x - server replied: Not Found",
          "nem található", "Qt download errorString"},
         {"Error transferring https://api.example.com/x - server replied: Unauthorized",
-         "Jelentkezz be", "Qt unauthorized errorString"},
+         "Próbáld újra", "Qt unauthorized errorString"},
         {"TLS initialization failed", "biztonságos kapcsolat", "Qt TLS errorString"},
         // core/GameLauncher launch-request validation.
         {"implausible memory settings", "memória", "GameLauncher bad memory"},
