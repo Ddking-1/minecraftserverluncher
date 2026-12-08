@@ -117,3 +117,33 @@ new `core/SkinSlotStore.*`, `core/SkinClient.*`, `CMakeLists.txt`, tests.
 - No token, secret or internal URL is written to settings or logs.
 - Every simulated or unavailable feature is named as such in the docs and in
   the UI where the user can see it.
+
+## Findings while Package B runs (2026-12-08)
+
+Fixed on the backend, not yet compiled locally (no Go toolchain on this
+machine; `backend.yml` and `linux-ci.yml` run `go test ./...` on push):
+
+1. `sanitizeLauncherServer` dropped the link-level `new` flag, so the static
+   "new" dot of 7.2.3 could never appear in production even though the client
+   parses it. Added `New` to `launcherLink` and to the Go test.
+2. The same sanitizer dropped `background.vignette` (7.2.1, optional). Added
+   `Vignette *bool` and a test assertion.
+3. The play button label was cut with `label[:40]` on bytes, which splits an
+   accented Hungarian letter and puts invalid UTF-8 into the JSON response.
+   Replaced with `truncateRunes`, plus a Go test using `utf8.ValidString`.
+
+Open findings, not fixed in this package:
+
+- 7.3.4 requires that a crash report shows what is sent before sending it. The
+  dialog shows the log text, but the machine name, the OS string and the fact
+  that the launch log is appended are not listed anywhere; the user cannot
+  exclude the log. `CrashReportDialog` is free to change; the payload assembly
+  in `LauncherWindow` belongs to Package B's file and is handled after it lands.
+- `GET /api/v1/news` is a hardcoded stub, so the rail card repeats fixed
+  content. It must not be presented as live news.
+- There is no server status/player-count endpoint; the status card stays in the
+  neutral "Nem érhető el" state rather than inventing numbers.
+- If Windows DPAPI is unavailable, `TokenStorage` falls back to a plaintext
+  token file without telling the user (`docs/AUTH.md` documents it). Refusing to
+  persist would be safer but is a product decision, not a silent change.
+
