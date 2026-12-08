@@ -79,6 +79,12 @@ public:
     [[nodiscard]] Theme::Mode themeMode() const;
     void setThemeMode(Theme::Mode mode);
 
+    // Damped responsive scale (design 6.6): 1.0 at the 1024x576 base size, then
+    // a fraction (k = 0.42) of the window growth, clamped to [0.92, 1.45]. The
+    // play button, the skin stage, the settings cards, the typography and the
+    // skin editor all read this single value so they cannot drift apart.
+    [[nodiscard]] qreal uiScale() const;
+
     // The settings overlay exposes the developer card only in alpha builds or
     // when the backend profile says the account is an admin. Tests use this to
     // pin the "no admin card without permission" rule.
@@ -191,6 +197,8 @@ private:
     void showLaunchFailure(const QString &message);
     void appendLaunchLog(const QString &line);
     void applyTier();
+    void applyUiScale();
+    [[nodiscard]] qreal computeUiScale() const;
     [[nodiscard]] static QString formatMb(int mb);
     [[nodiscard]] static QString deviceId();
     [[nodiscard]] static QString deviceName();
@@ -237,6 +245,12 @@ private:
     QLabel *m_updateGateBody = nullptr;
     QPushButton *m_updateGateButton = nullptr;
     Tier m_tier = Tier::Regular;
+
+    // Central damped scale. m_uiScale is the value in use; m_styledScale is the
+    // scale the last stylesheet was generated with, so a resize only rebuilds
+    // the sheet when the change is actually visible (>= 0.04).
+    qreal m_uiScale = 1.0;
+    qreal m_styledScale = 1.0;
 
     // Server config state: the last good parse wins, a failed refresh never
     // erases it. m_activeServer indexes m_servers.

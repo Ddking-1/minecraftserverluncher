@@ -3,6 +3,7 @@
 
 #include "ServerConfig.h"
 
+#include <QLinearGradient>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -11,10 +12,180 @@
 #include <QUrl>
 #include <QtGlobal>
 
+#include <algorithm>
+
 namespace {
 
 constexpr int kMaxImageBytes = 8 * 1024 * 1024;
 constexpr int kBlurSteps = 8; // blur 24 lp -> /9 ; blur 0 -> /1
+
+// The built-in fallback screen is original artwork, not a copied Minecraft
+// screenshot: a blocky landscape painted with QPainter. It exists so the hub
+// always has a real image to blur, scrim and vignette, even offline or when the
+// server has no background, and it keeps the third-party rule simple (no
+// licensing question, nothing to redistribute).
+quint32 mix32(quint32 value)
+{
+    value ^= value >> 16;
+    value *= 0x7feb352du;
+    value ^= value >> 15;
+    value *= 0x846ca68bu;
+    value ^= value >> 16;
+    return value;
+}
+
+qreal blockNoise(int x, int y, quint32 seed)
+{
+    const quint32 hashed = mix32(static_cast<quint32>(x) * 73856093u
+                                 ^ static_cast<quint32>(y) * 19349663u ^ seed);
+    return (hashed & 0xffffu) / 65535.0;
+}
+
+struct FallbackColors
+{
+    QColor skyTop;
+    QColor skyHorizon;
+    QColor sun;
+    QColor cloud;
+    QColor hillFar;
+    QColor hillMid;
+    QColor hillNear;
+    QColor grassTop;
+    QColor grassFace;
+    QColor dirt;
+    int cloudAlpha = 34;
+};
+
+FallbackColors fallbackColors(Theme::Mode mode)
+{
+    FallbackColors colors;
+    if (mode == Theme::Mode::Light) {
+        colors.skyTop = QColor(QStringLiteral("#7FA9D6"));
+        colors.skyHorizon = QColor(QStringLiteral("#DCE9F4"));
+        colors.sun = QColor(QStringLiteral("#F5E4A8"));
+        colors.cloud = QColor(QStringLiteral("#FFFFFF"));
+        colors.hillFar = QColor(QStringLiteral("#93AFA0"));
+        colors.hillMid = QColor(QStringLiteral("#6F8F79"));
+        colors.hillNear = QColor(QStringLiteral("#53725C"));
+        colors.grassTop = QColor(QStringLiteral("#7FB25A"));
+        colors.grassFace = QColor(QStringLiteral("#5E8C41"));
+        colors.dirt = QColor(QStringLiteral("#7A5A3C"));
+        colors.cloudAlpha = 96;
+    } else {
+        colors.skyTop = QColor(QStringLiteral("#0A0F1C"));
+        colors.skyHorizon = QColor(QStringLiteral("#243450"));
+        colors.sun = QColor(QStringLiteral("#D9C894"));
+        colors.cloud = QColor(QStringLiteral("#DCE6F5"));
+        colors.hillFar = QColor(QStringLiteral("#22304A"));
+        colors.hillMid = QColor(QStringLiteral("#1A263A"));
+        colors.hillNear = QColor(QStringLiteral("#131C2B"));
+        colors.grassTop = QColor(QStringLiteral("#2E5138"));
+        colors.grassFace = QColor(QStringLiteral("#24412D"));
+        colors.dirt = QColor(QStringLiteral("#33281F"));
+        colors.cloudAlpha = 28;
+    }
+    return colors;
+}
+
+QImage buildFallbackScreen(QSize target, Theme::Mode mode)
+{
+    target = target.expandedTo(QSize(16, 16));
+    QImage canvas(target, QImage::Format_ARGB32_Premultiplied);
+    canvas.fill(Qt::transparent);
+
+    QPainter painter(&canvas);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.setPen(Qt::NoPen);
+
+    const FallbackColors colors = fallbackColors(mode);
+    const int block = qMax(6, qRound(qMin(target.width(), target.height()) / 22.0));
+    const int columns = target.width() / block + 2;
+    const int rows = target.height() / block + 2;
+
+    // Sky: a vertical gradient, then blocky banding so it reads as a game
+    // screenshot rather than a flat UI gradient.
+    QLinearGradient sky(0, 0, 0, target.height());
+    sky.setColorAt(0.0, colors.skyTop);
+    sky.setColorAt(0.78, colors.skyHorizon);
+    sky.setColorAt(1.0, colors.skyHorizon.darker(118));
+    painter.fillRect(QRect(QPoint(0, 0), target), sky);
+
+    for (int y = 0; y < rows; ++y) {
+        const int alpha = 10 + static_cast<int>(blockNoise(y, 7, 0x51u) * 14.0);
+        QColor tint = colors.skyTop;
+        tint.setAlpha(alpha);
+        painter.fillRect(QRect(0, y * block, target.width(), block), tint);
+    }
+
+    // A square sun/moon, Minecraft style, with a soft halo of blocks.
+    const int sunSize = block * 3;
+    const QPoint sunCenter(qRound(target.width() * 0.76), qRound(target.height() * 0.20));
+    for (int ring = 3; ring >= 1; --ring) {
+        QColor halo = colors.sun;
+        halo.setAlpha(14 + 8 * (3 - ring));
+        const int size = sunSize + ring * block;
+        painter.fillRect(QRect(sunCenter.x() - size / 2, sunCenter.y() - size / 2, size, size),
+                         halo);
+    }
+    painter.fillRect(QRect(sunCenter.x() - sunSize / 2, sunCenter.y() - sunSize / 2, sunSize,
+                           sunSize),
+                     colors.sun);
+
+    // Clouds: three horizontal blocky clusters, deterministic.
+    QColor cloud = colors.cloud;
+    cloud.setAlpha(colors.cloudAlpha);
+    for (int cluster = 0; cluster < 3; ++cluster) {
+        const qreal heightFactor = 0.16 + 0.12 * cluster;
+        const int baseY = qRound(target.height() * heightFactor);
+        const int startX = qRound(target.width() * (0.06 + 0.26 * cluster));
+        const int widthBlocks = 5 + cluster * 2;
+        for (int i = 0; i < widthBlocks; ++i) {
+            const qreal wobble = blockNoise(i, cluster, 0x2bu);
+            const int x = startX + i * block;
+            const int y = baseY + qRound(wobble * block);
+            const int w = block * (1 + (i % 3 == 0 ? 1 : 0));
+            painter.fillRect(QRect(x, y, w, block), cloud);
+        }
+    }
+
+    // Three hill layers, each a column silhouette with per-column height noise.
+    const qreal hillHeights[3] = {0.46, 0.58, 0.70};
+    const QColor hillColors[3] = {colors.hillFar, colors.hillMid, colors.hillNear};
+    for (int layer = 0; layer < 3; ++layer) {
+        const int baseY = qRound(target.height() * hillHeights[layer]);
+        for (int column = 0; column < columns; ++column) {
+            const qreal noise = blockNoise(column, layer, 0x9eu);
+            const qreal wave = 0.5 + 0.5 * std::sin((column + layer * 5) * 0.34);
+            const int raise = qRound((noise * 0.7 + wave * 0.3) * block * (2.4 - layer * 0.5));
+            const int top = baseY - raise;
+            QColor columnColor = hillColors[layer];
+            columnColor = columnColor.lighter(100 + static_cast<int>(noise * 12.0));
+            painter.fillRect(QRect(column * block, top, block, target.height() - top),
+                             columnColor);
+        }
+    }
+
+    // Foreground: a grass-topped ground band with blocky dirt below and a few
+    // grass tufts, so the bottom edge does not read as a flat colour.
+    const int groundTop = qRound(target.height() * 0.80);
+    const int grassHeight = qMax(block, block * 2 / 2);
+    for (int column = 0; column < columns; ++column) {
+        const qreal noise = blockNoise(column, 11, 0x77u);
+        const int top = groundTop + qRound((noise - 0.5) * block);
+        QColor dirt = colors.dirt;
+        dirt = dirt.lighter(100 + static_cast<int>(noise * 14.0));
+        painter.fillRect(QRect(column * block, top, block, target.height() - top), dirt);
+        QColor grass = colors.grassTop;
+        grass = grass.lighter(100 + static_cast<int>(noise * 10.0));
+        painter.fillRect(QRect(column * block, top, block, grassHeight), grass);
+        QColor face = colors.grassFace;
+        face.setAlpha(120);
+        painter.fillRect(QRect(column * block, top + grassHeight, block, block / 2), face);
+    }
+
+    painter.end();
+    return canvas;
+}
 
 QImage coverCrop(const QImage &source, QSize target)
 {
@@ -224,11 +395,23 @@ QColor HubBackdrop::paletteScrim() const
 
 void HubBackdrop::ensureCache()
 {
-    if (!m_cache.isNull() && m_cacheSize == size() && m_cacheBlur == m_blur)
+    const bool fallback = currentImage().isNull();
+    if (!m_cache.isNull() && m_cacheSize == size() && m_cacheBlur == m_blur
+        && m_cacheFallback == fallback && m_cacheMode == m_mode)
         return;
-    m_cache = blurredCover(currentImage(), size(), m_blur);
+    const QImage source = fallback ? fallbackImage(size(), m_mode) : currentImage();
+    m_cache = blurredCover(source, size(), m_blur);
     m_cacheSize = size();
     m_cacheBlur = m_blur;
+    m_cacheFallback = fallback;
+    m_cacheMode = m_mode;
+}
+
+QImage HubBackdrop::fallbackImage(QSize target, Theme::Mode mode)
+{
+    if (target.width() <= 0 || target.height() <= 0)
+        return QImage();
+    return buildFallbackScreen(target, mode);
 }
 
 void HubBackdrop::paintEvent(QPaintEvent *event)
@@ -236,12 +419,12 @@ void HubBackdrop::paintEvent(QPaintEvent *event)
     Q_UNUSED(event);
     QPainter painter(this);
     const QRect area = rect();
-
-    if (currentImage().isNull()) {
-        painter.fillRect(area, Theme::palette(m_mode).bgBase);
+    if (area.isEmpty())
         return;
-    }
 
+    // There is no "background-less" state: without a server image the built-in
+    // blocky landscape is blurred, scrimmed and vignetted exactly like a real
+    // one, so the hub panels never sit on a flat colour.
     ensureCache();
     if (m_cache.isNull()) {
         painter.fillRect(area, Theme::palette(m_mode).bgBase);

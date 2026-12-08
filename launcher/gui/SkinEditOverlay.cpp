@@ -9,6 +9,9 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -18,6 +21,7 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QPushButton>
@@ -25,17 +29,37 @@
 #include <QScrollArea>
 #include <QShowEvent>
 #include <QStyle>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
 
 namespace {
 
-constexpr int kCardMaxWidth = 520;
+constexpr int kCardMaxWidth = 760;
 constexpr int kSlotThumb = 64;
 constexpr int kHeadFaceSize = 8;
 constexpr int kHeadFaceX = 8;
 constexpr int kHeadFaceY = 8;
+
+// A skin drop is one local .png file, never a folder, a download or a
+// multi-selection, and never an automatic upload.
+bool dropSkinPath(const QMimeData *mime, QString *path)
+{
+    if (mime == nullptr || !mime->hasUrls())
+        return false;
+    const QList<QUrl> urls = mime->urls();
+    if (urls.size() != 1 || !urls.first().isLocalFile())
+        return false;
+    const QString local = urls.first().toLocalFile();
+    if (!local.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
+        return false;
+    if (!QFileInfo(local).isFile())
+        return false;
+    if (path != nullptr)
+        *path = local;
+    return true;
+}
 
 // The local gate mirrors SkinSlotStore::validate: reject before any network
 // call, and explain why in Hungarian instead of showing a raw error.
@@ -59,6 +83,7 @@ SkinEditOverlay::SkinEditOverlay(QWidget *parent)
     setObjectName(QStringLiteral("skinEditOverlay"));
     setAttribute(Qt::WA_StyledBackground, true);
     setFocusPolicy(Qt::StrongFocus);
+    setAcceptDrops(true);
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(24, 24, 24, 24);
@@ -96,7 +121,10 @@ SkinEditOverlay::SkinEditOverlay(QWidget *parent)
     m_scroll->setObjectName(QStringLiteral("skinEditScroll"));
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
+    // Horizontal never appears: the card content wraps to the width. Vertical is
+    // only needed when the window is shorter than the content.
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     auto *content = new QWidget(m_scroll);
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 8, 0);
@@ -104,7 +132,9 @@ SkinEditOverlay::SkinEditOverlay(QWidget *parent)
 
     m_preview = new SkinView(content);
     m_preview->setObjectName(QStringLiteral("skinEditPreview"));
-    m_preview->setFixedSize(140, 200);
+    // ~3x the old 140x200 preview; updatePreviewSize() clamps it to the window
+    // and scales it with the damped window factor.
+    m_preview->setFixedSize(420, 600);
     m_preview->setWalking(true);
     contentLayout->addWidget(m_preview, 0, Qt::AlignHCenter);
 
@@ -477,6 +507,7 @@ void SkinEditOverlay::finishUpload(bool success, const QString &error)
 void SkinEditOverlay::open()
 {
     setGeometry(parentWidget() != nullptr ? parentWidget()->rect() : geometry());
+    updatePreviewSize();
     updateSlotSelection();
     setBusy(false);
     refreshButtons();
@@ -487,6 +518,98 @@ void SkinEditOverlay::open()
         m_pickButton->setFocus(Qt::OtherFocusReason);
     else
         m_closeButton->setFocus(Qt::OtherFocusReason);
+}
+
+void SkinEditOverlay::openWithSkin(const QString &filePath)
+{
+    if (!isVisible())
+        open();
+    // A failed load still opens the editor, so the user sees the reason instead
+    // of a drop that silently did nothing.
+    (void)loadSkinFile(filePath);
+}
+
+bool SkinEditOverlay::loadSkinFile(const QString &filePath)
+{
+    if (m_busy) {
+        setStatus(tr("Feltöltés folyamatban, várij egy kicsit."), true);
+        return false;
+    }
+    const QFileInfo info(filePath);
+    if (!info.isFile() || !info.fileName().endsWith(QLatin1String(".png"), Qt::CaseInsensitive)) {
+        setStatus(tr("Csak .png skin fájlt lehet behúzni."), true);
+        return false;
+    }
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setStatus(tr("A fájl nem nyitható meg."), true);
+        return false;
+    }
+    const QByteArray data = file.read(SkinSlotStore::kMaxBytes + 1);
+    file.close();
+
+    // The same local gate as the file picker: size, PNG magic and 64x64/64x32
+    // before anything reaches the backend.
+    const QString problem = validateLocalPng(data);
+    if (!problem.isEmpty()) {
+        setStatus(problem, true);
+        return false;
+    }
+    QImage image;
+    if (!image.loadFromData(data, "PNG") || image.isNull()) {
+        setStatus(tr("A fájl nem olvasható képként."), true);
+        return false;
+    }
+
+    m_selectedFile = filePath;
+    m_selectedSlotPath.clear();
+    setCurrentSkin(image);
+    updateSlotSelection();
+    setStatus(tr("Előnézet betöltve: %1. A Feltöltés gombbal lehet aktívvá tenni.")
+                  .arg(info.fileName()),
+              false);
+    refreshButtons();
+    return true;
+}
+
+void SkinEditOverlay::setUiScale(qreal scale)
+{
+    const qreal bounded = qBound(0.75, scale, 1.6);
+    if (qFuzzyCompare(bounded, m_uiScale))
+        return;
+    m_uiScale = bounded;
+    updatePreviewSize();
+}
+
+qreal SkinEditOverlay::uiScale() const
+{
+    return m_uiScale;
+}
+
+void SkinEditOverlay::updatePreviewSize()
+{
+    if (m_preview == nullptr)
+        return;
+    // Base 420x600 (3x the old 140x200), damped by the window scale, then
+    // clamped to the card so a short window scrolls instead of overflowing.
+    const int availableHeight = qMax(240, height() - 268);
+    const int cardWidth = m_card != nullptr ? qMax(320, width() - 96) : qMax(320, width() - 96);
+    const int availableWidth = qMax(160, cardWidth - 72);
+
+    int previewHeight = qBound(240, qRound(600.0 * m_uiScale), availableHeight);
+    int previewWidth = qRound(previewHeight * 0.7);
+    if (previewWidth > availableWidth) {
+        previewWidth = availableWidth;
+        previewHeight = qRound(previewWidth / 0.7);
+    }
+    m_preview->setFixedSize(previewWidth, previewHeight);
+    m_preview->setUiScale(m_uiScale);
+
+    if (m_card != nullptr) {
+        m_card->setMaximumWidth(qMax(360, qMin(qRound(kCardMaxWidth * m_uiScale), width() - 48)));
+        m_card->setMaximumHeight(qMax(220, height() - 48));
+    }
 }
 
 void SkinEditOverlay::close()
@@ -505,8 +628,38 @@ void SkinEditOverlay::showEvent(QShowEvent *event)
 void SkinEditOverlay::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    // Max height is the hub minus the 24 lp margins on both sides.
-    m_card->setMaximumHeight(qMax(220, height() - 48));
+    updatePreviewSize();
+}
+
+void SkinEditOverlay::dragEnterEvent(QDragEnterEvent *event)
+{
+    QString path;
+    if (dropSkinPath(event->mimeData(), &path)) {
+        event->acceptProposedAction();
+        return;
+    }
+    event->ignore();
+}
+
+void SkinEditOverlay::dragMoveEvent(QDragMoveEvent *event)
+{
+    QString path;
+    if (dropSkinPath(event->mimeData(), &path))
+        event->acceptProposedAction();
+    else
+        event->ignore();
+}
+
+void SkinEditOverlay::dropEvent(QDropEvent *event)
+{
+    QString path;
+    if (!dropSkinPath(event->mimeData(), &path)) {
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+    // Already open: load the preview immediately and wait for Feltöltés.
+    (void)loadSkinFile(path);
 }
 
 void SkinEditOverlay::keyPressEvent(QKeyEvent *event)

@@ -12,6 +12,17 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-08 (`feat/launcher-gui-polish`, in progress):** the polish pass
+adds self-painted caption buttons in `gui/TitleBar` with a matching HTCLIENT
+hit-test (no native flash, no double click), a base `QPushButton` rule plus one
+thin arrow-less scrollbar in `gui/Theme`, theme-dependent `overlayVeil` and
+`glassPanel` tokens, a damped `uiScale` owned by `LauncherWindow` and threaded
+through `Theme::styleSheet(palette, uiScale)`, the skin stage, the play button
+and `SkinEditOverlay`, an original painted fallback backdrop in
+`gui/HubBackdrop::fallbackImage()`, the vanilla outer skin layer plus pitch/yaw
+inertia, a painted nametag and `.png` drag & drop in `gui/SkinView`. Build clean,
+CTest 36/36; the hub/editor visuals and drag & drop are still unverified.
+
 **Update 2026-12-08 (`feat/launcher-gui-foundation`):** the GUI plan is
 implemented. The hub comes from `GET /api/v1/launcher/config` (server list,
 banner, background with blur/scrim/vignette, accent pair, play label, links,

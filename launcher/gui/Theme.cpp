@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-only
+﻿// SPDX-License-Identifier: GPL-3.0-only
 #include "Theme.h"
 
+#include <QRegularExpression>
 #include <QStringList>
 #include <QtMath>
 
@@ -19,6 +20,58 @@ QColor opaque(const QColor &color)
     QColor rgb = color.toRgb();
     rgb.setAlpha(255);
     return rgb;
+}
+
+// Responsive damping: the sheet is authored at scale 1.0, then only the
+// geometry-carrying properties grow with the window. Hairlines (1px borders)
+// and the scrollbar thickness are deliberately excluded: they must stay crisp
+// and thin at every size. Note the parse is line based, which matches how the
+// sheet literal is formatted.
+QString scaledSheet(const QString &sheet, qreal uiScale)
+{
+    if (uiScale <= 0.0 || qFuzzyCompare(uiScale, 1.0))
+        return sheet;
+
+    static const QRegularExpression pxPattern(QStringLiteral("(\\d+(?:\\.\\d+)?)px"));
+
+    const QStringList lines = sheet.split(QLatin1Char('\n'));
+    QStringList out;
+    out.reserve(lines.size());
+    bool inScrollBar = false;
+
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.contains(QLatin1String("QScrollBar")) && trimmed.endsWith(QLatin1Char('{')))
+            inScrollBar = true;
+
+        const bool scalable = !inScrollBar
+                              && (trimmed.startsWith(QLatin1String("font-size:"))
+                                  || trimmed.startsWith(QLatin1String("padding:"))
+                                  || trimmed.startsWith(QLatin1String("min-height:"))
+                                  || trimmed.startsWith(QLatin1String("border-radius:")));
+        if (scalable) {
+            QString replaced;
+            int last = 0;
+            auto matches = pxPattern.globalMatch(line);
+            while (matches.hasNext()) {
+                const QRegularExpressionMatch match = matches.next();
+                replaced += line.mid(last, match.capturedStart() - last);
+                const qreal value = match.captured(1).toDouble();
+                const int scaled = qMax(1, qRound(value * uiScale));
+                replaced += QString::number(scaled) + QStringLiteral("px");
+                last = match.capturedEnd();
+            }
+            replaced += line.mid(last);
+            out.append(replaced);
+        } else {
+            out.append(line);
+        }
+
+        if (trimmed.endsWith(QLatin1Char('}')))
+            inScrollBar = false;
+    }
+
+    return out.join(QLatin1Char('\n'));
 }
 
 } // namespace
@@ -46,6 +99,10 @@ Palette palette(Mode mode)
         p.dangerFill = QColor(QStringLiteral("#A83A32"));
         p.warning = QColor(QStringLiteral("#6B4E08"));
         p.scrim = QColor(244, 246, 248, 209); // 82%
+        // Light theme: the veil lifts the backdrop, the glass panel is an almost
+        // opaque white sheet so text keeps its measured contrast.
+        p.overlayVeil = QColor(244, 246, 248, 168); // 66%
+        p.glassPanel = QColor(255, 255, 255, 242);
         return p;
     }
 
@@ -68,6 +125,10 @@ Palette palette(Mode mode)
     p.dangerFill = QColor(QStringLiteral("#A83A32"));
     p.warning = QColor(QStringLiteral("#D8B24A"));
     p.scrim = QColor(18, 21, 26, 184); // 72%
+    // Dark theme: the veil darkens the backdrop, the glass panel is the surface
+    // at 93% so it reads as frosted glass and still holds the text contrast.
+    p.overlayVeil = QColor(10, 12, 16, 150); // 59%
+    p.glassPanel = QColor(25, 29, 36, 238);
     return p;
 }
 
@@ -146,16 +207,42 @@ QString css(const QColor &color)
         .arg(QString::number(rgb.alphaF(), 'f', 3));
 }
 
-QString styleSheet(Mode mode)
+QString styleSheet(Mode mode, qreal uiScale)
 {
-    return styleSheet(palette(mode));
+    return styleSheet(palette(mode), uiScale);
 }
 
-QString styleSheet(const Palette &p)
+QString styleSheet(const Palette &p, qreal uiScale)
 {
     // Type scale and spacing from chapter 6.5 / 6.6. QSS has no variables, so
     // the values are interpolated once here instead of being repeated per rule.
+    // The base QPushButton rule comes first on purpose: every id/attribute rule
+    // below is more specific and overrides it, but a button nobody styled still
+    // gets the same shape, padding and radius instead of the native Win32 look.
     const QString style = QStringLiteral(R"(
+QPushButton {
+    background-color: %7;
+    color: %1;
+    border: 1px solid %3;
+    border-radius: 6px;
+    padding: 8px 14px;
+    min-height: 30px;
+    font-size: 12px;
+}
+QPushButton:hover {
+    border-color: %8;
+}
+QPushButton:pressed {
+    background-color: %17;
+}
+QPushButton:disabled {
+    background-color: %7;
+    color: %10;
+}
+QPushButton:focus {
+    outline: none;
+    border: 1px solid %16;
+}
 QWidget#authView {
     color: %1;
     font-family: "Segoe UI Variable", "Segoe UI", "Inter", sans-serif;
@@ -289,6 +376,9 @@ QLabel#strengthCriterion[met="true"] {
 QWidget#launcherCentral {
     background-color: %18;
 }
+QStackedWidget#launcherScreens {
+    background: transparent;
+}
 QStatusBar {
     background-color: %2;
     color: %5;
@@ -304,6 +394,9 @@ QWidget#titleBar {
 QPushButton#windowMinimizeButton, QPushButton#windowMaximizeButton {
     background: transparent;
     border: none;
+    border-radius: 0;
+    padding: 0;
+    min-height: 0;
     color: %4;
 }
 QPushButton#windowMinimizeButton:hover, QPushButton#windowMaximizeButton:hover {
@@ -313,6 +406,9 @@ QPushButton#windowMinimizeButton:hover, QPushButton#windowMaximizeButton:hover {
 QPushButton#windowCloseButton {
     background: transparent;
     border: none;
+    border-radius: 0;
+    padding: 0;
+    min-height: 0;
     color: %4;
 }
 QPushButton#windowCloseButton:hover {
@@ -320,7 +416,7 @@ QPushButton#windowCloseButton:hover {
     color: %12;
 }
 QWidget#hub {
-    background-color: %18;
+    background: transparent;
 }
 QLabel#hubBanner {
     font-size: 24px;
@@ -445,7 +541,7 @@ QWidget#settingsOverlay {
     background-color: %19;
 }
 QFrame#settingsCard {
-    background-color: %2;
+    background-color: %21;
     border: 1px solid %3;
     border-radius: 14px;
 }
@@ -569,7 +665,7 @@ QWidget#skinEditOverlay {
     background-color: %19;
 }
 QFrame#skinEditCard {
-    background-color: %2;
+    background-color: %21;
     border: 1px solid %3;
     border-radius: 14px;
 }
@@ -628,6 +724,78 @@ QScrollArea#skinEditScroll {
 QScrollArea#skinEditScroll > QWidget > QWidget {
     background: transparent;
 }
+QScrollArea, QAbstractScrollArea {
+    background: transparent;
+    border: none;
+}
+QScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+/* One thin, rounded, arrow-less scrollbar for the whole application, in both
+   orientations and both themes. Without these rules Windows falls back to the
+   classic dotted/arrowed scrollbar, which is what made the settings card and
+   the skin editor look like a Win32 dialog. */
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 0;
+    border: none;
+}
+QScrollBar::handle:vertical {
+    background-color: %8;
+    min-height: 28px;
+    border-radius: 4px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical:hover {
+    background-color: %4;
+}
+QScrollBar::handle:vertical:pressed {
+    background-color: %16;
+}
+QScrollBar::handle:vertical:disabled {
+    background-color: %17;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 0;
+    border: none;
+}
+QScrollBar::handle:horizontal {
+    background-color: %8;
+    min-width: 28px;
+    border-radius: 4px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal:hover {
+    background-color: %4;
+}
+QScrollBar::handle:horizontal:pressed {
+    background-color: %16;
+}
+QScrollBar::handle:horizontal:disabled {
+    background-color: %17;
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    width: 0;
+    height: 0;
+    border: none;
+    background: none;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+QScrollBar::up-arrow, QScrollBar::down-arrow,
+QScrollBar::left-arrow, QScrollBar::right-arrow {
+    image: none;
+    width: 0;
+    height: 0;
+}
+QScrollBar::corner {
+    background: none;
+    border: none;
+}
 )")
                              .arg(css(p.textPrimary), css(p.surface1), css(p.borderHairline),
                                   css(p.textSecondary), css(p.textMuted), css(p.danger),
@@ -635,8 +803,9 @@ QScrollArea#skinEditScroll > QWidget > QWidget {
                                   css(p.textDisabled), css(p.surface2), css(p.onAccent),
                                   css(p.accentFillHover), css(p.accentFillPressed),
                                   css(p.surface3), css(p.accent), css(p.surface3),
-                                  css(p.bgBase), css(p.scrim), css(p.dangerFill));
-    return style;
+                                  css(p.bgBase), css(p.overlayVeil), css(p.dangerFill),
+                                  css(p.glassPanel));
+    return scaledSheet(style, uiScale);
 }
 
 } // namespace Theme

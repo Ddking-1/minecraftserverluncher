@@ -1,5 +1,29 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - GUI polish pass, in progress (feat/launcher-gui-polish)
+
+- TitleBar: the caption controls are now one self-painted `WindowButton` class
+  with five states, and `TitleBar::windowButtonsRect()` tells the window where
+  they are. `WM_NCHITTEST` returns HTCLIENT over that strip, so Windows no
+  longer draws its own pressed frame and the first click is not swallowed.
+- Theme: a base `QPushButton` rule gives every unstyled button the same shape,
+  border, radius and padding; one 8 px rounded arrow-less scrollbar in both
+  orientations; theme-dependent `overlayVeil` and `glassPanel` tokens; `#hub`
+  and `#launcherScreens` are transparent so the backdrop is never covered.
+- Damped scaling: `Theme::styleSheet(palette, uiScale)` scales fonts, paddings,
+  radii and control heights but not hairlines or the scrollbar, and
+  `LauncherWindow::uiScale()` drives the play button, the 360x500 skin stage,
+  the settings card and the skin editor.
+- HubBackdrop: `fallbackImage()` paints an original blocky landscape, so there
+  is always a real blurred/scrimmed/vignetted backdrop, offline included.
+- SkinView: vanilla outer layer with alpha-preserving drawing, pitch/yaw drag
+  with damped inertia, painted nametag, `.png` drag & drop.
+- SkinEditOverlay: 3x preview clamped to the card, no horizontal scrollbar,
+  drop-to-preview without auto upload.
+- Verified: `cmake --build build -j 4` clean and `ctest` 36/36 (offscreen), plus
+  one real-window capture of the auth screen. Not verified: the hub, the
+  settings overlay, the skin editor and drag & drop by eye.
+
 ## 2026-12-08 - Hub data, real skins and the launch state machine (feat/launcher-gui-foundation)
 
 - Package A (hub from the server config): `GET /api/v1/launcher/config` is

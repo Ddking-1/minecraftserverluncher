@@ -33,6 +33,11 @@ struct Palette
     QColor dangerFill;
     QColor warning;
     QColor scrim;
+    // Overlay veil over the blurred backdrop (settings/skin editor) and the
+    // translucent "glass" panel drawn on top of it. Both follow the active
+    // theme, so a light theme never gets a baked-in dark sheet.
+    QColor overlayVeil;
+    QColor glassPanel;
 };
 
 [[nodiscard]] Palette palette(Mode mode);
@@ -60,10 +65,10 @@ struct Palette
 // Stylesheet for the components that use the tokens directly (the auth card
 // today). It is generated from the palette, so light and dark cannot drift
 // apart. Geometry values are the type scale and spacing scale of chapter 6.
-[[nodiscard]] QString styleSheet(Mode mode);
+[[nodiscard]] QString styleSheet(Mode mode, qreal uiScale = 1.0);
 
 // Same sheet from an explicit palette, so a validated server accent can be
 // applied without touching the token tables.
-[[nodiscard]] QString styleSheet(const Palette &palette);
+[[nodiscard]] QString styleSheet(const Palette &palette, qreal uiScale = 1.0);
 
 } // namespace Theme

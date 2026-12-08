@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### GUI polish: own window controls, theme-wide buttons and scrollbars, damped scaling, skin outer layer (2026-12-08, branch `feat/launcher-gui-polish`, in progress)
+
+- `gui/TitleBar` draws its three caption buttons itself in five states and
+  reports their rectangle; `WM_NCHITTEST` answers HTCLIENT there instead of
+  HTMINBUTTON/HTMAXBUTTON/HTCLOSE, which removes the retro pressed flash and
+  the lost first click, while the bar still drags through HTCAPTION.
+- `gui/Theme` gained a base `QPushButton` rule (no more native square buttons
+  such as Kijelentkezés or Skin feltöltése), one 8 px arrow-less rounded
+  scrollbar for both themes and orientations, `overlayVeil`/`glassPanel` tokens
+  so the settings and skin overlays follow light/dark, transparent `#hub` and
+  `#launcherScreens`, and a `uiScale` parameter that damps the sheet's
+  typography, padding, radii and control heights.
+- `gui/LauncherWindow` owns the central scale (clamp(1.0 + 0.42*(s-1), 0.92,
+  1.45) at a 1024x576 base) and drives the play button, the skin stage, the
+  settings card and the skin editor with it.
+- `gui/HubBackdrop` paints an original blocky fallback landscape when there is
+  no server background or the launcher is offline, then blurs, scrims and
+  vignettes it exactly like a real image.
+- `gui/SkinView` renders the 64x64 outer skin layer (hat, jacket, sleeves,
+  pants) with alpha preserved and depth sorted, supports pitch and yaw drag
+  with a damped spin-down, paints an in-game style nametag that follows the
+  head angle, and accepts a dropped `.png`.
+- `gui/SkinEditOverlay` shows a ~3x preview clamped to the card, never scrolls
+  horizontally, hides the vertical bar when it is not needed, and loads a
+  dropped or dropped-on-hub skin into the preview without uploading it.
+
 ### Hub from the server config, real skin texturing, launch phases (2026-12-08, branch `feat/launcher-gui-foundation`)
 
 - The hub is driven by `GET /api/v1/launcher/config`: server list and selector

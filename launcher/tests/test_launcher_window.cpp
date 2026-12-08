@@ -132,6 +132,15 @@ static QImage faceTestSkin()
     QPainter painter(&skin);
     painter.fillRect(QRect(8, 8, 8, 8), QColor(220, 30, 30));   // head front
     painter.fillRect(QRect(24, 8, 8, 8), QColor(30, 30, 220));  // head back
+    // A real 64x64 skin has an outer layer (hat/jacket/sleeves/pants) over the
+    // base regions, and its unused pixels are transparent. This fixture starts
+    // as a flat grey sheet, so the outer regions are cleared explicitly;
+    // otherwise the opaque "hat" would cover the head faces under test.
+    painter.setCompositionMode(QPainter::CompositionMode_Clear);
+    painter.fillRect(QRect(32, 0, 32, 16), Qt::transparent);   // hat
+    painter.fillRect(QRect(16, 32, 40, 16), Qt::transparent);  // jacket + sleeves
+    painter.fillRect(QRect(0, 32, 16, 16), Qt::transparent);   // right pant
+    painter.fillRect(QRect(0, 48, 32, 16), Qt::transparent);   // left pant
     painter.end();
     return skin;
 }

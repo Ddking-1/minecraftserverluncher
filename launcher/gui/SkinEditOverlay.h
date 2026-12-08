@@ -40,6 +40,18 @@ public:
     [[nodiscard]] int slotCount() const;
     [[nodiscard]] bool isBusy() const;
 
+    // Drop path from the hub: show the overlay with the file already in the
+    // preview. The upload still needs the Feltöltés button.
+    void openWithSkin(const QString &filePath);
+    // Loads and validates a local PNG into the preview without uploading.
+    // Returns false and shows the reason in the status area on failure.
+    bool loadSkinFile(const QString &filePath);
+
+    // Damped responsive scale shared with LauncherWindow: the 3x preview and the
+    // card width follow it, clamped so the dialog still fits a small window.
+    void setUiScale(qreal scale);
+    [[nodiscard]] qreal uiScale() const;
+
     void open();
     void close();
 
@@ -54,6 +66,9 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
     void chooseFile();
@@ -61,6 +76,7 @@ private:
     void finishUpload(bool success, const QString &error);
     void loadSlot(const QString &path);
     void updateSlotSelection();
+    void updatePreviewSize();
     void setStatus(const QString &text, bool error);
     void setBusy(bool busy);
     void refreshButtons();
@@ -73,6 +89,7 @@ private:
     SkinClient *m_client = nullptr;
     bool m_uploadEnabled = false;
     bool m_busy = false;
+    qreal m_uiScale = 1.0;
 
     QFrame *m_card = nullptr;
     QPushButton *m_closeButton = nullptr;

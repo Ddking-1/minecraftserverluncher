@@ -1,3 +1,50 @@
+## 2026-12-08 - GUI polish pass, IN PROGRESS (feat/launcher-gui-polish)
+
+Status: the polish pass is committed mid-way. The code builds and the whole
+CTest suite passes (36/36), but the visual review of the hub, the skin editor
+and drag & drop has not been done yet, so nothing here is claimed as finished.
+
+Done and verified:
+- `gui/TitleBar`: the three caption buttons are self-painted QPushButtons
+  (`WindowButton`) with the five states (normal, hover, pressed,
+  drag-out-while-pressed, disabled), plus `TitleBar::windowButtonsRect()`.
+- `gui/LauncherWindow` `WM_NCHITTEST`: the button strip returns HTCLIENT, the
+  rest of the bar HTCAPTION, the borders keep their HT* resize values, so the
+  native pressed frame and the swallowed first click are gone.
+- `gui/Theme`: a base `QPushButton` rule (every button gets shape and padding),
+  one thin (8px) arrow-less rounded scrollbar for both orientations and both
+  themes, theme-dependent `overlayVeil`/`glassPanel` tokens, transparent
+  `#hub`/`#launcherScreens`, and `styleSheet(Mode|Palette, qreal uiScale)` with
+  a damped scale (fonts, paddings, radii, heights; hairlines and the scrollbar
+  stay fixed).
+- `gui/LauncherWindow`: central `uiScale()` = clamp(1.0 + 0.42 * (windowScale-1),
+  0.92, 1.45) at a 1024x576 base, applied to the stylesheet (only when it moves
+  by >= 0.04), the play button, the skin stage (360x500 base) and the skin
+  editor.
+- `gui/HubBackdrop`: `fallbackImage()` paints an original blocky landscape
+  (sky, sun, clouds, three hill layers, grass ground) so the hub always has a
+  blurred + scrimmed + vignetted backdrop; no copied screenshot, no licence
+  question.
+- `gui/SkinView`: vanilla 64x64 outer layer (hat, jacket, both sleeves, both
+  pant legs) inflated half a unit, depth sorted with a tie bias and drawn with
+  plain alpha (no multiply shade), so transparent pixels stay transparent;
+  pitch + yaw drag with a damped spin-down; painted in-game style nametag that
+  follows the head angle; `.png` drag & drop emitting `skinDropped`.
+- `gui/SkinEditOverlay`: 420x600 preview (~3x) clamped to the card, no
+  horizontal scrollbar, `ScrollBarAsNeeded` vertically, `openWithSkin()` /
+  `loadSkinFile()` for the drop path (preview only, no auto upload),
+  `setUiScale()`.
+
+Still to do (next session, same branch):
+1. Visual check of the hub, the settings overlay and the skin editor with the
+   dev backend running (`node tools/dev-backend/server.mjs`, `teszt` /
+   `Teszt1234`); nothing beyond the auth screen has been looked at yet.
+2. Drag & drop has no automated test and has not been tried by hand.
+3. No test asserts the outer skin layer itself (the 64x64 fixture was fixed to
+   clear its overlay regions instead).
+4. `docs/LAUNCHER_GUI_DESIGN.md` still describes the old 140x200 stage and has
+   no section for the scale rule or the fallback background.
+
 ## 2026-12-08 - Hub + skins + launch states complete (feat/launcher-gui-foundation)
 
 Status: the hub is data-driven and the skin surface is finished; the GUI work

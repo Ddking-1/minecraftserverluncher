@@ -233,8 +233,9 @@ QWidget *LauncherWindow::buildHub()
     m_serverDetailLabel->setTextFormat(Qt::PlainText);
     m_serverDetailLabel->setWordWrap(true);
 
-    // Bottom-left: the player. The 3D viewer replaces the placeholder; the
-    // nametag and the edit button already behave as specified.
+    // Bottom-left: the player. The 3D viewer paints the nametag itself so the
+    // plate can follow the head angle; the QLabel is only the accessible text
+    // source and stays out of the layout.
     auto *skinColumn = new QWidget(hub);
     skinColumn->setObjectName(QStringLiteral("skinColumn"));
     auto *skinLayout = new QVBoxLayout(skinColumn);
@@ -243,14 +244,15 @@ QWidget *LauncherWindow::buildHub()
     m_nameTag = new QLabel(tr("Játékos"), skinColumn);
     m_nameTag->setObjectName(QStringLiteral("nameTag"));
     m_nameTag->setAlignment(Qt::AlignCenter);
+    m_nameTag->hide();
     m_skinStage = new SkinView(skinColumn);
     m_skinStage->setObjectName(QStringLiteral("skinStage"));
-    m_skinStage->setFixedSize(140, 200);
+    m_skinStage->setFixedSize(360, 500);
+    m_skinStage->setNameTag(m_nameTag->text());
     m_skinEditButton = new QPushButton(tr("Szerkesztés"), skinColumn);
     m_skinEditButton->setObjectName(QStringLiteral("skinEditButton"));
     m_skinEditButton->setFlat(true);
     m_skinEditButton->setCursor(Qt::PointingHandCursor);
-    skinLayout->addWidget(m_nameTag, 0, Qt::AlignHCenter);
     skinLayout->addWidget(m_skinStage, 0, Qt::AlignHCenter);
     skinLayout->addWidget(m_skinEditButton, 0, Qt::AlignHCenter);
 
@@ -384,6 +386,17 @@ QWidget *LauncherWindow::buildHub()
     connect(m_settingsButton, &QPushButton::clicked, this, [this]() { showSettings(true); });
     connect(m_skinEditButton, &QPushButton::clicked, this, [this]() { showSkinEditor(true); });
     connect(m_skinStage, &SkinView::clicked, this, [this]() { showSkinEditor(true); });
+    // A .png dropped on the character opens the editor with the file already in
+    // the preview; the upload still needs the explicit Feltöltés click.
+    connect(m_skinStage, &SkinView::skinDropped, this, [this](const QString &path) {
+        ensureSkinEditor();
+        if (m_skinEditor == nullptr)
+            return;
+        m_skinEditor->setPlayerName(m_nameTag != nullptr ? m_nameTag->text() : QString());
+        // The preview for the dropped file wins; the editor validates it and
+        // reports a rejected file in its own status line.
+        m_skinEditor->openWithSkin(path);
+    });
     connect(m_serverMenu, &QMenu::aboutToShow, this, [this]() { populateServerMenu(); });
     connect(newsButton, &QPushButton::clicked, this, &LauncherWindow::onNewsClicked);
     connect(m_updateGateButton, &QPushButton::clicked, this,
@@ -682,7 +695,16 @@ void LauncherWindow::applyTheme()
     }
     const Theme::Palette palette =
         Theme::paletteWithAccent(m_theme, accentFill, onAccent, nullptr);
-    setStyleSheet(Theme::styleSheet(palette));
+    setStyleSheet(Theme::styleSheet(palette, m_uiScale));
+    m_styledScale = m_uiScale;
+    if (m_titleBar != nullptr) {
+        // The caption buttons are self-painted, so their five states need the
+        // theme tokens: resting glyph, translucent hover plate, danger close.
+        QColor glyph = palette.textSecondary;
+        QColor hover = palette.textPrimary;
+        hover.setAlpha(24);
+        m_titleBar->setButtonColors(glyph, hover, palette.dangerFill, palette.onAccent);
+    }
     if (m_authView != nullptr)
         m_authView->setThemeMode(m_theme);
     if (m_backdrop != nullptr)
@@ -818,6 +840,7 @@ void LauncherWindow::ensureSkinEditor()
     m_skinEditor = new SkinEditOverlay(host);
     m_skinEditor->setSkinClient(m_skinClient);
     m_skinEditor->setSlotDirectory(skinSlotDirectory());
+    m_skinEditor->setUiScale(m_uiScale);
     connect(m_skinEditor, &SkinEditOverlay::skinChanged, this,
             &LauncherWindow::onSkinEditorChanged);
     connect(m_skinEditor, &SkinEditOverlay::closed, this, [this]() {
@@ -962,9 +985,13 @@ void LauncherWindow::updateAuthUi()
                                                                  : m_displayName)
             : tr("Nincs bejelentkezve"));
     }
-    if (m_nameTag != nullptr)
+    if (m_nameTag != nullptr) {
         m_nameTag->setText(loggedIn ? (m_displayName.isEmpty() ? session->username : m_displayName)
                                     : tr("Játékos"));
+        // The plate is painted by SkinView so it can follow the head angle.
+        if (m_skinStage != nullptr)
+            m_skinStage->setNameTag(m_nameTag->text());
+    }
     if (m_capabilitiesLabel != nullptr) {
         m_capabilitiesLabel->setText(hasBackend
             ? tr("Backend: %1").arg(m_authClient->backendUrl())
@@ -1989,14 +2016,20 @@ void LauncherWindow::applyTier()
     m_tier = w < 720 ? Tier::Compact : (w >= 1200 ? Tier::Wide : Tier::Regular);
     const bool tiny = height() < 420;
     m_skinStage->setVisible(!tiny);
-    m_nameTag->setVisible(!tiny);
     m_skinEditButton->setVisible(!tiny);
     m_rail->setVisible(m_tier != Tier::Compact);
-    const int skinSize = m_tier == Tier::Compact ? 96 : (m_tier == Tier::Wide ? 180 : 140);
-    m_skinStage->setFixedSize(skinSize, m_tier == Tier::Wide ? 250 : 200);
-    const QSize playSize = m_tier == Tier::Compact
+    // The hub stage starts ~2.5x the old 140x200 preview and follows the damped
+    // window scale, so a wide window gets a larger character without the layout
+    // jumping 1:1 with every pixel of resize.
+    const qreal stageScale = m_uiScale * (m_tier == Tier::Compact ? 0.72 : 1.0);
+    const int skinWidth = qRound(360.0 * stageScale);
+    const int skinHeight = qRound(500.0 * stageScale);
+    m_skinStage->setFixedSize(skinWidth, skinHeight);
+    const QSize playBase = m_tier == Tier::Compact
                                ? QSize(200, 48)
                                : (m_tier == Tier::Wide ? QSize(320, 60) : QSize(280, 56));
+    const QSize playSize(qRound(playBase.width() * m_uiScale),
+                         qRound(playBase.height() * m_uiScale));
     m_playButton->setMinimumSize(playSize);
     // 8.4: the bar is a 2 lp indeterminate line directly below the button and
     // never takes the button's height or changes the column's layout.
@@ -2033,6 +2066,57 @@ LauncherWindow::Tier LauncherWindow::hubTier() const
     // that resized the window before showing it still gets the right tier.
     const int w = width();
     return w < 720 ? Tier::Compact : (w >= 1200 ? Tier::Wide : Tier::Regular);
+}
+
+qreal LauncherWindow::uiScale() const
+{
+    return m_uiScale;
+}
+
+qreal LauncherWindow::computeUiScale() const
+{
+    // Design 6.6: the hub is designed at 1024x576. Growing the window by 200 lp
+    // grows the content by only 0.42 * the relative growth, so the layout keeps
+    // its air instead of stretching 1:1, and shrinking is damped the same way.
+    constexpr qreal kBaseWidth = 1024.0;
+    constexpr qreal kBaseHeight = 576.0;
+    constexpr qreal kDamping = 0.42;
+    constexpr qreal kMinScale = 0.92;
+    constexpr qreal kMaxScale = 1.45;
+    const qreal windowScale =
+        qMin(width() / kBaseWidth, height() / kBaseHeight);
+    return qBound(kMinScale, 1.0 + kDamping * (windowScale - 1.0), kMaxScale);
+}
+
+void LauncherWindow::applyUiScale()
+{
+    const qreal scale = computeUiScale();
+    if (qFuzzyCompare(scale, m_uiScale))
+        return;
+    m_uiScale = scale;
+
+    // Restyling is the expensive part, so it only happens when the change is
+    // actually visible; the sizes below are cheap and always follow the scale.
+    if (qAbs(m_uiScale - m_styledScale) >= 0.04) {
+        const ServerConfig::Server *server = activeServer();
+        QColor accentFill;
+        QColor onAccent;
+        if (server != nullptr) {
+            accentFill = QColor(server->accentFill);
+            onAccent = QColor(server->onAccent);
+        }
+        const Theme::Palette palette =
+            Theme::paletteWithAccent(m_theme, accentFill, onAccent, nullptr);
+        setStyleSheet(Theme::styleSheet(palette, m_uiScale));
+        m_styledScale = m_uiScale;
+    }
+
+    if (m_skinEditor != nullptr)
+        m_skinEditor->setUiScale(m_uiScale);
+    if (m_skinStage != nullptr)
+        m_skinStage->setUiScale(m_uiScale);
+    if (m_settingsCard != nullptr)
+        m_settingsCard->setMaximumWidth(qRound(720.0 * m_uiScale));
 }
 
 QString LauncherWindow::formatMb(int mb)
@@ -2118,6 +2202,7 @@ void LauncherWindow::resizeEvent(QResizeEvent *event)
         m_overlay->setGeometry(centralWidget()->rect());
     if (m_skinEditor != nullptr && m_skinEditor->isVisible() && centralWidget() != nullptr)
         m_skinEditor->setGeometry(centralWidget()->rect());
+    applyUiScale();
     applyTier();
     syncHubOverlays();
 }
@@ -2170,17 +2255,23 @@ bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qin
         case WM_NCHITTEST: {
             const QPoint local =
                 mapFromGlobal(QPoint(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)));
-            const QRect titleRect(0, 0, width(), TitleBar::kHeight);
+            // The caption buttons are ordinary widgets inside the client area.
+            // Returning HTMINBUTTON/HTMAXBUTTON/HTCLOSE here makes Windows paint
+            // its own pressed frame (the retro flash) and consume the first
+            // click, so their strip answers HTCLIENT and Qt delivers the mouse
+            // event to the self-painted control. The rest of the bar drags the
+            // window through HTCAPTION.
             if (local.y() >= 0 && local.y() < TitleBar::kHeight) {
-                const int right = width();
-                if (local.x() >= right - TitleBar::kButtonWidth)
-                    *result = HTCLOSE;
-                else if (local.x() >= right - 2 * TitleBar::kButtonWidth)
-                    *result = HTMAXBUTTON;
-                else if (local.x() >= right - 3 * TitleBar::kButtonWidth)
-                    *result = HTMINBUTTON;
-                else
-                    *result = HTCAPTION;
+                const QRect buttons = m_titleBar != nullptr
+                                          ? m_titleBar->windowButtonsRect().translated(
+                                                m_titleBar->pos())
+                                          : QRect(width() - 3 * TitleBar::kButtonWidth, 0,
+                                                  3 * TitleBar::kButtonWidth, TitleBar::kHeight);
+                if (buttons.contains(local)) {
+                    *result = HTCLIENT;
+                    return true;
+                }
+                *result = HTCAPTION;
                 return true;
             }
             const int border = 6;
@@ -2220,7 +2311,6 @@ bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qin
                 *result = HTBOTTOM;
                 return true;
             }
-            Q_UNUSED(titleRect);
             break;
         }
         case WM_GETMINMAXINFO: {

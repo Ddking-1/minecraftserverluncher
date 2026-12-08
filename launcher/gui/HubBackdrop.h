@@ -45,6 +45,11 @@ public:
     // and smoothly back up. blur 0 returns the sharp cover crop.
     [[nodiscard]] static QImage blurredCover(const QImage &source, QSize target, int blur);
 
+    // The built-in fallback screen, painted from the theme palette: a blocky
+    // sunset landscape. It is blurred/scrimmed like a server image, so the hub
+    // always has a real backdrop, offline or without a configured background.
+    [[nodiscard]] static QImage fallbackImage(QSize target, Theme::Mode mode);
+
 signals:
     void imageReady();
     void loadFailed(const QString &reason);
@@ -74,6 +79,8 @@ private:
     QImage m_cache;
     QSize m_cacheSize;
     int m_cacheBlur = -1;
+    bool m_cacheFallback = false;
+    Theme::Mode m_cacheMode = Theme::Mode::Dark;
     quint64 m_generation = 0;
     bool m_loadingLight = false;
     bool m_loadingDark = false;

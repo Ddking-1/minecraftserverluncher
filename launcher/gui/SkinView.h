@@ -5,16 +5,19 @@
 #include <QImage>
 #include <QPoint>
 #include <QPointF>
+#include <QString>
+#include <QVector>
 #include <QWidget>
 
 class QTimer;
 
 // The hub's character (spec 7.2.4): a blocky, vanilla-proportioned player with
 // the slow walking cycle, painted with QPainter instead of an OpenGL scene.
-// Six boxes are projected through a simple perspective camera, depth sorted and
-// lit by a fixed light, and every face is textured from the player's 64x64 (or
-// legacy 64x32) skin with the vanilla per-face UV layout. Without a skin the
-// built-in palette colours are used instead, so the character is never a hole.
+// Six boxes plus their outer skin layer are projected through a simple
+// perspective camera, depth sorted and lit by a fixed light, and every face is
+// textured from the player's 64x64 (or legacy 64x32) skin with the vanilla
+// per-face UV layout. Without a skin the built-in palette colours are used
+// instead, so the character is never a hole.
 // No frame, no box, no background: the character floats in front of the hub.
 class SkinView : public QWidget
 {
@@ -31,12 +34,29 @@ public:
     void setYawDegrees(float degrees);
     [[nodiscard]] float yawDegrees() const;
 
+    // Vertical look, clamped so the character can never be seen from below the
+    // floor or from directly above.
+    void setPitchDegrees(float degrees);
+    [[nodiscard]] float pitchDegrees() const;
+
     void setWalking(bool walking);
     [[nodiscard]] bool isWalking() const;
 
+    // In-game style nametag painted above the head. Empty text clears it; the
+    // tag follows the head yaw and never becomes a child widget, so the skin
+    // stage stays a single painted surface.
+    void setNameTag(const QString &text);
+    [[nodiscard]] QString nameTag() const;    void setNameTagVisible(bool visible);
+
+    // Damped responsive scale shared with LauncherWindow: only the font of the
+    // nametag and the hover radius depend on it, the projection already follows
+    // the widget size.
+    void setUiScale(qreal scale);
+    [[nodiscard]] qreal uiScale() const;
+
     // One walking cycle is 1.6 s. Public so the tests can drive the animation
-    // (walking phase, the 3 s idle countdown and the 1.2 s return) without
-    // waiting on wall time.
+    // (walking phase, inertia, the 3 s idle countdown and the 1.2 s return)
+    // without waiting on wall time.
     void advanceAnimation(double seconds);
     [[nodiscard]] float walkPhase() const;
 
@@ -53,6 +73,10 @@ signals:
     // opens the skin editor on this, and a real drag must not trigger it.
     void clicked();
 
+    // A .png skin dropped on the character. The window owns decoding, opening
+    // the editor and the upload; this widget only validates the drop target.
+    void skinDropped(const QString &filePath);
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
@@ -62,6 +86,9 @@ protected:
     void leaveEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
 
 private:
     struct Vec3
@@ -83,6 +110,9 @@ private:
         int legacyU = 0;       // uv origin in a 64x32 skin
         int legacyV = 0;
         bool legacyMirror = false; // left limbs: mirror the right ones
+        int overlayU = 0;          // outer layer uv origin in a 64x64 skin
+        int overlayV = 0;
+        bool hasOverlay = false;   // 64x32 skins have no outer layer
     };
     struct Face
     {
@@ -92,28 +122,40 @@ private:
         QColor color;         // palette fallback
         QPointF uv[4];        // source quad in skin pixels
         bool textured = false;
+        // The outer layer is drawn with plain alpha, never with the multiply
+        // shade: a translucent pixel must not tint the skin underneath it.
+        bool overlay = false;
     };
 
     [[nodiscard]] QVector<Part> parts() const;
+    void appendPartFaces(QVector<Face> &faces, const Part &part, float inflate, bool overlay,
+                         float yawRadians, float headYaw, float pitchRadians) const;
     void syncTimer();
     [[nodiscard]] bool needsTimer() const;
     void setHovered(bool hovered);
+    void paintNameTag(QPainter &painter, float yawRadians, float headYaw, float pitchRadians);
     [[nodiscard]] static float swingForPhase(float phase, float amount);
     static Vec3 rotateX(const Vec3 &point, const Vec3 &pivot, float angle);
     static Vec3 rotateY(const Vec3 &point, float angle);
     [[nodiscard]] QPointF project(const Vec3 &point) const;
     [[nodiscard]] static QColor shade(const QColor &base, float factor);
     void paintFace(QPainter &painter, const Face &face, const QPolygonF &polygon);
-    [[nodiscard]] bool faceTexture(const Part &part, int faceIndex, int width, int height,
-                                   QPointF (&out)[4]) const;
+    [[nodiscard]] static bool faceTexture(int u, int v, int faceIndex, int w, int h, int d,
+                                          int width, int height, bool mirror,
+                                          QPointF (&out)[4]);
 
     QImage m_skin;
     bool m_hasSkin = false;
     bool m_legacySkin = false;
     QTimer *m_timer = nullptr;
     float m_yaw = 0.0f;
+    float m_pitch = 0.0f;
     float m_phase = 0.0f;
     bool m_walking = true;
+    qreal m_uiScale = 1.0;
+
+    QString m_nameTag;
+    bool m_nameTagVisible = true;
 
     // Drag state: the hand follows the pointer at 0.35 deg/lp; a release keeps
     // the angle, and a click is a press/release under 3 lp of movement.
@@ -122,12 +164,22 @@ private:
     bool m_moved = false;
     QPoint m_pressPosition;
     QPoint m_lastMouse;
+    int m_lastMouseMs = 0;
 
-    // Idle return: 3 s after the last interaction the yaw eases to 0 in 1.2 s.
+    // Inertia: the release velocity spins down with a damped decay driven by the
+    // same timer, capped at 1.5 s so the character always comes to rest.
+    float m_yawVelocity = 0.0f;     // degrees per second
+    float m_pitchVelocity = 0.0f;   // degrees per second
+    bool m_spinning = false;
+    double m_spinSeconds = 0.0;
+
+    // Idle return: 3 s after the last interaction yaw and pitch ease to 0 in
+    // 1.2 s.
     double m_idleSeconds = 0.0;
     bool m_returning = false;
     double m_returnSeconds = 0.0;
-    float m_returnFrom = 0.0f;
+    float m_returnFromYaw = 0.0f;
+    float m_returnFromPitch = 0.0f;
 
     bool m_hovered = false;
     QColor m_outlineColor{255, 255, 255, 56};
