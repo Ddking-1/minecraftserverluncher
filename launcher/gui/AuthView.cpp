@@ -132,7 +132,22 @@ void AuthView::buildUi()
 
     m_versionLabel = new QLabel(this);
     m_versionLabel->setObjectName(QStringLiteral("authVersion"));
-    root->addWidget(m_versionLabel, 0, Qt::AlignLeft);
+
+    // Bottom-right settings gear (design 7.1 implementation note): without it a
+    // first-run or offline player cannot reach the backend URL / offline switch.
+    m_settingsButton = new QPushButton(QStringLiteral("⚙"), this);
+    m_settingsButton->setObjectName(QStringLiteral("settingsButton"));
+    m_settingsButton->setToolTip(tr("Beállítások"));
+    m_settingsButton->setAccessibleName(tr("Beállítások"));
+    m_settingsButton->setCursor(Qt::PointingHandCursor);
+    m_settingsButton->setFixedSize(36, 36);
+    connect(m_settingsButton, &QPushButton::clicked, this, &AuthView::settingsRequested);
+
+    auto *footer = new QHBoxLayout();
+    footer->addWidget(m_versionLabel, 0, Qt::AlignLeft);
+    footer->addStretch(1);
+    footer->addWidget(m_settingsButton, 0, Qt::AlignRight);
+    root->addLayout(footer);
 }
 
 QWidget *AuthView::buildPasswordField(QLineEdit *edit, const QString &objectPrefix)

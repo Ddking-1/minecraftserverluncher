@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Launcher: reduced motion, destructive confirmations and a settings gear before sign-in (2026-12-08, branch `feat/launcher-gui-motion-and-confirmations`)
+
+- New `core/SystemMotion` reads `SPI_GETCLIENTAREAANIMATION`, and
+  `core/SettingsStore` stores `reduced_motion` only after an explicit choice.
+  Until then the launcher follows Windows at each start (DECISION-016).
+- `gui/SkinView` and `gui/SkinEditOverlay` stop the walk phase, inertia, spin
+  and idle return under reduced motion; manual dragging still works. The
+  switch lives in Settings -> Megjelenés.
+- New `gui/ConfirmDialog`: a themed in-window destructive modal that stacks on
+  the settings scrim. It requires an exact trimmed typed match, arms after 3 s
+  with a live countdown, cancels on Esc or an outside-card click, and traps Tab
+  inside the card.
+- Settings actions: "Profil törlése" removes local profile data only (token,
+  remembered username, cached skins, status) and states that the server account
+  remains, since the backend has no self-service deletion. "Launcher törlése"
+  is two steps (warning, then typed `TÖRLÉS`) and removes `launcher.json`,
+  `launcher.log`, `tokens/` and `skins/` before quitting. Logout while the game
+  runs uses the same modal instead of `QMessageBox`.
+- `gui/AuthView` shows a bottom-right settings gear (`settingsRequested`), so a
+  first-run or offline player can reach the backend URL and the offline switch.
+- `gui/Theme` gained confirm-dialog QSS, `QPushButton[destructive="true"]`
+  states and a full `QCheckBox` block; the native dark palette had been drawing
+  white checkbox text on the light card.
+- Tests: `authScreenReachesSettingsWithoutSession`,
+  `skinViewReducedMotionParksTheCharacter`,
+  `reducedMotionSettingIsPersistedAndApplied`,
+  `confirmDialogGuardsDestructiveAction`, `destructiveSettingsActionsExist`;
+  `test_launcher_window` is 34 cases and `ctest` is 36/36.
+
 ### GUI polish: own window controls, theme-wide buttons and scrollbars, damped scaling, skin outer layer (2026-12-08, branch `feat/launcher-gui-polish`)
 
 - `gui/TitleBar` draws its three caption buttons itself in five states and

@@ -29,6 +29,8 @@
 
 #include "core/SettingsStore.h"
 #include "core/SkinSlotStore.h"
+#include "gui/AuthView.h"
+#include "gui/ConfirmDialog.h"
 #include "gui/CrashReportDialog.h"
 #include "gui/LauncherWindow.h"
 #include "gui/SkinEditOverlay.h"
@@ -52,6 +54,7 @@ private slots:
     }
 
     void startsOnTheWelcomeScreen();
+    void authScreenReachesSettingsWithoutSession();
     void oldSidebarIsGone();
     void settingsOpenAsOverlayAndCloseWithEscape();
     void themeChoiceIsAppliedAndPersisted();
@@ -62,6 +65,10 @@ private slots:
     void skinViewRendersAWalkingCharacter();
     void skinViewDistinguishesClickFromDrag();
     void skinViewEasesBackAfterIdle();
+    void skinViewReducedMotionParksTheCharacter();
+    void reducedMotionSettingIsPersistedAndApplied();
+    void confirmDialogGuardsDestructiveAction();
+    void destructiveSettingsActionsExist();
     void skinViewTexturesFrontAndBackFace();
     void skinViewOuterLayerKeepsItsTexture();
     void skinViewAcceptsSinglePngDrop();
@@ -222,6 +229,25 @@ void TestLauncherWindow::startsOnTheWelcomeScreen()
     QVERIFY(auth->isVisibleTo(&window));
     QVERIFY(window.findChild<QLineEdit *>(QStringLiteral("loginUsernameEdit")) != nullptr);
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("loginButton")) != nullptr);
+}
+
+void TestLauncherWindow::authScreenReachesSettingsWithoutSession()
+{
+    LauncherWindow window;
+    window.resize(1000, 600);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto *auth = window.findChild<AuthView *>();
+    QVERIFY(auth != nullptr);
+    QVERIFY(auth->isVisibleTo(&window));
+
+    // A first-run or offline player needs the backend URL / offline switch,
+    // both of which live in the settings overlay.
+    auto *settings = auth->findChild<QPushButton *>(QStringLiteral("settingsButton"));
+    QVERIFY(settings != nullptr);
+    settings->click();
+    QVERIFY(window.isSettingsOpen());
 }
 
 void TestLauncherWindow::oldSidebarIsGone()
@@ -444,6 +470,150 @@ void TestLauncherWindow::skinViewEasesBackAfterIdle()
     // 1.3 s is enough to finish the ease and park the character at 0.
     skin.advanceAnimation(1.3);
     QCOMPARE(skin.yawDegrees(), 0.0f);
+}
+
+void TestLauncherWindow::skinViewReducedMotionParksTheCharacter()
+{
+    SkinView skin;
+    skin.setFixedSize(140, 200);
+    skin.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&skin));
+
+    skin.setReducedMotion(true);
+    QVERIFY(skin.reducedMotion());
+    QVERIFY(!skin.isWalking());
+
+    const float phase = skin.walkPhase();
+    skin.advanceAnimation(1.0);
+    QCOMPARE(skin.walkPhase(), phase);
+
+    // Direct manipulation still works: only self-running motion is off.
+    skin.setYawDegrees(0.0f);
+    QTest::mousePress(&skin, Qt::LeftButton, Qt::NoModifier, QPoint(70, 100));
+    QTest::mouseMove(&skin, QPoint(92, 100));
+    QTest::mouseRelease(&skin, Qt::LeftButton, Qt::NoModifier, QPoint(92, 100));
+    QVERIFY(skin.yawDegrees() > 0.0f);
+
+    // The release must not start inertia; the character stays where it was.
+    const float parked = skin.yawDegrees();
+    skin.advanceAnimation(0.5);
+    QCOMPARE(skin.yawDegrees(), parked);
+
+    skin.setReducedMotion(false);
+    QVERIFY(!skin.reducedMotion());
+    // The caller's walking wish survives the switch, so it resumes.
+    QVERIFY(skin.isWalking());
+}
+
+void TestLauncherWindow::reducedMotionSettingIsPersistedAndApplied()
+{
+    {
+        LauncherWindow window;
+        QVERIFY(!window.isReducedMotion());
+        auto *check = window.findChild<QCheckBox *>(QStringLiteral("reducedMotionCheck"));
+        QVERIFY(check != nullptr);
+        QVERIFY(!check->isChecked());
+
+        window.setReducedMotion(true);
+        QVERIFY(window.isReducedMotion());
+        QVERIFY(check->isChecked());
+
+        SettingsStore::Settings stored;
+        QVERIFY(SettingsStore::load(window.settingsPath(), stored));
+        QVERIFY(stored.reducedMotion);
+        QVERIFY(stored.reducedMotionSet);
+
+        auto *stage = window.findChild<SkinView *>(QStringLiteral("skinStage"));
+        QVERIFY(stage != nullptr);
+        QVERIFY(stage->reducedMotion());
+    }
+
+    {
+        // The saved choice wins on the next start.
+        LauncherWindow window;
+        QVERIFY(window.isReducedMotion());
+        auto *check = window.findChild<QCheckBox *>(QStringLiteral("reducedMotionCheck"));
+        QVERIFY(check != nullptr);
+        QVERIFY(check->isChecked());
+    }
+}
+
+void TestLauncherWindow::confirmDialogGuardsDestructiveAction()
+{
+    QWidget host;
+    host.resize(800, 600);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    ConfirmDialog dialog(&host);
+    dialog.setTitle(QStringLiteral("Profil törlése"));
+    dialog.setBody(QStringLiteral("Teszt törzs"));
+    dialog.setRequiredText(QStringLiteral("teszt"));
+    dialog.setArmDelayMs(3000);
+    QSignalSpy confirmed(&dialog, &ConfirmDialog::confirmed);
+    dialog.open();
+
+    QVERIFY(dialog.confirmButton() != nullptr);
+    QVERIFY(!dialog.confirmButton()->isEnabled());
+    QVERIFY(dialog.input() != nullptr);
+    QCOMPARE(dialog.input()->placeholderText(), QStringLiteral("teszt"));
+
+    // A near match is not enough.
+    dialog.input()->setText(QStringLiteral("Teszt"));
+    QVERIFY(!dialog.confirmButton()->isEnabled());
+    // Exact match, but the 3 s arm delay still holds the button.
+    dialog.input()->setText(QStringLiteral("teszt"));
+    QVERIFY(!dialog.confirmButton()->isEnabled());
+    dialog.confirmButton()->click();
+    dialog.accept();
+    QCOMPARE(confirmed.count(), 0);
+    QVERIFY(dialog.isVisible());
+
+    // Clicking outside the card is the safe cancel direction.
+    QSignalSpy cancelled(&dialog, &ConfirmDialog::cancelled);
+    QTest::mouseClick(&dialog, Qt::LeftButton, Qt::NoModifier, QPoint(2, 2));
+    QCOMPARE(cancelled.count(), 1);
+    QVERIFY(!dialog.isVisible());
+
+    // A short delay really ends, and the typed text then unlocks the action.
+    ConfirmDialog quick(&host);
+    quick.setRequiredText(QStringLiteral("TÖRLÉS"));
+    quick.setArmDelayMs(150);
+    QSignalSpy quickConfirmed(&quick, &ConfirmDialog::confirmed);
+    quick.open();
+    quick.input()->setText(QStringLiteral("TÖRLÉS"));
+    QVERIFY(!quick.confirmButton()->isEnabled());
+    auto *hint = quick.findChild<QLabel *>(QStringLiteral("confirmHint"));
+    QVERIFY(hint != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(quick.confirmButton()->isEnabled(), 2000);
+    QCOMPARE(hint->text(), QStringLiteral("A megerősítés engedélyezett."));
+    quick.confirmButton()->click();
+    QCOMPARE(quickConfirmed.count(), 1);
+    QVERIFY(!quick.isVisible());
+
+    // Escape cancels a dialog that has no typed guard either.
+    ConfirmDialog escape(&host);
+    QSignalSpy escapeCancelled(&escape, &ConfirmDialog::cancelled);
+    escape.open();
+    QTest::keyClick(&escape, Qt::Key_Escape);
+    QCOMPARE(escapeCancelled.count(), 1);
+    QVERIFY(!escape.isVisible());
+}
+
+void TestLauncherWindow::destructiveSettingsActionsExist()
+{
+    LauncherWindow window;
+
+    auto *profile = window.findChild<QPushButton *>(QStringLiteral("deleteProfileButton"));
+    auto *launcher = window.findChild<QPushButton *>(QStringLiteral("deleteLauncherButton"));
+    QVERIFY(profile != nullptr);
+    QVERIFY(launcher != nullptr);
+    QCOMPARE(profile->property("destructive").toBool(), true);
+    QCOMPARE(launcher->property("destructive").toBool(), true);
+    // No session yet: deleting a profile is impossible, deleting local launcher
+    // data is always available.
+    QVERIFY(!profile->isEnabled());
+    QVERIFY(launcher->isEnabled());
 }
 
 void TestLauncherWindow::skinViewTexturesFrontAndBackFace()

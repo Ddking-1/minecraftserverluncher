@@ -28,6 +28,13 @@ struct Settings {
     QByteArray windowGeometry;
     QString windowScreen;
 
+    // Reduced motion (design 6.7): the duration tokens drop to zero and the 3D
+    // preview stops its idle animation. `reducedMotionSet` tells "the player
+    // chose off" apart from "never chosen", where the launcher follows the
+    // operating system preference (SystemMotion).
+    bool reducedMotion = false;
+    bool reducedMotionSet = false;
+
     // The server (from GET /api/v1/launcher/config) the player last chose in
     // the hub. Empty means "the first server of the config". The display name
     // is not persisted: the config is the single source of truth for identity.

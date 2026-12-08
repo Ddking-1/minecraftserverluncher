@@ -69,6 +69,10 @@ signals:
     void loginRequested(const QString &identifier, const QString &password);
     void registerRequested(const QString &displayName, const QString &username,
                            const QString &email, const QString &password);
+    // The launcher settings are reachable before sign-in too: the backend URL
+    // and offline mode live there, and the auth screen is exactly where a
+    // first-run player needs them.
+    void settingsRequested();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -100,6 +104,7 @@ private:
     QLabel *m_errorBar = nullptr;
     QLabel *m_backendHint = nullptr;
     QLabel *m_versionLabel = nullptr;
+    QPushButton *m_settingsButton = nullptr;
     QLayout *m_cardLayout = nullptr;
     QScrollArea *m_scroll = nullptr;
     QStackedWidget *m_stack = nullptr;

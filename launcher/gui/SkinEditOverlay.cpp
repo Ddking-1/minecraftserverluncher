@@ -590,6 +590,17 @@ qreal SkinEditOverlay::uiScale() const
     return m_uiScale;
 }
 
+void SkinEditOverlay::setReducedMotion(bool reduced)
+{
+    if (m_preview != nullptr)
+        m_preview->setReducedMotion(reduced);
+}
+
+bool SkinEditOverlay::reducedMotion() const
+{
+    return m_preview != nullptr && m_preview->reducedMotion();
+}
+
 void SkinEditOverlay::updatePreviewSize()
 {
     if (m_preview == nullptr || m_card == nullptr)

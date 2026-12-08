@@ -1,3 +1,65 @@
+## 2026-12-08 - Reduced motion and destructive confirmations COMPLETE (feat/launcher-gui-motion-and-confirmations)
+
+Status: the round is finished on this branch. The code builds, `test_launcher_window`
+is 34 cases and `ctest --test-dir build` is 36/36 offscreen. The real window was
+driven through UI Automation with the mock backend and captured at 1600x950
+(dark + light), 960x540, and at simulated 125%, 150% and 200% scaling
+(`QT_SCALE_FACTOR`), including the armed/unarmed modal and the two-step launcher
+deletion flow.
+
+Done:
+- `core/SystemMotion`: reads Windows' "Animation effects" switch
+  (`SPI_GETCLIENTAREAANIMATION`), true when unknown. Used only until the player
+  makes a choice.
+- `core/SettingsStore`: `reducedMotion` + `reducedMotionSet`; the
+  `reduced_motion` key is written only once a concrete choice exists.
+- `gui/SkinView::setReducedMotion()`: freezes the walk phase, drops inertia,
+  spin and the idle return, makes `advanceAnimation()` a no-op and
+  `needsTimer()` false. Manual drag still works.
+- `gui/SkinEditOverlay::setReducedMotion()` forwards to its preview.
+- `gui/LauncherWindow`: "Csökkentett mozgás" checkbox in Megjelenés,
+  `isReducedMotion()`/`setReducedMotion()`/`applyReducedMotion()` persists and
+  pushes into both previews; first start adopts the OS value.
+- `gui/ConfirmDialog`: in-window destructive modal (scrim inside the settings
+  overlay, `QEventLoop` based `ask()`). Guards: exact trimmed typed-text match,
+  3 s arm delay with a live countdown (the hint line stays so the card does not
+  shrink), Esc / outside-card cancel, Tab focus trap via an event filter.
+- `gui/LauncherWindow` destructive actions: "Profil törlése" removes local data
+  only (token, remembered username, cached skins, status) and says the account
+  stays on the server (DECISION-016). "Launcher törlése" is two steps (warning,
+  then typed `TÖRLÉS`) and removes `launcher.json`, `launcher.log`, `tokens/`
+  and `skins/` before quitting. Logout-while-launching now uses the same modal.
+- `gui/AuthView`: bottom-right settings gear with `settingsRequested`, so a
+  first-run/offline player can reach the backend URL and the offline switch
+  from the auth screen.
+- `gui/Theme`: QSS for the confirm dialog, `QPushButton[destructive="true"]`
+  (hover/pressed/disabled) and a full `QCheckBox` block (colour, 16 px bordered
+  indicator, checked = `accentFill`, focus border `accent`). The native dark
+  palette used to draw white label text on the light card.
+- Destructive buttons sit on their own right-aligned row in the Fiók and
+  Launcher cards so 960 px does not crowd them.
+
+Tests:
+- New: `authScreenReachesSettingsWithoutSession`,
+  `skinViewReducedMotionParksTheCharacter`,
+  `reducedMotionSettingIsPersistedAndApplied`,
+  `confirmDialogGuardsDestructiveAction`, `destructiveSettingsActionsExist`.
+- `cmake --build build -j 4` clean; `ctest` 36/36 offscreen.
+
+Not done / known limits:
+- True hardware DPI was not verified: that needs the Windows display scaling
+  changed and a 4K panel; only `QT_SCALE_FACTOR` simulation was possible.
+- The Go backend was not built or tested here (no Go toolchain). No
+  self-service account deletion exists, hence the local-only profile action.
+- Real drag & drop from Explorer is still unverified by hand.
+- Screenshots are evidence of layout, not of feel; the reduced-motion stop and
+  the modal timing should be spot-checked by the user.
+
+Next step if the task continues: keep the branch, do not start the next feature
+without a new request.
+
+---
+
 ## 2026-12-08 - GUI polish pass COMPLETE (feat/launcher-gui-polish)
 
 Status: the polish pass is finished on this branch. The code builds, CTest is

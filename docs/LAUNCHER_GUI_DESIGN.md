@@ -2,8 +2,20 @@
 
 > **Állapot:** tervezési dokumentum (nem implementáció). A fájl a launcher
 > felületének végleges, kódolásra kész leírása.
-> **Utolsó frissítés:** 2026-12-07
-> **Branch:** `docs/launcher-gui-design`
+> **Utolsó frissítés:** 2026-12-08
+> **Branch:** `feat/launcher-gui-motion-and-confirmations`
+
+### Implementációs állapot (2026-12-08, `feat/launcher-gui-motion-and-confirmations`)
+
+A 6.7 csökkentett mozgás és a 7.3.4 veszélyes műveletek megvalósultak. A
+"Csökkentett mozgás" kapcsoló a Megjelenés kártyán van; amíg nincs konkrét
+választás, a launcher a Windows "Animációk" kapcsolóját követi, és ezt minden
+indításkor újraolvassa (DECISION-016). A megerősítő egy a settings overlay-en
+belüli, témázott `ConfirmDialog`: pontos begépelés, 3 s arm késleltetés élő
+visszaszámlálóval, Esc / kártyán kívüli kattintás megszakít, Tab-csapda. A
+"Profil törlése" csak helyi adatot töröl (a backendnek nincs önkiszolgáló
+fióktörlése), a "Launcher törlése" két lépéses. A belépő képernyő jobb alsó
+sarkában is van Beállítások fogaskerék.
 
 ### Implementációs állapot (2026-12-08, `feat/launcher-gui-foundation`)
 
@@ -586,10 +598,18 @@ háttérkép réteget, amely teljes felületű.
   körül. Fókusz nem tűnhet el hover alatt sem.
 - A szín nem hordoz egyedüli jelentést: a hiba mellett ikon és szöveg is van,
   a kiválasztott szerver mellett pipa ikon.
-- A mozgás kikapcsolható: ha a rendszer "csökkentett mozgás" jelzést ad
-  (`QStyleHints::showIsFullScreen` nem erre való; a helyes jelzés a
-  `QGuiApplication` accessibility / `SPI_GETCLIENTAREAANIMATION`), akkor a
-  `dur-*` értékek 0-ra esnek. Ez nem kritikus, de olcsó.
+- A mozgás kikapcsolható. A `dur-*` értékek 0-ra esnek, a 3D skin előnézet
+  pedig megáll: nincs séta-fázis, nincs elengedés utáni tehetetlenség és nincs
+  késleltetett visszatérés. A kézi húzás továbbra is működik, mert az közvetlen
+  manipuláció, nem önműködő animáció.
+- A kapcsoló a Beállítások → Megjelenés kártyán van ("Csökkentett mozgás").
+  Amíg a játékos nem nyúl hozzá, a launcher a **rendszer** beállítását követi
+  (`SPI_GETCLIENTAREAANIMATION`; a `QStyleHints::showIsFullScreen` nem erre
+  való), és ezt minden indításkor újraolvassa. Egy kattintás után a döntés
+  `launcher.json`-ba kerül (`reduced_motion`) és a következő indításkor is
+  érvényes. A kulcs csak akkor íródik ki, ha már van konkrét választás.
+- A `SkinEditOverlay` előnézete ugyanezt a beállítást kapja, hogy a szerkesztő
+  mögött se sétáljon a karakter.
 
 ---
 
@@ -637,9 +657,14 @@ Nem szabad a hub-ra dobni a felhasználót, mert ott nincs mit tennie.
 │                    └────────────────────────┘                │
 │                       480 lp széles kártya                   │
 │                                                              │
-│  bal alsó: verzió (type-caption, text-muted)                 │
+│  bal alsó: verzió       jobb alsó: ⚙ Beállítások           │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+- A lábléc jobb alsó sarkában **fogaskerék** gomb nyitja a Beállításokat
+  (36 × 36 lp, `surface-1` 88%, 1 lp border, `radius-md`). Első indításkor és
+  offline módban ez az egyetlen út a backend URL-hez és az offline
+  kapcsolóhoz, ezért a belépő képernyőn is kötelező.
 
 - A kártya **480 lp** széles, középen, függőlegesen is középen (a címsáv
   alatti területen). A `uiScale` (6.6) a kártyát is skálázza: 1600×950-nél
@@ -1032,10 +1057,32 @@ Az overlay egy oszlop, kártyákkal, sorrenddel:
 | Jelszó módosítása | a rendszer böngészőjében nyílik, nem a launcherben |
 | Hibajelentés | nincs megerősítés, de a beküldés előtt látszik, mi kerül elküldésre |
 
-- A modális ablak: 480 lp széles, `radius-lg`, `surface-1`, fejléc +
-  törzs + lábléc (Mégse / Megerősítés).
+- A modális ablak: 480 lp széles (a `uiScale`-lel skálázva), `radius-lg`,
+  `surface-1`, fejléc + törzs + lábléc (Mégse / Megerősítés).
 - A destruktív gomb `danger-fill`, nem `accent-fill`.
 - A modális alatt a hub + overlay kétszeresen sötétedik (scrim a scrimen).
+  Ezért a megerősítő nem `QDialog`, hanem a settings overlay gyermekeként élő
+  `ConfirmDialog`: így a téma és a `uiScale` érvényesül rajta, és a háttér
+  olvasható marad.
+- **Őrök (mindkét típusnál):**
+  - a "Törlés" / megerősítő gomb csak a begépelt szöveg **pontos, trim-elt**
+    egyezése után engedélyezett (kis/nagybetű számít);
+  - a gomb a megnyitás után késleltetve armol (3 s), közben élő
+    visszaszámláló látszik; a késleltetés végén a súgó sor megmarad, hogy a
+    kártya ne ugráljon a kurzor alatt ("A késleltetés letelt; írd be a kért
+    szöveget.", begépelés után "A megerősítés engedélyezett.");
+  - Esc és a kártyán kívüli kattintás megszakít (a biztonságos irány);
+  - a Tab/Shift+Tab a modálon belül marad (mező → Mégse → Megerősítés), a
+    fókusz nem szökik a scrim mögé; az Enter a mezőben csak akkor fogad el,
+    ha az őrök már engedik.
+- **Profil törlése** a helyi adatokat törli: mentett token, megjegyzett
+  felhasználónév, gyorsítótárazott skinek, státuszüzenet. A fiók a szerveren
+  megmarad, mert a backendnek nincs önkiszolgáló fióktörlő végpontja
+  (DECISION-016); ezt a törzs szövege is kimondja, és a webes felületre /
+  adminra irányít.
+- **Launcher törlése** két lépés: figyelmeztetés, majd `TÖRLÉS` begépelése
+  3 s arm késleltetéssel. Utána törli a `launcher.json`-t, a `launcher.log`-ot,
+  a `tokens/` és `skins/` mappát, majd kilép. A program mappáját nem törli.
 
 #### 7.3.5 Fejlesztői kártya
 

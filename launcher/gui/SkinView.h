@@ -42,6 +42,12 @@ public:
     void setWalking(bool walking);
     [[nodiscard]] bool isWalking() const;
 
+    // Design 6.7: with reduced motion the character parks (no walk cycle, no
+    // release inertia, no timed return); dragging still works because it is
+    // direct manipulation, but it never animates on its own.
+    void setReducedMotion(bool reduced);
+    [[nodiscard]] bool reducedMotion() const;
+
     // In-game style nametag painted above the head. Empty text clears it; the
     // tag follows the head yaw and never becomes a child widget, so the skin
     // stage stays a single painted surface.
@@ -152,6 +158,7 @@ private:
     float m_pitch = 0.0f;
     float m_phase = 0.0f;
     bool m_walking = true;
+    bool m_reducedMotion = false;
     qreal m_uiScale = 1.0;
 
     QString m_nameTag;

@@ -12,6 +12,28 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-08 (`feat/launcher-gui-motion-and-confirmations`, complete):**
+design 6.7 and 7.3.4 are implemented. New `core/SystemMotion` reads Windows'
+"Animation effects" switch (`SPI_GETCLIENTAREAANIMATION`);
+`SettingsStore::reducedMotion`/`reducedMotionSet` write `reduced_motion` only
+after an explicit choice, so an untouched install follows the OS at every start.
+`SkinView::setReducedMotion()` (forwarded by `SkinEditOverlay`) freezes the walk
+phase and drops inertia/spin/return; manual drag still works. New
+`gui/ConfirmDialog` is the in-window destructive modal: exact trimmed typed
+match, 3 s arm delay with a live countdown, Esc/outside-click cancel, Tab focus
+trap, theme + `uiScale` apply because it lives inside the settings overlay.
+"Profil törlése" removes local data only (token, remembered username, cached
+skins, status) and says the server account remains; the backend has no
+self-service deletion (DECISION-016). "Launcher törlése" is two steps (warning,
+then typed `TÖRLÉS`) and removes `launcher.json`, `launcher.log`, `tokens/` and
+`skins/` before quitting. `AuthView` now has a bottom-right settings gear, since
+offline/first-run players could not otherwise reach the backend URL or offline
+switch. `Theme` gained the confirm-dialog QSS, destructive button states and a
+full `QCheckBox` block (the native dark palette drew white label text on the
+light card). Verified on the real window at 1600x950 (dark + light), 960x540 and
+simulated 125/150/200% (`QT_SCALE_FACTOR`); true hardware DPI was not changed.
+CTest 36/36, `test_launcher_window` 34 cases.
+
 **Update 2026-12-08 (`feat/launcher-gui-polish`, complete):** the polish pass
 adds self-painted caption buttons in `gui/TitleBar` with a matching HTCLIENT
 hit-test (no native flash, no double click), a base `QPushButton` rule plus one

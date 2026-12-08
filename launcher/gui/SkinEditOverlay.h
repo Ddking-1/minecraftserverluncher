@@ -52,6 +52,12 @@ public:
     void setUiScale(qreal scale);
     [[nodiscard]] qreal uiScale() const;
 
+    // Design 6.7: the editor preview obeys the same reduced-motion setting as
+    // the hub, so a player who parked the character does not get a walking
+    // preview behind the modal.
+    void setReducedMotion(bool reduced);
+    [[nodiscard]] bool reducedMotion() const;
+
     void open();
     void close();
 

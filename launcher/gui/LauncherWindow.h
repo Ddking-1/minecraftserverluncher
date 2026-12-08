@@ -79,6 +79,12 @@ public:
     [[nodiscard]] Theme::Mode themeMode() const;
     void setThemeMode(Theme::Mode mode);
 
+    // Design 6.7: reduced motion. Until the player flips the Megjelenés switch
+    // the launcher follows the OS preference; an explicit choice is persisted
+    // in launcher.json and wins on the next start.
+    [[nodiscard]] bool isReducedMotion() const;
+    void setReducedMotion(bool reduced);
+
     // Damped responsive scale (design 6.6): 1.0 at the 1024x576 base size, then
     // a fraction (k = 0.42) of the window growth, clamped to [0.92, 1.45]. The
     // play button, the skin stage, the settings cards, the typography and the
@@ -152,6 +158,8 @@ private slots:
     void onOfflineModeToggled(bool offline);
     void onSkinEditorChanged(const QImage &image);
     void onLaunchSlow();
+    void onDeleteProfileClicked();
+    void onDeleteLauncherClicked();
 
 private:
     void buildUi();
@@ -166,6 +174,9 @@ private:
     void loadSettings();
     bool saveSettings();
     void applyTheme();
+    void applyReducedMotion();
+    void removeLocalProfileData();
+    void removeLauncherData();
     void updateAuthUi();
     void setBusy(bool busy);
     void attemptSessionRestore();
@@ -270,6 +281,7 @@ private:
     QPushButton *m_settingsCloseButton = nullptr;
     QPushButton *m_themeDarkButton = nullptr;
     QPushButton *m_themeLightButton = nullptr;
+    QCheckBox *m_reducedMotionCheck = nullptr;
     QSlider *m_ramSlider = nullptr;
     QLabel *m_ramValueLabel = nullptr;
     QLabel *m_ramInfoLabel = nullptr;
@@ -279,10 +291,12 @@ private:
     QPushButton *m_changePasswordButton = nullptr;
     QPushButton *m_openSkinEditorButton = nullptr;
     SkinPreviewWidget *m_skinPreview = nullptr;
+    QPushButton *m_deleteProfileButton = nullptr;
     QLabel *m_versionLabel = nullptr;
     QPushButton *m_checkUpdateButton = nullptr;
     QPushButton *m_crashButton = nullptr;
     QPushButton *m_openLogButton = nullptr;
+    QPushButton *m_deleteLauncherButton = nullptr;
     QCheckBox *m_offlineCheck = nullptr;
     QLabel *m_serverSettingsLabel = nullptr;
     QLabel *m_serverConfigLabel = nullptr;

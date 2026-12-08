@@ -108,6 +108,8 @@ bool load(const QString &path, Settings &out)
         obj.value(QStringLiteral("window_geometry")).toString().toLatin1());
     s.windowScreen = obj.value(QStringLiteral("window_screen")).toString();
     s.serverId = obj.value(QStringLiteral("server_id")).toString();
+    s.reducedMotionSet = obj.contains(QStringLiteral("reduced_motion"));
+    s.reducedMotion = obj.value(QStringLiteral("reduced_motion")).toBool(false);
 
     const QJsonArray args = obj.value(QStringLiteral("jvm_args")).toArray();
     for (const QJsonValue &v : args) {
@@ -140,6 +142,10 @@ bool save(const QString &path, const Settings &in)
                QString::fromLatin1(s.windowGeometry.toBase64()));
     obj.insert(QStringLiteral("window_screen"), s.windowScreen);
     obj.insert(QStringLiteral("server_id"), s.serverId);
+    // Only written once the player (or the OS default adopted at first start)
+    // has a concrete value; a missing key keeps following the OS preference.
+    if (s.reducedMotionSet)
+        obj.insert(QStringLiteral("reduced_motion"), s.reducedMotion);
 
     QJsonArray args;
     for (const QString &a : s.jvmArgs)

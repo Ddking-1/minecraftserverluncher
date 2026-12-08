@@ -235,8 +235,11 @@ add_executable(MinecraftLauncher
     gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
+    gui/ConfirmDialog.cpp
+    gui/ConfirmDialog.h
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
+    core/SystemMotion.cpp
     core/BaseInstance.cpp
     core/InstanceList.cpp
     core/InstancePersistence.cpp
@@ -552,12 +555,15 @@ add_executable(test_launcher_window
     gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
+    gui/ConfirmDialog.cpp
+    gui/ConfirmDialog.h
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
     core/SkinClient.cpp
     core/SkinSlotStore.cpp
     core/SettingsStore.cpp
     core/SystemMemory.cpp
+    core/SystemMotion.cpp
     core/FriendlyError.cpp
     core/PathDisplay.cpp
     auth/BackendAuthClient.cpp

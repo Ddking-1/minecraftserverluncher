@@ -207,11 +207,44 @@ void SkinView::setWalking(bool walking)
 
 bool SkinView::isWalking() const
 {
-    return m_walking;
+    // The stored flag is the caller's wish; reduced motion parks the character
+    // without losing that wish, so turning the switch back on resumes the walk.
+    return m_walking && !m_reducedMotion;
+}
+
+void SkinView::setReducedMotion(bool reduced)
+{
+    if (m_reducedMotion == reduced)
+        return;
+    m_reducedMotion = reduced;
+    if (m_reducedMotion) {
+        // Park the character: freeze the walk phase, drop any inertia and stop
+        // the idle return instead of easing it. m_walking keeps the caller's
+        // wish so the walk resumes when the switch goes back off.
+        m_yawVelocity = 0.0f;
+        m_pitchVelocity = 0.0f;
+        m_spinning = false;
+        m_spinSeconds = 0.0;
+        m_returning = false;
+        m_returnSeconds = 0.0;
+        m_idleSeconds = 0.0;
+    }
+    syncTimer();
+    update();
+}
+
+bool SkinView::reducedMotion() const
+{
+    return m_reducedMotion;
 }
 
 void SkinView::advanceAnimation(double seconds)
 {
+    // Reduced motion: no self-running animation at all. The manual drag is the
+    // only way the character moves.
+    if (m_reducedMotion)
+        return;
+
     const double cycle = seconds / kWalkCycleSeconds;
     m_phase += static_cast<float>(cycle * 2.0 * M_PI);
     if (m_phase > static_cast<float>(2.0 * M_PI))
@@ -322,6 +355,10 @@ void SkinView::setHoveredForTesting(bool hovered)
 
 bool SkinView::needsTimer() const
 {
+    // With reduced motion the widget never animates by itself, so it must not
+    // keep a 60 fps timer alive either.
+    if (m_reducedMotion)
+        return false;
     // A parked window must not spin: the timer only runs for a walk, a drag,
     // inertia or a pending idle return.
     return m_walking || m_dragging || m_spinning || m_returning || qAbs(m_yaw) > 0.0001f
@@ -433,8 +470,9 @@ void SkinView::mouseReleaseEvent(QMouseEvent *event)
             m_yawVelocity = 0.0f;
             m_pitchVelocity = 0.0f;
             m_spinning = false;
-        } else if (qAbs(m_yawVelocity) >= kSpinStopVelocity
-                   || qAbs(m_pitchVelocity) >= kSpinStopVelocity) {
+        } else if (!m_reducedMotion
+                   && (qAbs(m_yawVelocity) >= kSpinStopVelocity
+                       || qAbs(m_pitchVelocity) >= kSpinStopVelocity)) {
             m_spinning = true;
             m_spinSeconds = 0.0;
         } else {

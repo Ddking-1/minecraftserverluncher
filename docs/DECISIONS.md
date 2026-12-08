@@ -761,3 +761,67 @@ Affected files:
 Reversible: yes (the old shell remains in git history)
 
 Legal review required: no
+
+---
+
+## DECISION-016: Destructive settings actions stay local and the OS decides motion until the player chooses
+
+Date: 2026-12-08
+Status: ACCEPTED
+Task branch: `feat/launcher-gui-motion-and-confirmations`
+
+Context:
+The design (7.3.4) requires a confirmation modal for "Profil törlése" and a
+two-step one for "Launcher törlése". The backend exposes account endpoints
+(`/api/v1/account/me`, password, sessions) but **no self-service account
+deletion**, and only an admin route can delete a user. Design 6.7 also asks the
+launcher to respect the OS reduced-motion preference.
+
+Decision:
+- "Profil törlése" removes **local** profile data only: the DPAPI token, the
+  remembered username, the cached skin slots and the in-memory status/identity.
+  It never claims to delete the server-side account; the modal body states that
+  the account remains and points to the web UI or an admin. A server-side
+  deletion endpoint would be a separate, permission-checked backend feature, not
+  a launcher button.
+- "Launcher törlése" is two steps (warning, then typed `TÖRLÉS`). It removes
+  `launcher.json`, `launcher.log`, `tokens/` and `skins/`, then quits. It does
+  **not** delete the program directory or uninstall anything.
+- Confirmation is an in-window `ConfirmDialog` (scrim inside the settings
+  overlay), not a `QDialog`, so the theme and `uiScale` apply and the hub stays
+  visible behind two scrims. Guards: exact trimmed typed-text match, a 3 s arm
+  delay with a live countdown, Esc / outside-card click to cancel, and a focus
+  trap so Tab cannot reach the widgets behind the scrim.
+- Reduced motion: `launcher.json` stores `reduced_motion` only after an explicit
+  choice. While the key is absent the launcher follows Windows
+  (`SPI_GETCLIENTAREAANIMATION`) at every start, so changing the OS switch is
+  honoured without the player touching the launcher. The switch stops the skin
+  walk/inertia/return animation; manual dragging still works.
+
+Alternatives:
+- Hiding the profile button when logged out: rejected, the settings card would
+  change shape and the action would look like an account deletion.
+- A backend "delete me" call without an endpoint: rejected, it would silently
+  fail and mislead the player.
+- Persisting the OS-derived value on first run: rejected, it would freeze the
+  OS preference and later Windows changes would be ignored.
+- A `QDialog` with `Qt::FramelessWindowHint`: rejected, it would need its own
+  palette/scale plumbing and could not stack on the settings scrim.
+
+Consequences:
+- The profile modal must say "local" plainly; support must not promise account
+  deletion from the launcher until a backend endpoint exists.
+- `launcher_window` pins the persisted/OS-following behaviour, the parked skin
+  and the modal guards (typed match, arm delay, cancel paths, focus trap).
+- The launcher deletion flow ends the process; nothing restarts it.
+
+Affected files:
+`launcher/gui/ConfirmDialog.*`, `launcher/core/SystemMotion.*`,
+`launcher/gui/LauncherWindow.*`, `launcher/gui/SkinView.*`,
+`launcher/gui/SkinEditOverlay.*`, `launcher/core/SettingsStore.*`,
+`launcher/gui/AuthView.*`, `launcher/gui/Theme.cpp`,
+`launcher/tests/test_launcher_window.cpp`
+
+Reversible: yes
+
+Legal review required: no

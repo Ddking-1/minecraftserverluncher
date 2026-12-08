@@ -1,5 +1,28 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - Reduced motion and destructive confirmations (feat/launcher-gui-motion-and-confirmations)
+
+- New `core/SystemMotion` reads Windows' "Animation effects" switch; new
+  `gui/ConfirmDialog` is the in-window destructive modal (scrim on the settings
+  scrim, theme + `uiScale` apply).
+- `SettingsStore` persists `reduced_motion` only after an explicit choice, so
+  first start and untouched installs follow the OS at every start.
+- `SkinView`/`SkinEditOverlay` park the character under reduced motion (walk,
+  inertia, spin and return off; manual drag kept).
+- Settings gained a "Csökkentett mozgás" checkbox, "Profil törlése" (local data
+  only, DECISION-016) and "Launcher törlése" (two steps, typed `TÖRLÉS`).
+  Logout-while-launching uses the same modal instead of `QMessageBox`.
+- `AuthView` gained a bottom-right settings gear (`settingsRequested`) so the
+  backend URL / offline switch is reachable before sign-in.
+- Theme: confirm-dialog QSS, destructive button states and a full `QCheckBox`
+  block (the native dark palette drew white text on the light card).
+- Visual review of real windows: 1600x950 dark + light, 960x540 and simulated
+  125/150/200% scaling; fixed the invisible checkbox label, the card shrink at
+  the end of the arm delay and the native focus rectangle.
+- Tests: five new cases; `test_launcher_window` 34 cases, `ctest` 36/36.
+- Not verified: true hardware DPI/4K (needs Windows scaling), Go backend (no
+  local toolchain), real Explorer drag & drop.
+
 ## 2026-12-08 - GUI polish pass complete (feat/launcher-gui-polish)
 
 - TitleBar: the caption controls are one self-painted `WindowButton` class with

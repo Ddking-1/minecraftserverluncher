@@ -2,6 +2,7 @@
 #include "LauncherWindow.h"
 
 #include "AuthView.h"
+#include "ConfirmDialog.h"
 #include "HubBackdrop.h"
 #include "SkinEditOverlay.h"
 #include "SkinView.h"
@@ -16,6 +17,7 @@
 #include "core/SkinClient.h"
 #include "core/SkinSlotStore.h"
 #include "core/SystemMemory.h"
+#include "core/SystemMotion.h"
 #include "core/Version.h"
 #include "game/JavaDetector.h"
 #include "launch/LaunchTask.h"
@@ -170,6 +172,7 @@ void LauncherWindow::buildUi()
     connect(m_titleBar, &TitleBar::closeRequested, this, &QWidget::close);
     connect(m_authView, &AuthView::loginRequested, this, &LauncherWindow::onLoginRequested);
     connect(m_authView, &AuthView::registerRequested, this, &LauncherWindow::onRegisterRequested);
+    connect(m_authView, &AuthView::settingsRequested, this, [this]() { showSettings(true); });
     connect(m_playButton, &QPushButton::clicked, this, &LauncherWindow::onPlayClicked);
 
     showScreen(Screen::Auth);
@@ -491,6 +494,16 @@ void LauncherWindow::buildSettingsOverlay()
     themeRow->addWidget(m_themeLightButton);
     themeRow->addStretch(1);
     body->addLayout(themeRow);
+
+    // Design 6.7: the switch parks the character animation and the short
+    // transitions. Until the player touches it, the OS preference decides.
+    m_reducedMotionCheck = new QCheckBox(tr("Csökkentett mozgás"), appearance);
+    m_reducedMotionCheck->setObjectName(QStringLiteral("reducedMotionCheck"));
+    m_reducedMotionCheck->setCursor(Qt::PointingHandCursor);
+    m_reducedMotionCheck->setToolTip(
+        tr("Leállítja a karakter sétáló animációját, az elengedés utáni "
+           "tehetetlenséget és a késleltetett visszatérést."));
+    body->addWidget(m_reducedMotionCheck, 0, Qt::AlignLeft);
     contentLayout->addWidget(appearance);
 
     // 2. Performance.
@@ -535,13 +548,23 @@ void LauncherWindow::buildSettingsOverlay()
     m_changePasswordButton = new QPushButton(tr("Jelszó módosítása (web)"), account);
     m_changePasswordButton->setObjectName(QStringLiteral("changePasswordButton"));
     m_changePasswordButton->setProperty("secondary", true);
+    m_deleteProfileButton = new QPushButton(tr("Profil törlése"), account);
+    m_deleteProfileButton->setObjectName(QStringLiteral("deleteProfileButton"));
+    m_deleteProfileButton->setProperty("destructive", true);
+    m_deleteProfileButton->setCursor(Qt::PointingHandCursor);
+    m_deleteProfileButton->setToolTip(
+        tr("A helyi profil eltávolítása erről a gépről."));
     accountRow->addWidget(m_openSkinEditorButton);
     accountRow->addWidget(m_logoutButton);
     accountRow->addWidget(m_changePasswordButton);
     accountRow->addStretch(1);
+    auto *accountDangerRow = new QHBoxLayout();
+    accountDangerRow->addStretch(1);
+    accountDangerRow->addWidget(m_deleteProfileButton);
     body->addWidget(m_accountLabel);
     body->addWidget(m_skinPreview);
     body->addLayout(accountRow);
+    body->addLayout(accountDangerRow);
     contentLayout->addWidget(account);
 
     // 4. Launcher.
@@ -564,13 +587,23 @@ void LauncherWindow::buildSettingsOverlay()
     m_openLogButton = new QPushButton(tr("Napló megnyitása"), launcher);
     m_openLogButton->setObjectName(QStringLiteral("openLogButton"));
     m_openLogButton->setProperty("secondary", true);
+    m_deleteLauncherButton = new QPushButton(tr("Launcher törlése"), launcher);
+    m_deleteLauncherButton->setObjectName(QStringLiteral("deleteLauncherButton"));
+    m_deleteLauncherButton->setProperty("destructive", true);
+    m_deleteLauncherButton->setCursor(Qt::PointingHandCursor);
+    m_deleteLauncherButton->setToolTip(
+        tr("A launcher helyi adatainak törlése és kilépés."));
     launcherRow->addWidget(m_checkUpdateButton);
     launcherRow->addWidget(m_crashButton);
     launcherRow->addWidget(m_openLogButton);
     launcherRow->addStretch(1);
+    auto *launcherDangerRow = new QHBoxLayout();
+    launcherDangerRow->addStretch(1);
+    launcherDangerRow->addWidget(m_deleteLauncherButton);
     body->addWidget(m_versionLabel);
-    body->addWidget(m_offlineCheck);
+    body->addWidget(m_offlineCheck, 0, Qt::AlignLeft);
     body->addLayout(launcherRow);
+    body->addLayout(launcherDangerRow);
     contentLayout->addWidget(launcher);
 
     // 5. Server.
@@ -643,6 +676,12 @@ void LauncherWindow::buildSettingsOverlay()
     connect(m_skinPreview, &SkinPreviewWidget::skinUploadFinished,
             this, &LauncherWindow::onSkinUploadFinished);
     connect(m_offlineCheck, &QCheckBox::toggled, this, &LauncherWindow::onOfflineModeToggled);
+    connect(m_reducedMotionCheck, &QCheckBox::toggled, this,
+            [this](bool reduced) { setReducedMotion(reduced); });
+    connect(m_deleteProfileButton, &QPushButton::clicked, this,
+            &LauncherWindow::onDeleteProfileClicked);
+    connect(m_deleteLauncherButton, &QPushButton::clicked, this,
+            &LauncherWindow::onDeleteLauncherClicked);
 }
 
 void LauncherWindow::loadSettings()
@@ -654,6 +693,15 @@ void LauncherWindow::loadSettings()
     if (m_offlineCheck != nullptr) {
         QSignalBlocker blocker(m_offlineCheck);
         m_offlineCheck->setChecked(m_offline);
+    }
+
+    // The key is absent until the player makes a choice, so first start follows
+    // Windows' "Animation effects" switch without freezing that decision in.
+    if (!m_settings.reducedMotionSet)
+        m_settings.reducedMotion = SystemMotion::prefersReducedMotion();
+    if (m_reducedMotionCheck != nullptr) {
+        QSignalBlocker blocker(m_reducedMotionCheck);
+        m_reducedMotionCheck->setChecked(m_settings.reducedMotion);
     }
 
     const int allowed = SystemMemory::allowedMaxMb();
@@ -682,6 +730,7 @@ void LauncherWindow::loadSettings()
     if (!m_settings.username.isEmpty())
         m_authView->setRememberedIdentifier(m_settings.username);
 
+    applyReducedMotion();
     restoreWindowGeometry();
 }
 
@@ -744,6 +793,34 @@ void LauncherWindow::setThemeMode(Theme::Mode mode)
 Theme::Mode LauncherWindow::themeMode() const
 {
     return m_theme;
+}
+
+bool LauncherWindow::isReducedMotion() const
+{
+    return m_settings.reducedMotion;
+}
+
+void LauncherWindow::setReducedMotion(bool reduced)
+{
+    if (m_settings.reducedMotion == reduced && m_settings.reducedMotionSet)
+        return;
+    m_settings.reducedMotion = reduced;
+    m_settings.reducedMotionSet = true;
+    if (m_reducedMotionCheck != nullptr && m_reducedMotionCheck->isChecked() != reduced) {
+        QSignalBlocker blocker(m_reducedMotionCheck);
+        m_reducedMotionCheck->setChecked(reduced);
+    }
+    applyReducedMotion();
+    (void)saveSettings();
+}
+
+void LauncherWindow::applyReducedMotion()
+{
+    const bool reduced = m_settings.reducedMotion;
+    if (m_skinStage != nullptr)
+        m_skinStage->setReducedMotion(reduced);
+    if (m_skinEditor != nullptr)
+        m_skinEditor->setReducedMotion(reduced);
 }
 
 void LauncherWindow::showScreen(Screen screen)
@@ -882,6 +959,7 @@ void LauncherWindow::ensureSkinEditor()
     m_skinEditor->setSkinClient(m_skinClient);
     m_skinEditor->setSlotDirectory(skinSlotDirectory());
     m_skinEditor->setUiScale(m_uiScale);
+    m_skinEditor->setReducedMotion(m_settings.reducedMotion);
     connect(m_skinEditor, &SkinEditOverlay::skinChanged, this,
             &LauncherWindow::onSkinEditorChanged);
     connect(m_skinEditor, &SkinEditOverlay::closed, this, [this]() {
@@ -1016,6 +1094,10 @@ void LauncherWindow::updateAuthUi()
 
     if (m_logoutButton != nullptr)
         m_logoutButton->setEnabled(loggedIn && !m_busy);
+    if (m_deleteProfileButton != nullptr)
+        m_deleteProfileButton->setEnabled(loggedIn && !m_busy);
+    if (m_deleteLauncherButton != nullptr)
+        m_deleteLauncherButton->setEnabled(!m_busy);
     if (m_skinPreview != nullptr)
         m_skinPreview->setEnabled(loggedIn && !m_offline);
     if (m_skinEditor != nullptr)
@@ -1181,10 +1263,12 @@ void LauncherWindow::onRegisterRequested(const QString &displayName, const QStri
 void LauncherWindow::onLogoutClicked()
 {
     if (m_launching) {
-        const auto answer = QMessageBox::question(
-            this, tr("Kijelentkezés"),
-            tr("A játék fut. A kijelentkezés nem állítja le. Folytatod?"));
-        if (answer != QMessageBox::Yes)
+        QWidget *host = (m_overlay != nullptr && m_overlay->isVisible()) ? m_overlay : this;
+        const bool proceed = ConfirmDialog::ask(
+            host, tr("Kijelentkezés"),
+            tr("A játék fut. A kijelentkezés nem állítja le. Folytatod?"),
+            tr("Kijelentkezés"), QString(), 0, m_uiScale);
+        if (!proceed)
             return;
     }
     setBusy(true);
@@ -1199,6 +1283,105 @@ void LauncherWindow::onLogoutClicked()
         showSettings(false);
         updateAuthUi();
     });
+}
+
+void LauncherWindow::onDeleteProfileClicked()
+{
+    const AuthSessionPtr session =
+        m_sessions != nullptr ? m_sessions->currentSession() : AuthSessionPtr();
+    if (session == nullptr)
+        return;
+    const QString username = session->username;
+
+    // Design 7.3.4: the modal requires the exact username and arms after 3 s.
+    // The backend has no self-service account deletion endpoint (DECISION-016),
+    // so this removes the local profile only; the body says so plainly.
+    QWidget *host = (m_overlay != nullptr && m_overlay->isVisible()) ? m_overlay : this;
+    const bool proceed = ConfirmDialog::ask(
+        host, tr("Profil törlése"),
+        tr("Csak a helyi adatokat törli %1 profiljából: a mentett "
+           "bejelentkezést, a megjegyzett felhasználónevet és a gyorsítótárazott "
+           "skineket. A fiók a szerveren megmarad; annak törléséhez a webes "
+           "felület vagy egy admin szükséges.")
+            .arg(username),
+        tr("Törlés"), username, 3000, m_uiScale);
+    if (!proceed)
+        return;
+
+    removeLocalProfileData();
+}
+
+void LauncherWindow::onDeleteLauncherClicked()
+{
+    QWidget *host = (m_overlay != nullptr && m_overlay->isVisible()) ? m_overlay : this;
+
+    // Step 1: the scope, with no typed guard.
+    const bool understood = ConfirmDialog::ask(
+        host, tr("Launcher törlése"),
+        tr("Ez törli a launcher beállításait, a mentett bejelentkezéseket, a "
+           "gyorsítótárazott skineket és a naplófájlt erről a gépről, majd "
+           "bezárja a launchert. A program mappáját nem törli."),
+        tr("Tovább"), QString(), 0, m_uiScale);
+    if (!understood)
+        return;
+
+    // Step 2: typed confirmation, armed after 3 s.
+    const bool confirmed = ConfirmDialog::ask(
+        host, tr("Launcher törlése – megerősítés"),
+        tr("Írd be: TÖRLÉS. Ezután a helyi adatok visszaállíthatatlanul törlődnek."),
+        tr("Launcher törlése"), QStringLiteral("TÖRLÉS"), 3000, m_uiScale);
+    if (!confirmed)
+        return;
+
+    removeLauncherData();
+}
+
+void LauncherWindow::removeLocalProfileData()
+{
+    const AuthSessionPtr session =
+        m_sessions != nullptr ? m_sessions->currentSession() : AuthSessionPtr();
+    const QString username = session != nullptr ? session->username : m_settings.username;
+
+    setBusy(true);
+    if (m_sessions != nullptr) {
+        // Ends the session (server call best effort) and drops the stored token.
+        m_sessions->logout([this](bool, const QString &) {
+            setBusy(false);
+            updateAuthUi();
+        });
+    }
+    if (!username.isEmpty() && m_tokenStorage != nullptr)
+        m_tokenStorage->remove(username);
+    QDir(skinSlotDirectory()).removeRecursively();
+
+    m_settings.username.clear();
+    m_displayName.clear();
+    m_admin = false;
+    (void)saveSettings();
+
+    m_skinImage = QImage();
+    if (m_skinStage != nullptr)
+        m_skinStage->setSkinImage(QImage());
+    if (m_skinEditor != nullptr)
+        m_skinEditor->setCurrentSkin(QImage());
+    m_authView->setRememberedIdentifier(QString());
+
+    showSettings(false);
+    updateAuthUi();
+    showStatus(tr("A helyi profil törölve."));
+}
+
+void LauncherWindow::removeLauncherData()
+{
+    const QString dataDir = appDataDirectory();
+    // Settings and the log are files; tokens and cached skins are directories.
+    (void)QFile::remove(m_settingsPath);
+    (void)QFile::remove(dataDir + QStringLiteral("/launcher.log"));
+    QDir(dataDir + QStringLiteral("/tokens")).removeRecursively();
+    QDir(skinSlotDirectory()).removeRecursively();
+
+    qInfo() << "launcher local data removed at the player's request";
+    QCoreApplication::quit();
 }
 
 void LauncherWindow::onSaveBackendUrl()

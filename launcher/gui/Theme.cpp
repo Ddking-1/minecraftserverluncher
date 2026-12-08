@@ -315,6 +315,35 @@ QLineEdit:disabled {
     color: %10;
     background-color: %11;
 }
+QCheckBox {
+    color: %1;
+    font-size: 13px;
+    spacing: 8px;
+    padding: 2px 4px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    outline: none;
+}
+QCheckBox:focus {
+    border-color: %9;
+}
+QCheckBox:disabled {
+    color: %10;
+}
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid %8;
+    border-radius: 4px;
+    background-color: %7;
+}
+QCheckBox::indicator:hover {
+    border-color: %9;
+}
+QCheckBox::indicator:checked {
+    background-color: %9;
+    border-color: %9;
+}
 QPushButton[primary="true"] {
     background-color: %9;
     color: %12;
@@ -620,6 +649,50 @@ QSlider::handle:horizontal {
     margin: -6px 0;
     border-radius: 7px;
     background-color: %1;
+}
+QWidget#confirmDialog {
+    background-color: %19;
+}
+QFrame#confirmCard {
+    background-color: %21;
+    border: 1px solid %3;
+    border-radius: 14px;
+}
+QLabel#confirmTitle {
+    font-size: 18px;
+    font-weight: 600;
+    color: %1;
+}
+QLabel#confirmBody {
+    font-size: 13px;
+    color: %4;
+}
+QLabel#confirmHint {
+    font-size: 12px;
+    color: %5;
+}
+QPushButton[destructive="true"] {
+    background-color: %20;
+    color: %12;
+    border: 1px solid %20;
+    border-radius: 6px;
+    padding: 6px 14px;
+    min-height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton[destructive="true"]:hover {
+    border-color: %6;
+}
+QPushButton[destructive="true"]:pressed {
+    background-color: %6;
+    color: %18;
+    border-color: %6;
+}
+QPushButton[destructive="true"]:disabled {
+    background-color: %7;
+    color: %10;
+    border-color: %3;
 }
 QMenu {
     background-color: %2;

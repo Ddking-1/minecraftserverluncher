@@ -164,6 +164,10 @@ Fixed after the review:
    travel with the request, shows the launch log it appends, and lets the user
    leave the log out entirely. Covered by `launcher_window`.
 
-Still open: reduced motion (Qt 6.6 exposes no portable preference), the news
-and status data sources above, and the destructive-action modals of 7.3.4.
+Still open: the news and status data sources above. Reduced motion and the
+destructive-action modals of 7.3.4 are built on
+`feat/launcher-gui-motion-and-confirmations` (`core/SystemMotion`,
+`gui/ConfirmDialog`; DECISION-016). Qt 6.6 has no portable preference, so the
+launcher reads `SPI_GETCLIENTAREAANIMATION` and follows it until the player
+flips the new Megjelenés switch.
 
