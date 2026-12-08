@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Hub from the server config, real skin texturing, launch phases (2026-12-08, branch `feat/launcher-gui-foundation`)
+
+- The hub is driven by `GET /api/v1/launcher/config`: server list and selector
+  (persisted `serverId`), banner image with the tier heights and right-edge
+  crop, background with cover fill, 0-24 lp blur, scrim floor and vignette
+  (`gui/HubBackdrop`), four links plus a "…" overflow, validated
+  `accent_fill`/`on_accent` override, per-server play label, and the
+  `min_launcher_version` gate. A server without an image falls back to
+  `bg-base`; nothing is invented.
+- `gui/SkinView` now textures every face with the vanilla UV table for 64x64
+  and legacy 64x32 skins (mirrored left limbs), keeps nearest-neighbour
+  sampling, adds a hover hairline, 0.35 deg/lp drag, a 3 lp click threshold and
+  the 3 s idle + 1.2 s smoothstep return.
+- New `gui/SkinEditOverlay` (7.2.5) and `core/SkinSlotStore`: local PNG
+  validation (64x64/64x32, 100 KB), upload, `POST /skin-files/{id}/active`,
+  five SHA-256-addressed slots with atomic writes and eviction. The overlay
+  states that a new skin waits for server approval.
+- The 8.4 phase machine: `JÁTÉK INDÍTÁSA` / `Ellenőrzés…` / `JÁTÉK FUT` /
+  `ÚJRAPRÓBÁLÁS` on a stable-size button, a 2 lp indeterminate bar under it and
+  the "Ez tovább tart a szokásosnál." hint after 8 s. No percentages are faked.
+- Offline mode got its settings switch; it gates login, launching and skin
+  upload, and persists.
+- Fix: a successful launch no longer destroys the `LaunchTask`. Its `QProcess`
+  destructor terminated the game as soon as the pipeline reported success.
+  A clean exit now arrives as `LaunchTask::gameStopped()` and returns the
+  button to idle; `detachRunningProcess()` on close lets the game keep running.
+- Fix (7.3.4): the crash report dialog names the exact host name and OS string
+  that are sent, shows the appended launch log, and offers a "A napló csatolása"
+  switch that removes the log from the payload.
+- Backend: the config sanitizer no longer drops the link `new` flag or
+  `background.vignette`, and the play label is truncated on a rune boundary
+  instead of a byte offset.
+- New `test_skin_slots`; `launcher_window` grew to 23 cases (click vs drag, idle
+  return, front/back texture, overlay layering, cached slots, offline mode,
+  phase labels, crash disclosure). 36/36 CTest targets green.
+
 ### Launcher hub, settings overlay and the new shell (2026-12-08, branch `feat/launcher-gui-foundation`)
 
 - New `gui/LauncherWindow` replaces `MainWindow` as the product window: one

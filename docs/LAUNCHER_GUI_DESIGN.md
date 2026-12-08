@@ -29,6 +29,16 @@ Kész: a hub (7.2), a beállítás-overlay (7.3), a token-stylesheet, a régi
 oldalak törlése, a natív keret nélküli címsáv (5.2) és a 3D skin (7.2.4,
 `gui/SkinView`: QPainter-rel vetített, sétáló, forgatható karakter).
 
+**Frissítés (Package A + B, ugyanaznap):** a hub már a szerverkonfigurációból
+épül (banner, háttér blur/scrim/vignette, témaszín, linksor, szerverváltó,
+`min_launcher_version` kapu), a karakter pedig valódi per-face textúrázást kap
+(64x64 és örökölt 64x32, vanilla UV-táblával), 3 s tétlenség után 1,2 s alatt
+tér vissza, kattintásra skin-szerkesztőt nyit (7.2.5, öt helyi foglalat). A
+8.4 fázisgép kész: `JÁTÉK INDÍTÁSA` / `Ellenőrzés…` / `JÁTÉK FUT` /
+`ÚJRAPRÓBÁLÁS`, 2 lp meghatározatlan sávval és 8 s utáni türelmi szöveggel.
+A crash-jelentés a 7.3.4 szerint küldés előtt felsorolja, mi megy el, és a
+napló kikapcsolható.
+
 > **Forrás:** a felhasználó és az előző tervező asszisztens közötti beszélgetés,
 > időrendben feldolgozva. Minden későbbi felhasználói mondat felülírja a
 > korábbit; ahol ez megtörtént, a dokumentum külön jelzi.

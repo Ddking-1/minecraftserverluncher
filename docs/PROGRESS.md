@@ -1,5 +1,38 @@
 ﻿# PROGRESS
 
+## 2026-12-08 - Hub data, real skins and the launch state machine (feat/launcher-gui-foundation)
+
+- Package A (hub from the server config): `GET /api/v1/launcher/config` is
+  fetched and parsed through `gui/ServerConfig`, with a persisted server choice
+  (`Settings::serverId`). `gui/HubBackdrop` draws the banner/background as a
+  cover fill, an optional 0-24 lp downscale blur, a scrim floor and a vignette,
+  and stays mouse-transparent. Banner images use the tier heights with a
+  right-edge crop; links are capped at four plus a "…" overflow; only the
+  `accent_fill`/`on_accent` pair may be overridden and only at >= 4.5:1;
+  `min_launcher_version` replaces the play button with the update gate.
+- Package B (skins and phases): `gui/SkinView` maps the vanilla per-face UVs
+  for 64x64 and mirrored legacy 64x32 skins, adds the hover hairline, 0.35
+  deg/lp drag, a 3 lp click threshold, and the 3 s idle + 1.2 s smoothstep
+  return (7.2.4). New `gui/SkinEditOverlay` (7.2.5): local PNG validation,
+  upload, set-active, a five-slot local shelf, honest approval wording, and the
+  same scrim/card/Esc pattern as settings. New `core/SkinSlotStore`: SHA-256
+  content addressing, newest-first index, atomic PNG-then-index writes and
+  eviction. `SkinClient::setActiveSkin` posts the activation. `LauncherWindow`
+  adds the offline switch, the startup slot load and the 8.4 phase machine
+  (`JÁTÉK INDÍTÁSA` / `Ellenőrzés…` / `JÁTÉK FUT` / `ÚJRAPRÓBÁLÁS`, 2 lp
+  indeterminate bar, 8 s hint, stable button size).
+- Review fixes: the launch task is no longer destroyed on success (its
+  `QProcess` destructor killed the game); a clean exit returns the button to
+  idle through `LaunchTask::gameStopped()`, and closing the launcher calls
+  `detachRunningProcess()` so the game survives (8.4). The crash dialog now
+  lists the exact host name, OS, message and appended launch log before
+  sending, and can leave the log out (7.3.4).
+- Backend: the config sanitizer keeps the link `new` flag and
+  `background.vignette`, and truncates the play label on a rune boundary.
+- Checks: build warning-free, `ctest` 36/36 (`launcher_window` 23 cases,
+  `launcher_gui` 19, new `skin_slots`). Go tests added but not run locally (no
+  Go toolchain); `backend.yml`/`linux-ci.yml` run them.
+
 ## 2026-12-08 - Hub, settings overlay and the new shell (feat/launcher-gui-foundation)
 
 - `gui/LauncherWindow` is the running application window now: auth screen,

@@ -1,4 +1,40 @@
-## 2026-12-08 - New shell, hub and settings overlay (feat/launcher-gui-foundation)
+## 2026-12-08 - Hub + skins + launch states complete (feat/launcher-gui-foundation)
+
+Status: the hub is data-driven and the skin surface is finished; the GUI work
+in `docs/LAUNCHER_GUI_PLAN.md` is closed apart from the two features that have
+no honest data source.
+
+What exists now:
+- Package A: config fetch/apply (`gui/ServerConfig`), `gui/HubBackdrop`
+  (cover fill, blur, scrim floor, vignette), banner image with tier heights,
+  multi-server selector with persisted `serverId`, four links plus overflow,
+  validated accent override, server play label, `min_launcher_version` gate,
+  settings server card.
+- Package B: `gui/SkinView` per-face vanilla UV texturing (64x64 and legacy
+  64x32, mirrored left limbs), hover hairline, 0.35 deg/lp drag, click-vs-drag,
+  3 s idle + 1.2 s smoothstep return; `gui/SkinEditOverlay` and
+  `core/SkinSlotStore` (five content-addressed slots); `SkinClient::setActiveSkin`;
+  offline switch; the 8.4 phase machine with a 2 lp indeterminate bar.
+- Launch correctness: the task survives a successful start (a destroyed
+  `QProcess` kills its child), `gameStopped()` returns the button to idle, and
+  `detachRunningProcess()` lets the launcher exit without stopping the game.
+- Privacy: the crash dialog enumerates host name, OS, message and the appended
+  launch log, and the log can be left out (7.3.4).
+- Suites: `launcher_gui` 19, `launcher_window` 23, `skin_slots` 5; 36 CTest
+  targets all green.
+
+Known gaps:
+- `GET /api/v1/news` is a stub and there is no server-status endpoint; both rail
+  cards stay neutral. Reduced motion is not implemented (Qt 6.6 has no portable
+  preference). The destructive-action modals of 7.3.4 are not built yet.
+- Go tests for the sanitizer changes could not run locally (no Go toolchain).
+
+Decision state: unchanged; Q6-Q10 remain open and non-blocking.
+
+Next step: the 7.3.4 destructive modals (profile deletion, launcher deletion)
+or a real news/status data source, whichever the owner prioritises.
+
+## 2026-12-08 - New shell, hub and settings overlay (superseded)
 
 Status: the window is replaced. `gui/LauncherWindow` is the product shell:
 `AuthView` as the only entry screen, the hub composition (7.2), settings as an

@@ -1,6 +1,7 @@
 # Launcher GUI – completion plan
 
-Status: active work plan for the hub and its states.
+Status: implemented; the gap table below is kept as the historical plan and the
+resolutions are recorded in "Review of the delivered work" at the end.
 Spec: `docs/LAUNCHER_GUI_DESIGN.md` (7.2, 7.3, 8.4, 10.2, 11.3).
 Branch: `feat/launcher-gui-foundation`.
 
@@ -16,6 +17,12 @@ Branch: `feat/launcher-gui-foundation`.
 - `ServerConfig` parser for `GET /api/v1/launcher/config` (unused by the window).
 - Painter-based `SkinView`: walking cycle, drag rotation, palette sampling.
 - 35 CTest suites green on the local Qt 6.6.3/MinGW build.
+
+## Outcome
+
+All fourteen gaps are closed except the two that have no honest data source
+(news and server status, rows 13-14). Both cards stay in their neutral state.
+The suite count is now 36; `launcher_window` has 23 cases, `launcher_gui` 19.
 
 ## Gaps that block "fully working"
 
@@ -134,11 +141,6 @@ machine; `backend.yml` and `linux-ci.yml` run `go test ./...` on push):
 
 Open findings, not fixed in this package:
 
-- 7.3.4 requires that a crash report shows what is sent before sending it. The
-  dialog shows the log text, but the machine name, the OS string and the fact
-  that the launch log is appended are not listed anywhere; the user cannot
-  exclude the log. `CrashReportDialog` is free to change; the payload assembly
-  in `LauncherWindow` belongs to Package B's file and is handled after it lands.
 - `GET /api/v1/news` is a hardcoded stub, so the rail card repeats fixed
   content. It must not be presented as live news.
 - There is no server status/player-count endpoint; the status card stays in the
@@ -146,4 +148,22 @@ Open findings, not fixed in this package:
 - If Windows DPAPI is unavailable, `TokenStorage` falls back to a plaintext
   token file without telling the user (`docs/AUTH.md` documents it). Refusing to
   persist would be safer but is a product decision, not a silent change.
+
+## Review of the delivered work (same day)
+
+Fixed after the review:
+
+4. **The game was killed right after it started.** `LauncherWindow` destroyed
+   the `LaunchTask` on `succeeded()`, which destroys the step's `QProcess`; the
+   Qt destructor terminates its child. The task now stays alive while the game
+   runs, a clean exit comes back as `LaunchTask::gameStopped()` (button returns
+   to `JÁTÉK INDÍTÁSA`), and `closeEvent` calls `detachRunningProcess()` so
+   quitting the launcher leaves the game running (8.4). Covered by
+   `game_exit_diagnostics`.
+5. **7.3.4:** the crash dialog now names the exact host name and OS string that
+   travel with the request, shows the launch log it appends, and lets the user
+   leave the log out entirely. Covered by `launcher_window`.
+
+Still open: reduced motion (Qt 6.6 exposes no portable preference), the news
+and status data sources above, and the destructive-action modals of 7.3.4.
 

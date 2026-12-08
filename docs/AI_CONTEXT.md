@@ -12,6 +12,22 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-08 (`feat/launcher-gui-foundation`):** the GUI plan is
+implemented. The hub comes from `GET /api/v1/launcher/config` (server list,
+banner, background with blur/scrim/vignette, accent pair, play label, links,
+`min_launcher_version`), `gui/SkinView` textures the character with the vanilla
+per-face UVs (64x64 and legacy 64x32) and handles drag/click/idle return, and
+`gui/SkinEditOverlay` + `core/SkinSlotStore` provide the account card with five
+local slots (the backend still owns the active skin and the approval workflow).
+Launch phases follow 8.4 with a 2 lp indeterminate bar. The launch task must
+stay alive while the game runs: destroying it destroys its `QProcess`, and the
+Qt destructor kills the child. `LauncherWindow::closeEvent` detaches the process
+so closing the launcher does not stop the game. The crash dialog lists host
+name, OS, message and the appended launch log, and the log can be omitted.
+CTest is 36/36. Still open: a real news source, a server-status endpoint, the
+7.3.4 destructive modals, reduced motion, and the Go tests for the sanitizer
+fixes (no local Go toolchain; CI runs them).
+
 ## Launch path (task branch `fix/launch-command-reconstruction`, 2026-12-06)
 
 The assembled Minecraft 1.21.11 command line is now runnable, verified by
