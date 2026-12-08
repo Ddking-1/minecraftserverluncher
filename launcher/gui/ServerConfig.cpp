@@ -71,6 +71,18 @@ bool versionAtLeast(const QString &version, const QString &minimum)
     return true;
 }
 
+bool requiresUpdate(const Server &server, const QString &runningVersion)
+{
+    return !versionAtLeast(runningVersion, server.minLauncherVersion);
+}
+
+int effectiveScrimAlpha(int requestedPercent, int themeScrimAlpha)
+{
+    const int percent = qBound(0, requestedPercent, 100);
+    const int requested = (percent * 255 + 50) / 100;
+    return qBound(0, qMax(requested, qBound(0, themeScrimAlpha, 255)), 255);
+}
+
 ParseResult parse(const QByteArray &payload, const QString &runningVersion)
 {
     ParseResult result;
@@ -121,6 +133,8 @@ ParseResult parse(const QByteArray &payload, const QString &runningVersion)
         server.background.blur = qBound(0, blur, 24);
         const int scrim = background.value(QStringLiteral("scrim")).toInt(kDefaultScrim);
         server.background.scrim = qBound(0, scrim, 100);
+        server.background.vignette =
+            background.value(QStringLiteral("vignette")).toBool(false);
 
         const QJsonObject theme = object.value(QStringLiteral("theme")).toObject();
         const QString accentFill = trimmedString(theme.value(QStringLiteral("accent_fill")));
@@ -151,6 +165,7 @@ ParseResult parse(const QByteArray &payload, const QString &runningVersion)
             link.label = trimmedString(linkObject.value(QStringLiteral("label")));
             link.icon = trimmedString(linkObject.value(QStringLiteral("icon")));
             link.url = trimmedString(linkObject.value(QStringLiteral("url")));
+            link.isNew = linkObject.value(QStringLiteral("new")).toBool(false);
             if (link.id.isEmpty() || link.label.isEmpty() || !isSafeUrl(link.url))
                 continue;
             server.links.append(link);

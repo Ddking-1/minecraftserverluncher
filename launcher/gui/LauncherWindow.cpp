@@ -2,6 +2,7 @@
 #include "LauncherWindow.h"
 
 #include "AuthView.h"
+#include "HubBackdrop.h"
 #include "SkinView.h"
 #include "TitleBar.h"
 #include "WindowGeometry.h"
@@ -47,6 +48,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -97,6 +99,7 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     , m_sessions(new SessionManager(m_authClient, m_tokenStorage.get(), this))
     , m_javaResolver([] { return JavaDetector::detectJava24(); })
 {
+    m_assetManager = new QNetworkAccessManager(this);
     // Frameless, but with the native resize frame kept (spec 5.1, route B):
     // the window manager still owns resize, snap and animations, the client
     // area covers the whole window, and this window draws its own title bar.
@@ -110,6 +113,7 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     updateAuthUi();
     attemptSessionRestore();
     refreshHub();
+    fetchLauncherConfig();
 }
 
 LauncherWindow::~LauncherWindow() = default;
@@ -165,14 +169,37 @@ QWidget *LauncherWindow::buildHub()
     auto *hub = new QWidget(this);
     hub->setObjectName(QStringLiteral("hub"));
 
+    // Full-bleed background layer; the grid sits on top of it.
+    m_backdrop = new HubBackdrop(hub);
+    m_backdrop->setGeometry(hub->rect());
+    connect(m_backdrop, &HubBackdrop::loadFailed, this,
+            [this](const QString &) { updateServerSettingsCard(); });
+
     auto *grid = new QGridLayout(hub);
     grid->setContentsMargins(24, 16, 24, 24);
     grid->setHorizontalSpacing(16);
     grid->setVerticalSpacing(8);
 
-    m_bannerLabel = new QLabel(tr("Minecraft"), hub);
+    auto *bannerBox = new QWidget(hub);
+    bannerBox->setObjectName(QStringLiteral("hubBannerBox"));
+    bannerBox->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
+    auto *bannerLayout = new QVBoxLayout(bannerBox);
+    bannerLayout->setContentsMargins(0, 0, 0, 0);
+    bannerLayout->setSpacing(0);
+
+    m_bannerLabel = new QLabel(tr("Minecraft"), bannerBox);
     m_bannerLabel->setObjectName(QStringLiteral("hubBanner"));
+    m_bannerLabel->setTextFormat(Qt::PlainText);
     m_bannerLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
+
+    // Image banner from the server config; the text label is the fallback.
+    m_bannerImageLabel = new QLabel(bannerBox);
+    m_bannerImageLabel->setObjectName(QStringLiteral("hubBannerImage"));
+    m_bannerImageLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
+    m_bannerImageLabel->setScaledContents(false);
+    m_bannerImageLabel->hide();
+    bannerLayout->addWidget(m_bannerLabel);
+    bannerLayout->addWidget(m_bannerImageLabel);
 
     m_extraButtonsRow = new QWidget(hub);
     m_extraButtonsRow->setObjectName(QStringLiteral("hubExtraButtons"));
@@ -191,6 +218,7 @@ QWidget *LauncherWindow::buildHub()
 
     m_serverDetailLabel = new QLabel(hub);
     m_serverDetailLabel->setObjectName(QStringLiteral("serverDetailLabel"));
+    m_serverDetailLabel->setTextFormat(Qt::PlainText);
     m_serverDetailLabel->setWordWrap(true);
 
     // Bottom-left: the player. The 3D viewer replaces the placeholder; the
@@ -290,7 +318,35 @@ QWidget *LauncherWindow::buildHub()
     m_settingsButton->setCursor(Qt::PointingHandCursor);
     m_settingsButton->setFixedSize(36, 36);
 
-    grid->addWidget(m_bannerLabel, 0, 0, Qt::AlignLeft | Qt::AlignTop);
+    // A dedicated state instead of the hub when the server needs a newer
+    // launcher (design 10.2). It covers the grid and only offers "Frissítés".
+    m_updateGate = new QWidget(hub);
+    m_updateGate->setObjectName(QStringLiteral("updateGate"));
+    m_updateGate->setAttribute(Qt::WA_StyledBackground, true);
+    auto *gateLayout = new QVBoxLayout(m_updateGate);
+    gateLayout->setContentsMargins(48, 48, 48, 48);
+    gateLayout->setSpacing(12);
+    gateLayout->setAlignment(Qt::AlignCenter);
+    auto *gateTitle = new QLabel(tr("Frissítés szükséges"), m_updateGate);
+    gateTitle->setObjectName(QStringLiteral("updateGateTitle"));
+    gateTitle->setAlignment(Qt::AlignCenter);
+    m_updateGateBody = new QLabel(m_updateGate);
+    m_updateGateBody->setObjectName(QStringLiteral("updateGateBody"));
+    m_updateGateBody->setTextFormat(Qt::PlainText);
+    m_updateGateBody->setWordWrap(true);
+    m_updateGateBody->setMaximumWidth(460);
+    m_updateGateBody->setAlignment(Qt::AlignCenter);
+    m_updateGateButton = new QPushButton(tr("Frissítés"), m_updateGate);
+    m_updateGateButton->setObjectName(QStringLiteral("updateGateButton"));
+    m_updateGateButton->setProperty("primary", true);
+    m_updateGateButton->setCursor(Qt::PointingHandCursor);
+    m_updateGateButton->setMinimumWidth(160);
+    gateLayout->addWidget(gateTitle);
+    gateLayout->addWidget(m_updateGateBody);
+    gateLayout->addWidget(m_updateGateButton, 0, Qt::AlignHCenter);
+    m_updateGate->hide();
+
+    grid->addWidget(bannerBox, 0, 0, Qt::AlignLeft | Qt::AlignTop);
     grid->addWidget(m_extraButtonsRow, 0, 1, Qt::AlignRight | Qt::AlignTop);
     grid->addWidget(m_settingsButton, 0, 2, Qt::AlignRight | Qt::AlignTop);
     grid->addWidget(m_serverButton, 1, 0, Qt::AlignLeft);
@@ -310,6 +366,9 @@ QWidget *LauncherWindow::buildHub()
     connect(m_skinEditButton, &QPushButton::clicked, this, [this]() { showSettings(true); });
     connect(m_serverMenu, &QMenu::aboutToShow, this, [this]() { populateServerMenu(); });
     connect(newsButton, &QPushButton::clicked, this, &LauncherWindow::onNewsClicked);
+    connect(m_updateGateButton, &QPushButton::clicked, this,
+            &LauncherWindow::updateCheckRequested);
+    m_backdrop->lower();
     return hub;
 }
 
@@ -465,8 +524,24 @@ void LauncherWindow::buildSettingsOverlay()
     QWidget *server = makeSettingsCard(tr("Szerver"), &body, content);
     m_serverSettingsLabel = new QLabel(server);
     m_serverSettingsLabel->setObjectName(QStringLiteral("serverSettingsLabel"));
+    m_serverSettingsLabel->setTextFormat(Qt::PlainText);
     m_serverSettingsLabel->setWordWrap(true);
+    m_serverConfigLabel = new QLabel(server);
+    m_serverConfigLabel->setObjectName(QStringLiteral("serverConfigLabel"));
+    m_serverConfigLabel->setTextFormat(Qt::PlainText);
+    m_serverConfigLabel->setWordWrap(true);
+    m_serverLinksLabel = new QLabel(server);
+    m_serverLinksLabel->setObjectName(QStringLiteral("serverLinksLabel"));
+    m_serverLinksLabel->setTextFormat(Qt::PlainText);
+    m_serverLinksLabel->setWordWrap(true);
+    m_backgroundErrorLabel = new QLabel(tr("A szerver háttere nem tölthető be."), server);
+    m_backgroundErrorLabel->setObjectName(QStringLiteral("backgroundErrorLabel"));
+    m_backgroundErrorLabel->setWordWrap(true);
+    m_backgroundErrorLabel->hide();
     body->addWidget(m_serverSettingsLabel);
+    body->addWidget(m_serverConfigLabel);
+    body->addWidget(m_serverLinksLabel);
+    body->addWidget(m_backgroundErrorLabel);
     contentLayout->addWidget(server);
 
     // 6. Developer (alpha).
@@ -560,13 +635,27 @@ bool LauncherWindow::saveSettings()
 
 void LauncherWindow::applyTheme()
 {
-    setStyleSheet(Theme::styleSheet(m_theme));
+    // A server accent is a layer on top of the base theme and only survives the
+    // 4.5:1 check; otherwise the token palette is used unchanged.
+    const ServerConfig::Server *server = activeServer();
+    QColor accentFill;
+    QColor onAccent;
+    if (server != nullptr) {
+        accentFill = QColor(server->accentFill);
+        onAccent = QColor(server->onAccent);
+    }
+    const Theme::Palette palette =
+        Theme::paletteWithAccent(m_theme, accentFill, onAccent, nullptr);
+    setStyleSheet(Theme::styleSheet(palette));
     if (m_authView != nullptr)
         m_authView->setThemeMode(m_theme);
+    if (m_backdrop != nullptr)
+        m_backdrop->setMode(m_theme);
     if (m_themeDarkButton != nullptr) {
         m_themeDarkButton->setChecked(m_theme == Theme::Mode::Dark);
         m_themeLightButton->setChecked(m_theme == Theme::Mode::Light);
     }
+    refreshHub();
     update();
 }
 
@@ -711,11 +800,7 @@ void LauncherWindow::updateAuthUi()
             ? tr("Backend: %1").arg(m_authClient->backendUrl())
             : tr("Nincs beállított backend URL. Állítsd be a fejlesztői kártyán."));
     }
-    if (m_serverSettingsLabel != nullptr) {
-        m_serverSettingsLabel->setText(hasBackend
-            ? tr("Aktív szerver: %1").arg(m_authClient->backendUrl())
-            : tr("Nincs szerver konfiguráció. A szerverlista a backendről érkezik."));
-    }
+    updateServerSettingsCard();
 
     // The admin card exists only for an account with admin.access; a normal
     // player must not even see a disabled row.
@@ -820,6 +905,7 @@ void LauncherWindow::onLoginRequested(const QString &identifier, const QString &
                           m_displayName.clear();
                           m_admin = false;
                           updateAuthUi();
+                          fetchLauncherConfig();
                       });
 }
 
@@ -897,6 +983,7 @@ void LauncherWindow::onSaveBackendUrl()
     (void)saveSettings();
     showStatus(tr("Backend URL mentve: %1").arg(m_settings.backendUrl));
     updateAuthUi();
+    fetchLauncherConfig();
 }
 
 void LauncherWindow::onRamSliderChanged(int value)
@@ -1038,6 +1125,15 @@ void LauncherWindow::showUpdateCheckFailed(const QString &reason)
 void LauncherWindow::populateServerMenu()
 {
     m_serverMenu->clear();
+    if (m_configLoaded && !m_servers.isEmpty()) {
+        for (int i = 0; i < m_servers.size(); ++i) {
+            QAction *action = m_serverMenu->addAction(m_servers.at(i).displayName);
+            action->setCheckable(true);
+            action->setChecked(i == m_activeServer);
+            connect(action, &QAction::triggered, this, [this, i]() { selectServer(i); });
+        }
+        return;
+    }
     if (m_instanceList == nullptr)
         return;
     for (int i = 0; i < m_instanceList->count(); ++i) {
@@ -1056,20 +1152,427 @@ void LauncherWindow::populateServerMenu()
 void LauncherWindow::refreshHub()
 {
     const BaseInstance *instance = selectedInstance();
-    m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("Minecraft"));
+    const ServerConfig::Server *server = activeServer();
 
-    const int count = m_instanceList != nullptr ? m_instanceList->count() : 0;
-    m_serverButton->setVisible(count > 1);
-    if (instance != nullptr) {
-        m_serverButton->setText(instance->name());
-        m_serverDetailLabel->setText(tr("%1 · %2").arg(instance->name(), instance->id()));
+    if (server != nullptr) {
+        m_bannerLabel->setText(server->displayName);
+        m_serverButton->setText(server->displayName);
+        m_serverButton->setVisible(m_servers.size() > 1);
+        m_serverButton->setToolTip(tr("Szerver választása"));
+        m_serverDetailLabel->setText(tr("%1 · %2").arg(server->displayName, server->id));
     } else {
-        m_serverButton->setText(tr("Nincs szerver"));
-        m_serverDetailLabel->setText(tr("Nincs játék példány. Hozz létre egyet az instances mappában."));
+        m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("Minecraft"));
+        const int count = m_instanceList != nullptr ? m_instanceList->count() : 0;
+        m_serverButton->setVisible(count > 1);
+        if (instance != nullptr) {
+            m_serverButton->setText(instance->name());
+            m_serverButton->setToolTip(QString());
+            m_serverDetailLabel->setText(tr("%1 · %2").arg(instance->name(), instance->id()));
+        } else {
+            m_serverButton->setText(tr("Nincs szerver"));
+            m_serverButton->setToolTip(QString());
+            m_serverDetailLabel->setText(
+                tr("Nincs játék példány. Hozz létre egyet az instances mappában."));
+        }
     }
+
+    // The label is server data, the launch state machine stays local.
+    if (m_playButton != nullptr) {
+        m_playButton->setText(server != nullptr && !server->playButton.label.isEmpty()
+                                  ? server->playButton.label
+                                  : tr("JÁTÉK INDÍTÁSA"));
+    }
+
     refreshJavaStatus();
     refreshLaunchUi();
+    applyUpdateGate();
     applyTier();
+    syncHubOverlays();
+    updateServerSettingsCard();
+}
+
+const ServerConfig::Server *LauncherWindow::activeServer() const
+{
+    if (!m_configLoaded || m_activeServer < 0 || m_activeServer >= m_servers.size())
+        return nullptr;
+    return &m_servers.at(m_activeServer);
+}
+
+void LauncherWindow::fetchLauncherConfig()
+{
+    if (m_assetManager == nullptr || m_authClient == nullptr
+        || m_authClient->backendUrl().isEmpty()) {
+        updateServerSettingsCard();
+        return;
+    }
+
+    // Unauthenticated by design: the config carries public server identity, no
+    // token, password or internal URL.
+    QNetworkRequest request(
+        QUrl(m_authClient->backendUrl() + QStringLiteral("/api/v1/launcher/config")));
+    request.setTransferTimeout(10000);
+    QNetworkReply *reply = m_assetManager->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        const QString errorText = reply->errorString();
+        const QByteArray payload = ok ? reply->read(512 * 1024) : QByteArray();
+        reply->deleteLater();
+        if (ok) {
+            applyLauncherConfig(payload, true);
+        } else {
+            // Keep the last good config; the settings card explains the state.
+            m_configFailed = true;
+            qWarning() << "launcher config fetch failed:" << errorText;
+        }
+        updateServerSettingsCard();
+    });
+}
+
+void LauncherWindow::applyLauncherConfig(const QByteArray &payload, bool loadAssets)
+{
+    const ServerConfig::ParseResult parsed =
+        ServerConfig::parse(payload, QString::fromLatin1(LauncherVersion::kVersion));
+    if (parsed.servers.isEmpty()) {
+        // Never erase a working hub because one refresh was broken.
+        m_configFailed = true;
+        updateServerSettingsCard();
+        return;
+    }
+
+    m_servers = parsed.servers;
+    m_configLoaded = true;
+    m_configFailed = false;
+
+    int index = 0;
+    if (!m_settings.serverId.isEmpty()) {
+        for (int i = 0; i < m_servers.size(); ++i) {
+            if (m_servers.at(i).id == m_settings.serverId) {
+                index = i;
+                break;
+            }
+        }
+    }
+    m_activeServer = index;
+
+    // Store the resolved choice, so a vanished id does not keep a stale value.
+    if (m_settings.serverId != m_servers.at(index).id) {
+        m_settings.serverId = m_servers.at(index).id;
+        (void)saveSettings();
+    }
+
+    // The instance list stays the launch source; when an instance carries the
+    // same id as the chosen server, keep the two in sync for the player.
+    if (m_instanceList != nullptr) {
+        for (int i = 0; i < m_instanceList->count(); ++i) {
+            if (m_instanceList->at(i)->id() == m_servers.at(index).id) {
+                m_selectedInstance = i;
+                break;
+            }
+        }
+    }
+
+    applyServerIdentity(loadAssets);
+    applyTheme();
+}
+
+void LauncherWindow::applyServerIdentity(bool loadAssets)
+{
+    const ServerConfig::Server *server = activeServer();
+    if (server == nullptr) {
+        ++m_bannerGeneration;
+        m_bannerSource = QImage();
+        m_bannerImageLabel->clear();
+        m_bannerImageLabel->hide();
+        m_bannerLabel->show();
+        if (m_backdrop != nullptr) {
+            m_backdrop->setBackground(QString(), QString(), m_theme);
+            m_backdrop->setBlur(16);
+            m_backdrop->setScrimPercent(72);
+            m_backdrop->setVignette(false);
+        }
+        rebuildExtraButtons();
+        updateServerSettingsCard();
+        return;
+    }
+
+    ++m_bannerGeneration;
+    m_bannerSource = QImage();
+    m_bannerImageLabel->clear();
+    m_bannerImageLabel->hide();
+    m_bannerLabel->show();
+    if (loadAssets && !server->bannerUrl.isEmpty())
+        loadBanner(server->bannerUrl);
+
+    if (m_backdrop != nullptr) {
+        m_backdrop->setBackground(loadAssets ? server->background.light : QString(),
+                                  loadAssets ? server->background.dark : QString(), m_theme);
+        m_backdrop->setBlur(server->background.blur);
+        m_backdrop->setScrimPercent(server->background.scrim);
+        m_backdrop->setVignette(server->background.vignette);
+    }
+
+    rebuildExtraButtons();
+    updateServerSettingsCard();
+}
+
+void LauncherWindow::selectServer(int index)
+{
+    if (index < 0 || index >= m_servers.size())
+        return;
+    m_activeServer = index;
+    m_settings.serverId = m_servers.at(index).id;
+    (void)saveSettings();
+
+    if (m_instanceList != nullptr) {
+        for (int i = 0; i < m_instanceList->count(); ++i) {
+            if (m_instanceList->at(i)->id() == m_settings.serverId) {
+                m_selectedInstance = i;
+                break;
+            }
+        }
+    }
+
+    m_lastLaunchError.clear();
+    applyServerIdentity(true);
+    applyTheme();
+    refreshHub();
+}
+
+void LauncherWindow::loadBanner(const QString &url)
+{
+    if (m_assetManager == nullptr || url.isEmpty())
+        return;
+    const quint64 generation = m_bannerGeneration;
+    QNetworkRequest request{QUrl(url)};
+    request.setTransferTimeout(10000);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
+                         QNetworkRequest::PreferCache);
+    QNetworkReply *reply = m_assetManager->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        reply->deleteLater();
+        if (generation != m_bannerGeneration)
+            return;
+        QImage image;
+        if (reply->error() == QNetworkReply::NoError) {
+            const QByteArray data = reply->read(4 * 1024 * 1024);
+            if (!data.isEmpty())
+                image.loadFromData(data);
+        }
+        // No banner is not an error: the text fallback already shows.
+        if (image.isNull())
+            return;
+        m_bannerSource = image;
+        updateBannerPixmap();
+    });
+}
+
+void LauncherWindow::updateBannerPixmap()
+{
+    if (m_bannerLabel == nullptr || m_bannerImageLabel == nullptr)
+        return;
+    if (m_bannerSource.isNull()) {
+        m_bannerImageLabel->hide();
+        m_bannerLabel->show();
+        return;
+    }
+
+    const int height = m_tier == Tier::Compact ? 40 : (m_tier == Tier::Wide ? 56 : 48);
+    QImage scaled = m_bannerSource.scaledToHeight(height, Qt::SmoothTransformation);
+    if (scaled.isNull()) {
+        m_bannerImageLabel->hide();
+        m_bannerLabel->show();
+        return;
+    }
+    // Too wide banners are cropped on the right edge, never stretched.
+    const int width = qMin(scaled.width(), 320);
+    scaled = scaled.copy(0, 0, width, scaled.height());
+    m_bannerImageLabel->setPixmap(QPixmap::fromImage(scaled));
+    m_bannerImageLabel->setFixedSize(width, height);
+    m_bannerImageLabel->show();
+    m_bannerLabel->hide();
+}
+
+void LauncherWindow::rebuildExtraButtons()
+{
+    if (m_extraButtonsRow == nullptr)
+        return;
+    auto *layout = qobject_cast<QHBoxLayout *>(m_extraButtonsRow->layout());
+    if (layout == nullptr)
+        return;
+
+    m_linkDots.clear();
+    while (QLayoutItem *item = layout->takeAt(0)) {
+        if (QWidget *widget = item->widget())
+            widget->deleteLater();
+        delete item;
+    }
+
+    const ServerConfig::Server *server = activeServer();
+    QList<ServerConfig::Link> safeLinks;
+    if (server != nullptr) {
+        for (const ServerConfig::Link &link : server->links) {
+            if (ServerConfig::isSafeUrl(link.url))
+                safeLinks.append(link);
+        }
+    }
+    if (safeLinks.isEmpty()) {
+        m_extraButtonsRow->hide();
+        return;
+    }
+
+    const auto addButton = [this, layout](const ServerConfig::Link &link) {
+        auto *button = new QPushButton(link.label, m_extraButtonsRow);
+        button->setObjectName(QStringLiteral("hubExtraButton"));
+        button->setProperty("hubLink", true);
+        button->setProperty("linkLabel", link.label);
+        button->setToolTip(link.label);
+        button->setAccessibleName(link.label);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFixedHeight(36);
+        const QString url = link.url;
+        connect(button, &QPushButton::clicked, this,
+                [url]() { (void)QDesktopServices::openUrl(QUrl(url)); });
+        layout->addWidget(button);
+        if (link.isNew) {
+            auto *dot = new QWidget(button);
+            dot->setObjectName(QStringLiteral("linkNewDot"));
+            dot->setFixedSize(6, 6);
+            dot->setAttribute(Qt::WA_TransparentForMouseEvents);
+            dot->show();
+            m_linkDots.append(qMakePair(static_cast<QWidget *>(button), dot));
+        }
+    };
+
+    // At most four links fit next to the settings button; the rest live behind
+    // a "…" menu (design 7.2.3). This is a visual limit, not a data limit.
+    const int inlineCount = qMin(4, safeLinks.size());
+    for (int i = 0; i < inlineCount; ++i)
+        addButton(safeLinks.at(i));
+
+    if (safeLinks.size() > inlineCount) {
+        auto *more = new QPushButton(QStringLiteral("…"), m_extraButtonsRow);
+        more->setObjectName(QStringLiteral("hubExtraButton"));
+        more->setToolTip(tr("További linkek"));
+        more->setAccessibleName(tr("További linkek"));
+        more->setCursor(Qt::PointingHandCursor);
+        more->setFixedHeight(36);
+        auto *menu = new QMenu(more);
+        for (int i = inlineCount; i < safeLinks.size(); ++i) {
+            const ServerConfig::Link &link = safeLinks.at(i);
+            QAction *action = menu->addAction(link.isNew ? tr("%1 · új").arg(link.label)
+                                                          : link.label);
+            const QString url = link.url;
+            connect(action, &QAction::triggered, this,
+                    [url]() { (void)QDesktopServices::openUrl(QUrl(url)); });
+        }
+        more->setMenu(menu);
+        layout->addWidget(more);
+    }
+
+    m_extraButtonsRow->show();
+    layout->activate();
+    applyTier();
+    positionNewDots();
+}
+
+void LauncherWindow::positionNewDots()
+{
+    for (const auto &pair : m_linkDots) {
+        QWidget *button = pair.first;
+        QWidget *dot = pair.second;
+        dot->move(qMax(0, button->width() - 9), 3);
+        dot->raise();
+    }
+}
+
+void LauncherWindow::updateServerSettingsCard()
+{
+    if (m_serverSettingsLabel == nullptr)
+        return;
+
+    const bool hasBackend = m_authClient != nullptr && !m_authClient->backendUrl().isEmpty();
+    const ServerConfig::Server *server = activeServer();
+
+    if (server != nullptr) {
+        m_serverSettingsLabel->setText(tr("Aktív szerver: %1").arg(server->displayName));
+        m_serverConfigLabel->setText(tr("Azonosító: %1").arg(server->id));
+        QStringList links;
+        for (const ServerConfig::Link &link : server->links) {
+            if (ServerConfig::isSafeUrl(link.url))
+                links.append(link.label);
+        }
+        m_serverLinksLabel->setText(links.isEmpty()
+                                        ? tr("A szerver nem adott extra linket.")
+                                        : tr("Linkek: %1").arg(links.join(QStringLiteral(", "))));
+    } else {
+        m_serverSettingsLabel->setText(
+            hasBackend
+                ? (m_configFailed ? tr("A szerver konfiguráció nem érhető el.")
+                                  : tr("A szerver konfiguráció betöltése folyamatban…"))
+                : tr("Nincs szerver konfiguráció. A szerverlista a backendről érkezik."));
+        m_serverConfigLabel->clear();
+        m_serverLinksLabel->clear();
+    }
+
+    if (m_backgroundErrorLabel != nullptr) {
+        const bool failed =
+            m_backdrop != nullptr && !m_backdrop->lastError().isEmpty();
+        m_backgroundErrorLabel->setVisible(failed);
+    }
+}
+
+void LauncherWindow::applyUpdateGate()
+{
+    if (m_updateGate == nullptr || m_hub == nullptr)
+        return;
+    const bool required = isUpdateRequired();
+    if (required) {
+        const ServerConfig::Server *server = activeServer();
+        if (server != nullptr && m_updateGateBody != nullptr) {
+            m_updateGateBody->setText(
+                tr("A(z) %1 szerver legalább %2 verziójú launchert vár. "
+                   "A futó verzió: %3.")
+                    .arg(server->displayName, server->minLauncherVersion,
+                         QString::fromLatin1(LauncherVersion::kVersion)));
+        }
+        m_updateGate->setGeometry(m_hub->rect());
+        m_updateGate->show();
+        m_updateGate->raise();
+    } else {
+        m_updateGate->hide();
+    }
+    if (m_playButton != nullptr)
+        m_playButton->setVisible(!required && !m_launching);
+}
+
+void LauncherWindow::syncHubOverlays()
+{
+    if (m_hub == nullptr)
+        return;
+    const QRect area = m_hub->rect();
+    if (m_backdrop != nullptr) {
+        m_backdrop->setGeometry(area);
+        m_backdrop->lower();
+    }
+    if (m_updateGate != nullptr && m_updateGate->isVisible())
+        m_updateGate->setGeometry(area);
+    if (m_extraButtonsRow != nullptr && m_extraButtonsRow->isVisible())
+        positionNewDots();
+}
+
+bool LauncherWindow::isUpdateRequired() const
+{
+    const ServerConfig::Server *server = activeServer();
+    if (server == nullptr)
+        return false;
+    return ServerConfig::requiresUpdate(*server,
+                                        QString::fromLatin1(LauncherVersion::kVersion));
+}
+
+void LauncherWindow::applyLauncherConfigForTesting(const QByteArray &payload)
+{
+    // No asset downloads: the offscreen tests stay deterministic and offline.
+    applyLauncherConfig(payload, false);
 }
 
 void LauncherWindow::refreshJavaStatus()
@@ -1124,7 +1627,7 @@ void LauncherWindow::refreshLaunchUi()
     const bool enabled = !m_launching && !m_javaPath.isEmpty() && instance != nullptr
                          && isLoggedIn() && !m_offline;
     m_playButton->setEnabled(enabled);
-    m_playButton->setVisible(!m_launching);
+    m_playButton->setVisible(!m_launching && !isUpdateRequired());
     m_playProgress->setVisible(m_launching);
     m_launchStatusLabel->setText(reason);
     m_launchStatusLabel->setProperty("state", state);
@@ -1257,6 +1760,29 @@ void LauncherWindow::applyTier()
     m_playProgress->setMinimumWidth(playSize.width());
     m_playProgress->setMaximumWidth(m_tier == Tier::Compact ? qMax(200, w * 60 / 100)
                                                             : playSize.width());
+
+    // Identity sizes per tier: banner height, selector width, link button text.
+    m_serverButton->setMaximumWidth(m_tier == Tier::Compact ? QWIDGETSIZE_MAX : 320);
+    updateBannerPixmap();
+    if (m_extraButtonsRow != nullptr) {
+        const QList<QPushButton *> buttons =
+            m_extraButtonsRow->findChildren<QPushButton *>(QString(),
+                                                           Qt::FindDirectChildrenOnly);
+        for (QPushButton *button : buttons) {
+            const QString label = button->property("linkLabel").toString();
+            if (label.isEmpty()) // the "…" overflow button keeps its glyph
+                continue;
+            button->setMinimumWidth(36);
+            if (m_tier == Tier::Compact) {
+                button->setText(label.left(1).toUpper());
+                button->setMaximumWidth(36);
+            } else {
+                button->setText(label);
+                button->setMaximumWidth(QWIDGETSIZE_MAX);
+            }
+        }
+    }
+    positionNewDots();
 }
 
 LauncherWindow::Tier LauncherWindow::hubTier() const
@@ -1345,6 +1871,7 @@ void LauncherWindow::resizeEvent(QResizeEvent *event)
     if (m_overlay != nullptr && centralWidget() != nullptr)
         m_overlay->setGeometry(centralWidget()->rect());
     applyTier();
+    syncHubOverlays();
 }
 
 void LauncherWindow::showEvent(QShowEvent *event)

@@ -222,6 +222,8 @@ add_executable(MinecraftLauncher
     gui/WindowGeometry.h
     gui/ServerConfig.cpp
     gui/ServerConfig.h
+    gui/HubBackdrop.cpp
+    gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
     ui/SkinPreviewWidget.cpp
@@ -497,11 +499,18 @@ add_executable(test_launcher_gui
     gui/WindowGeometry.h
     gui/ServerConfig.cpp
     gui/ServerConfig.h
+    gui/HubBackdrop.cpp
+    gui/HubBackdrop.h
     gui/AuthView.cpp
     gui/AuthView.h
 )
 target_include_directories(test_launcher_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_launcher_gui PRIVATE Qt6::Widgets Qt6::Core Qt6::Test)
+target_link_libraries(test_launcher_gui PRIVATE Qt6::Widgets Qt6::Core Qt6::Network Qt6::Test)
+if(MSVC)
+    target_compile_options(test_launcher_gui PRIVATE /W4 /WX)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
+    target_compile_options(test_launcher_gui PRIVATE -Wall -Wextra -Werror)
+endif()
 add_test(NAME launcher_gui COMMAND test_launcher_gui)
 set_tests_properties(launcher_gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -525,6 +534,8 @@ add_executable(test_launcher_window
     gui/WindowGeometry.h
     gui/ServerConfig.cpp
     gui/ServerConfig.h
+    gui/HubBackdrop.cpp
+    gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
     ui/SkinPreviewWidget.cpp

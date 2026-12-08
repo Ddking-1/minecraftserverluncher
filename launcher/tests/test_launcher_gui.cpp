@@ -4,6 +4,7 @@
 // chapter 5, the data model of chapter 10 and the auth card of chapter 7.
 #include <QtTest>
 
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -11,6 +12,7 @@
 #include <QStackedWidget>
 
 #include "gui/AuthView.h"
+#include "gui/HubBackdrop.h"
 #include "gui/ServerConfig.h"
 #include "gui/Theme.h"
 #include "gui/WindowGeometry.h"
@@ -27,6 +29,10 @@ private slots:
     void restoreFallsBackToTheNearestMonitor();
     void serverConfigParsesAndDropsUnsafeValues();
     void serverConfigVersionRule();
+    void serverConfigVersionGateAndLinkFlags();
+    void scrimNeverFallsBelowThemeFloor();
+    void accentOverrideNeedsReadablePair();
+    void blurredCoverKeepsTheRequestedSize();
     void authRegistrationRules();
     void authPasswordStrength();
     void authShowsOneFormAtATime();
@@ -210,6 +216,137 @@ void TestLauncherGui::serverConfigVersionRule()
         QStringLiteral("1.4.0"));
     QCOMPARE(result.servers.size(), 1);
     QVERIFY(!result.warnings.isEmpty());
+}
+
+void TestLauncherGui::serverConfigVersionGateAndLinkFlags()
+{
+    const QByteArray payload = R"JSON({"servers":[
+      {"id":"a","display_name":"A","min_launcher_version":"9.0.0",
+       "links":[
+         {"id":"news","label":"Hírek","url":"https://example.com/news","new":true},
+         {"id":"bad","label":"Bad","url":"http://example.com"}]}]})JSON";
+    const ServerConfig::ParseResult parsed =
+        ServerConfig::parse(payload, QStringLiteral("0.1.0"));
+    QCOMPARE(parsed.servers.size(), 1);
+    const ServerConfig::Server &server = parsed.servers.first();
+    QVERIFY(ServerConfig::requiresUpdate(server, QStringLiteral("0.1.0")));
+    QVERIFY(ServerConfig::requiresUpdate(server, QStringLiteral("8.9")));
+    QVERIFY(!ServerConfig::requiresUpdate(server, QStringLiteral("9.0.0")));
+    QVERIFY(!ServerConfig::requiresUpdate(server, QStringLiteral("9.1.0")));
+
+    QCOMPARE(server.links.size(), 1); // plain http on a public host is dropped
+    QVERIFY(server.links.first().isNew);
+    QCOMPARE(server.links.first().label, QStringLiteral("Hírek"));
+}
+
+void TestLauncherGui::scrimNeverFallsBelowThemeFloor()
+{
+    // 72% and 82% are the dark and light token strengths; the server cannot
+    // weaken either one, because the text contrast floor depends on it.
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(72, 184), 184);
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(82, 209), 209);
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(0, 184), 184);
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(-20, 184), 184);
+
+    // Strengthening is allowed, clamped to a fully opaque scrim.
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(100, 184), 255);
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(250, 184), 255);
+    QVERIFY(ServerConfig::effectiveScrimAlpha(90, 100) > 100);
+    QCOMPARE(ServerConfig::effectiveScrimAlpha(0, 0), 0);
+}
+
+void TestLauncherGui::accentOverrideNeedsReadablePair()
+{
+    const Theme::Palette base = Theme::palette(Theme::Mode::Dark);
+
+    bool accepted = false;
+    const Theme::Palette custom =
+        Theme::paletteWithAccent(Theme::Mode::Dark, QColor(QStringLiteral("#276B4C")),
+                                 QColor(QStringLiteral("#FFFFFF")), &accepted);
+    QVERIFY(accepted);
+    QCOMPARE(custom.accentFill, QColor(QStringLiteral("#276B4C")));
+    QCOMPARE(custom.onAccent, QColor(QStringLiteral("#FFFFFF")));
+    QVERIFY(Theme::contrastRatio(custom.onAccent, custom.accentFill) >= 4.5);
+    QVERIFY(custom.accentFillHover != custom.accentFill);
+    QVERIFY(custom.accentFillPressed != custom.accentFill);
+    QVERIFY(Theme::contrastRatio(custom.onAccent, custom.accentFillHover) >= 4.5);
+
+    // Only the accent tokens move; every measured token stays the same.
+    QCOMPARE(custom.bgBase, base.bgBase);
+    QCOMPARE(custom.scrim, base.scrim);
+    QCOMPARE(custom.textPrimary, base.textPrimary);
+
+    // The generated sheet really carries the accepted fill.
+    QVERIFY(Theme::styleSheet(custom).contains(custom.accentFill.name(), Qt::CaseInsensitive));
+
+    // White on white is 1:1: rejected, and the base palette survives intact.
+    bool rejectedAccepted = true;
+    const Theme::Palette rejected =
+        Theme::paletteWithAccent(Theme::Mode::Dark, QColor(Qt::white), QColor(Qt::white),
+                                 &rejectedAccepted);
+    QVERIFY(!rejectedAccepted);
+    QCOMPARE(rejected.accentFill, base.accentFill);
+    QCOMPARE(rejected.onAccent, base.onAccent);
+    QCOMPARE(rejected.accent, base.accent);
+
+    // Missing colours are not partially applied either.
+    bool invalidAccepted = true;
+    const Theme::Palette light = Theme::palette(Theme::Mode::Light);
+    const Theme::Palette invalid =
+        Theme::paletteWithAccent(Theme::Mode::Light, QColor(), QColor(Qt::white),
+                                 &invalidAccepted);
+    QVERIFY(!invalidAccepted);
+    QCOMPARE(invalid.accentFill, light.accentFill);
+
+    // A light fill keeps the theme's accent text token: that token reads on
+    // bgBase, and a server fill is never a background for it.
+    bool lightAccepted = false;
+    const Theme::Palette lightFill =
+        Theme::paletteWithAccent(Theme::Mode::Light, QColor(QStringLiteral("#F2C14E")),
+                                 QColor(QStringLiteral("#16191F")), &lightAccepted);
+    QVERIFY(lightAccepted);
+    QVERIFY(Theme::contrastRatio(lightFill.onAccent, lightFill.accentFill) >= 4.5);
+    QCOMPARE(lightFill.accent, Theme::palette(Theme::Mode::Light).accent);
+    QVERIFY(Theme::contrastRatio(lightFill.accent, lightFill.bgBase) >= 4.5);
+
+    // In dark mode the theme's light accent still reads on the dark background,
+    // so a light server fill does not downgrade the accent token.
+    bool darkLightAccepted = false;
+    const Theme::Palette darkLightFill =
+        Theme::paletteWithAccent(Theme::Mode::Dark, QColor(QStringLiteral("#F2C14E")),
+                                 QColor(QStringLiteral("#16191F")), &darkLightAccepted);
+    QVERIFY(darkLightAccepted);
+    QCOMPARE(darkLightFill.accent, base.accent);
+    QVERIFY(Theme::contrastRatio(darkLightFill.accent, darkLightFill.bgBase) >= 4.5);
+}
+
+void TestLauncherGui::blurredCoverKeepsTheRequestedSize()
+{
+    QImage source(640, 320, QImage::Format_ARGB32);
+    for (int y = 0; y < source.height(); ++y) {
+        for (int x = 0; x < source.width(); ++x) {
+            const bool odd = ((x / 80) + (y / 80)) % 2 != 0;
+            source.setPixelColor(x, y, odd ? Qt::white : Qt::black);
+        }
+    }
+
+    const QSize target(200, 120);
+    const QImage sharp = HubBackdrop::blurredCover(source, target, 0);
+    QCOMPARE(sharp.size(), target);
+    const QImage blurred = HubBackdrop::blurredCover(source, target, 24);
+    QCOMPARE(blurred.size(), target);
+    QVERIFY(sharp != blurred);
+
+    // Degenerate input stays empty; nothing throws or divides by zero.
+    QVERIFY(HubBackdrop::blurredCover(QImage(), target, 8).isNull());
+    QVERIFY(HubBackdrop::blurredCover(source, QSize(), 8).isNull());
+
+    // No image yet: the widget reports it and keeps mouse events transparent.
+    HubBackdrop backdrop;
+    backdrop.setBackground(QString(), QString(), Theme::Mode::Light);
+    QVERIFY(!backdrop.hasImage());
+    QVERIFY(backdrop.lastError().isEmpty());
+    QVERIFY(backdrop.testAttribute(Qt::WA_TransparentForMouseEvents));
 }
 
 void TestLauncherGui::authRegistrationRules()

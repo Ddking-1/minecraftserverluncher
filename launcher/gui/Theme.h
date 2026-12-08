@@ -37,6 +37,15 @@ struct Palette
 
 [[nodiscard]] Palette palette(Mode mode);
 
+// Server-theme layer (docs/LAUNCHER_GUI_DESIGN.md 10.3): the accent pair may
+// overwrite accentFill/onAccent only, and only when the label stays readable.
+// The pair is accepted when both colours parse and contrastRatio(fill, on) is
+// at least 4.5:1. Hover/pressed shades are derived from the accepted fill; the
+// accent text colour follows the base theme, or becomes the dark accent token
+// when the fill is light. A rejected pair returns the untouched base palette.
+[[nodiscard]] Palette paletteWithAccent(Mode mode, const QColor &accentFill,
+                                       const QColor &onAccent, bool *accepted = nullptr);
+
 [[nodiscard]] QString modeName(Mode mode);
 [[nodiscard]] Mode modeFromName(const QString &name, Mode fallback = Mode::Dark);
 
@@ -52,5 +61,9 @@ struct Palette
 // today). It is generated from the palette, so light and dark cannot drift
 // apart. Geometry values are the type scale and spacing scale of chapter 6.
 [[nodiscard]] QString styleSheet(Mode mode);
+
+// Same sheet from an explicit palette, so a validated server accent can be
+// applied without touching the token tables.
+[[nodiscard]] QString styleSheet(const Palette &palette);
 
 } // namespace Theme

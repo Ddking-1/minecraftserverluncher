@@ -14,6 +14,13 @@ double linearChannel(double value)
     return value <= kSrgbThreshold ? value / 12.92 : qPow((value + 0.055) / 1.055, 2.4);
 }
 
+QColor opaque(const QColor &color)
+{
+    QColor rgb = color.toRgb();
+    rgb.setAlpha(255);
+    return rgb;
+}
+
 } // namespace
 
 Palette palette(Mode mode)
@@ -64,6 +71,40 @@ Palette palette(Mode mode)
     return p;
 }
 
+Palette paletteWithAccent(Mode mode, const QColor &accentFill, const QColor &onAccent,
+                          bool *accepted)
+{
+    const Palette base = palette(mode);
+    if (accepted != nullptr)
+        *accepted = false;
+    if (!accentFill.isValid() || !onAccent.isValid())
+        return base;
+
+    const QColor fill = opaque(accentFill);
+    const QColor on = opaque(onAccent);
+    if (contrastRatio(fill, on) < 4.5)
+        return base;
+
+    Palette p = base;
+    p.accentFill = fill;
+    p.onAccent = on;
+    p.accentFillHover = fill.lighter(112);
+    p.accentFillPressed = fill.darker(112);
+    // Hover/pressed are real button backgrounds too; a borderline accepted pair
+    // must not become unreadable in one of those states.
+    if (contrastRatio(on, p.accentFillHover) < 4.5)
+        p.accentFillHover = fill;
+    if (contrastRatio(on, p.accentFillPressed) < 4.5)
+        p.accentFillPressed = fill;
+    // The accent token is text/borders on bgBase, not on the fill, and the base
+    // palette already picked it for that background: a server fill does not
+    // move it. Keeping it stable is what keeps the focus ring and links
+    // readable whatever the server sends.
+    if (accepted != nullptr)
+        *accepted = true;
+    return p;
+}
+
 QString modeName(Mode mode)
 {
     return mode == Mode::Light ? QStringLiteral("light") : QStringLiteral("dark");
@@ -107,8 +148,11 @@ QString css(const QColor &color)
 
 QString styleSheet(Mode mode)
 {
-    const Palette p = palette(mode);
+    return styleSheet(palette(mode));
+}
 
+QString styleSheet(const Palette &p)
+{
     // Type scale and spacing from chapter 6.5 / 6.6. QSS has no variables, so
     // the values are interpolated once here instead of being repeated per rule.
     const QString style = QStringLiteral(R"(
@@ -477,6 +521,43 @@ QMenu::item {
 }
 QMenu::item:selected {
     background-color: %7;
+}
+QPushButton#hubExtraButton {
+    background-color: %7;
+    border: 1px solid %3;
+    border-radius: 8px;
+    color: %4;
+    font-size: 12px;
+    padding: 0 10px;
+    min-height: 34px;
+}
+QPushButton#hubExtraButton:hover {
+    color: %1;
+    border-color: %8;
+}
+QWidget#linkNewDot {
+    background-color: %16;
+    border-radius: 3px;
+}
+QWidget#updateGate {
+    background-color: %18;
+}
+QLabel#updateGateTitle {
+    font-size: 24px;
+    font-weight: 600;
+    color: %1;
+}
+QLabel#updateGateBody {
+    font-size: 13px;
+    color: %4;
+}
+QLabel#serverConfigLabel, QLabel#serverLinksLabel {
+    font-size: 12px;
+    color: %4;
+}
+QLabel#backgroundErrorLabel {
+    font-size: 12px;
+    color: %6;
 }
 )")
                              .arg(css(p.textPrimary), css(p.surface1), css(p.borderHairline),

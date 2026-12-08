@@ -27,6 +27,11 @@ struct Settings {
     QString theme = QStringLiteral("dark");
     QByteArray windowGeometry;
     QString windowScreen;
+
+    // The server (from GET /api/v1/launcher/config) the player last chose in
+    // the hub. Empty means "the first server of the config". The display name
+    // is not persisted: the config is the single source of truth for identity.
+    QString serverId;
 };
 
 // Documented defaults.

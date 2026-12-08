@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QImage>
+#include <QList>
 #include <QMainWindow>
+#include <QPair>
 #include <QString>
 
 #include <functional>
 #include <memory>
 
+#include "ServerConfig.h"
 #include "Theme.h"
 #include "core/InstanceTypes.h"
 #include "core/SettingsStore.h"
@@ -14,6 +18,7 @@
 class AuthView;
 class BackendAuthClient;
 class BaseInstance;
+class HubBackdrop;
 class InstanceList;
 class LaunchTask;
 class SessionManager;
@@ -26,6 +31,7 @@ class QFrame;
 class QLabel;
 class QLineEdit;
 class QMenu;
+class QNetworkAccessManager;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
@@ -75,6 +81,14 @@ public:
     [[nodiscard]] bool adminCardExists() const;
 
     void setAdminForTesting(bool admin);
+
+    // True when the active server's min_launcher_version is above the running
+    // version. The hub then shows the update screen instead of the launch UI.
+    [[nodiscard]] bool isUpdateRequired() const;
+
+    // Deterministic config injection for offscreen tests: parses the payload
+    // and applies identity without starting any asset download.
+    void applyLauncherConfigForTesting(const QByteArray &payload);
 
 public slots:
     void onPlayClicked();
@@ -128,6 +142,18 @@ private:
     void refreshLaunchUi();
     void refreshJavaStatus();
     [[nodiscard]] BaseInstance *selectedInstance() const;
+    [[nodiscard]] const ServerConfig::Server *activeServer() const;
+    void fetchLauncherConfig();
+    void applyLauncherConfig(const QByteArray &payload, bool loadAssets);
+    void applyServerIdentity(bool loadAssets);
+    void selectServer(int index);
+    void loadBanner(const QString &url);
+    void updateBannerPixmap();
+    void rebuildExtraButtons();
+    void positionNewDots();
+    void updateServerSettingsCard();
+    void applyUpdateGate();
+    void syncHubOverlays();
     void persistJavaPath(BaseInstance *instance, const QString &javaPath);
     void startLaunch(const AuthSessionPtr &session);
     void finishLaunch();
@@ -153,7 +179,12 @@ private:
     QWidget *m_hub = nullptr;
 
     // Hub.
+    HubBackdrop *m_backdrop = nullptr;
     QLabel *m_bannerLabel = nullptr;
+    QLabel *m_bannerImageLabel = nullptr;
+    QImage m_bannerSource;
+    quint64 m_bannerGeneration = 0;
+    QNetworkAccessManager *m_assetManager = nullptr;
     QPushButton *m_serverButton = nullptr;
     QMenu *m_serverMenu = nullptr;
     QLabel *m_serverDetailLabel = nullptr;
@@ -169,7 +200,18 @@ private:
     QLabel *m_railNewsLabel = nullptr;
     QPushButton *m_settingsButton = nullptr;
     QWidget *m_extraButtonsRow = nullptr;
+    QList<QPair<QWidget *, QWidget *>> m_linkDots;
+    QWidget *m_updateGate = nullptr;
+    QLabel *m_updateGateBody = nullptr;
+    QPushButton *m_updateGateButton = nullptr;
     Tier m_tier = Tier::Regular;
+
+    // Server config state: the last good parse wins, a failed refresh never
+    // erases it. m_activeServer indexes m_servers.
+    QList<ServerConfig::Server> m_servers;
+    int m_activeServer = -1;
+    bool m_configLoaded = false;
+    bool m_configFailed = false;
 
     // Settings overlay.
     QWidget *m_overlay = nullptr;
@@ -190,6 +232,9 @@ private:
     QPushButton *m_crashButton = nullptr;
     QPushButton *m_openLogButton = nullptr;
     QLabel *m_serverSettingsLabel = nullptr;
+    QLabel *m_serverConfigLabel = nullptr;
+    QLabel *m_serverLinksLabel = nullptr;
+    QLabel *m_backgroundErrorLabel = nullptr;
     QLabel *m_capabilitiesLabel = nullptr;
     QWidget *m_adminCard = nullptr;
     QPushButton *m_adminButton = nullptr;

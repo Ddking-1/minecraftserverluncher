@@ -19,6 +19,7 @@ struct Link
     QString label;
     QString icon;
     QString url;
+    bool isNew = false;
 };
 
 struct Background
@@ -27,6 +28,7 @@ struct Background
     QString dark;
     int blur = 16;
     int scrim = 72;
+    bool vignette = false;
 };
 
 struct PlayButton
@@ -63,6 +65,15 @@ struct ParseResult
 // minimum is treated as satisfied so a typo in a config cannot lock everyone
 // out of the launcher.
 [[nodiscard]] bool versionAtLeast(const QString &version, const QString &minimum);
+
+// True when the server demands a newer launcher than the running one. Not an
+// error: the hub shows the "update required" screen instead.
+[[nodiscard]] bool requiresUpdate(const Server &server, const QString &runningVersion);
+
+// Alpha (0..255) for the backdrop scrim. The server may only strengthen the
+// theme scrim: the 4.5:1 text floor cannot be verified pixel by pixel without
+// the image, so a request below the theme token is clamped up to it.
+[[nodiscard]] int effectiveScrimAlpha(int requestedPercent, int themeScrimAlpha);
 
 [[nodiscard]] ParseResult parse(const QByteArray &payload,
                                 const QString &runningVersion = QString());

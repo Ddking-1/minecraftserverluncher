@@ -5,9 +5,12 @@
 #include <QtTest>
 
 #include <QFile>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -35,7 +38,46 @@ private slots:
     void playIsDisabledWithoutSession();
     void titleBarHasTheThreeWindowButtons();
     void skinViewRendersAWalkingCharacter();
+    void hubWorksWithoutServerConfig();
+    void configTwoServersDriveTheHub();
+    void configSingleServerHidesSelector();
+    void versionGateHidesTheLaunchButton();
+    void validAccentIsAppliedAndRejectedFallsBack();
+    void settingsServerCardShowsConfigState();
 };
+
+namespace {
+
+QByteArray twoServerPayload()
+{
+    return R"JSON({"servers":[
+      {
+        "id": "alpha",
+        "display_name": "Alfa Szerver",
+        "banner_url": "https://cdn.example.com/alpha.png",
+        "background": {
+          "light": "https://cdn.example.com/light.png",
+          "dark": "https://cdn.example.com/dark.png",
+          "blur": 12,
+          "scrim": 40
+        },
+        "theme": { "accent_fill": "#276B4C", "on_accent": "#FFFFFF" },
+        "play_button": { "label": "BELÉPÉS" },
+        "links": [
+          { "id": "shop", "label": "Bolt", "url": "https://shop.example.com", "new": true },
+          { "id": "bad", "label": "Bad", "url": "javascript:alert(1)" }
+        ]
+      },
+      {
+        "id": "beta",
+        "display_name": "Béta Szerver",
+        "min_launcher_version": "0.0.1",
+        "play_button": { "label": "CSATLAKOZÁS" }
+      }
+    ]})JSON";
+}
+
+} // namespace
 
 void TestLauncherWindow::startsOnTheWelcomeScreen()
 {
@@ -232,6 +274,175 @@ void TestLauncherWindow::skinViewRendersAWalkingCharacter()
         return skin->grab().toImage();
     }();
     QVERIFY(flat != turned);
+}
+
+void TestLauncherWindow::hubWorksWithoutServerConfig()
+{
+    LauncherWindow window;
+    window.resize(1024, 576);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // No config endpoint: exactly the built-in hub, nothing invented.
+    QVERIFY(!window.isUpdateRequired());
+    auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
+    QVERIFY(play != nullptr);
+    QCOMPARE(play->text(), QStringLiteral("JÁTÉK INDÍTÁSA"));
+    QVERIFY(!play->isHidden());
+
+    auto *selector = window.findChild<QPushButton *>(QStringLiteral("serverSelector"));
+    QVERIFY(selector != nullptr);
+    QVERIFY(selector->isHidden()); // no instances, no config servers
+
+    QVERIFY(window.findChild<QWidget *>(QStringLiteral("hubExtraButtons"))->isHidden());
+    QVERIFY(window.findChild<QWidget *>(QStringLiteral("updateGate"))->isHidden());
+
+    auto *backdrop = window.findChild<QWidget *>(QStringLiteral("hubBackdrop"));
+    QVERIFY(backdrop != nullptr);
+    QVERIFY(!backdrop->isHidden());
+    QVERIFY(backdrop->testAttribute(Qt::WA_TransparentForMouseEvents));
+}
+
+void TestLauncherWindow::configTwoServersDriveTheHub()
+{
+    LauncherWindow window;
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.applyLauncherConfigForTesting(twoServerPayload());
+
+    auto *selector = window.findChild<QPushButton *>(QStringLiteral("serverSelector"));
+    QVERIFY(selector != nullptr);
+    QVERIFY(!selector->isHidden());
+    QCOMPARE(selector->text(), QStringLiteral("Alfa Szerver"));
+
+    // No downloaded banner in the test mode: the display name is the fallback.
+    auto *banner = window.findChild<QLabel *>(QStringLiteral("hubBanner"));
+    QVERIFY(banner != nullptr);
+    QCOMPARE(banner->text(), QStringLiteral("Alfa Szerver"));
+    QVERIFY(!banner->isHidden());
+
+    auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
+    QCOMPARE(play->text(), QStringLiteral("BELÉPÉS"));
+
+    auto *extra = window.findChild<QWidget *>(QStringLiteral("hubExtraButtons"));
+    QVERIFY(extra != nullptr);
+    QVERIFY(!extra->isHidden());
+    const QList<QPushButton *> linkButtons = extra->findChildren<QPushButton *>(
+        QStringLiteral("hubExtraButton"), Qt::FindDirectChildrenOnly);
+    QCOMPARE(linkButtons.size(), 1); // javascript: is dropped by the parser
+    QCOMPARE(linkButtons.first()->text(), QStringLiteral("Bolt"));
+    auto *newDot = extra->findChild<QWidget *>(QStringLiteral("linkNewDot"));
+    QVERIFY2(newDot != nullptr, "a link marked new carries a static accent dot");
+    QVERIFY(!newDot->isHidden());
+
+    // The selector lists both servers, with a check mark on the active one.
+    QMenu *menu = selector->menu();
+    QVERIFY(menu != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(menu, "aboutToShow", Qt::DirectConnection));
+    QCOMPARE(menu->actions().size(), 2);
+    QCOMPARE(menu->actions().at(0)->text(), QStringLiteral("Alfa Szerver"));
+    QVERIFY(menu->actions().at(0)->isChecked());
+    QVERIFY(!menu->actions().at(1)->isChecked());
+
+    menu->actions().at(1)->trigger();
+    QCOMPARE(selector->text(), QStringLiteral("Béta Szerver"));
+    QCOMPARE(play->text(), QStringLiteral("CSATLAKOZÁS"));
+
+    SettingsStore::Settings stored;
+    QVERIFY(SettingsStore::load(window.settingsPath(), stored));
+    QCOMPARE(stored.serverId, QStringLiteral("beta"));
+
+    // A new window reopens the persisted choice once the config arrives.
+    LauncherWindow reloaded;
+    reloaded.applyLauncherConfigForTesting(twoServerPayload());
+    QCOMPARE(reloaded.findChild<QPushButton *>(QStringLiteral("serverSelector"))->text(),
+             QStringLiteral("Béta Szerver"));
+}
+
+void TestLauncherWindow::configSingleServerHidesSelector()
+{
+    LauncherWindow window;
+    window.applyLauncherConfigForTesting(
+        R"JSON({"servers":[{"id":"solo","display_name":"Solo Szerver"}]})JSON");
+
+    auto *selector = window.findChild<QPushButton *>(QStringLiteral("serverSelector"));
+    QVERIFY(selector != nullptr);
+    QVERIFY(selector->isHidden());
+    QCOMPARE(window.findChild<QLabel *>(QStringLiteral("hubBanner"))->text(),
+             QStringLiteral("Solo Szerver"));
+    QCOMPARE(window.findChild<QPushButton *>(QStringLiteral("playButton"))->text(),
+             QStringLiteral("JÁTÉK INDÍTÁSA"));
+}
+
+void TestLauncherWindow::versionGateHidesTheLaunchButton()
+{
+    LauncherWindow window;
+    window.resize(1024, 576);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.applyLauncherConfigForTesting(
+        R"JSON({"servers":[{"id":"future","display_name":"Jövő Szerver",
+                 "min_launcher_version":"99.0.0",
+                 "play_button":{"label":"INDÍTÁS"}}]})JSON");
+
+    QVERIFY(window.isUpdateRequired());
+    auto *gate = window.findChild<QWidget *>(QStringLiteral("updateGate"));
+    QVERIFY(gate != nullptr);
+    QVERIFY(!gate->isHidden());
+    QVERIFY(window.findChild<QPushButton *>(QStringLiteral("playButton"))->isHidden());
+    auto *title = window.findChild<QLabel *>(QStringLiteral("updateGateTitle"));
+    QVERIFY(title != nullptr);
+    QCOMPARE(title->text(), QStringLiteral("Frissítés szükséges"));
+
+    auto *gateButton = window.findChild<QPushButton *>(QStringLiteral("updateGateButton"));
+    QVERIFY(gateButton != nullptr);
+    QSignalSpy spy(&window, &LauncherWindow::updateCheckRequested);
+    gateButton->click();
+    QCOMPARE(spy.count(), 1);
+
+    // A version that satisfies the gate brings the launch button back.
+    window.applyLauncherConfigForTesting(
+        R"JSON({"servers":[{"id":"future","display_name":"Jövő Szerver"}]})JSON");
+    QVERIFY(!window.isUpdateRequired());
+    QVERIFY(!window.findChild<QPushButton *>(QStringLiteral("playButton"))->isHidden());
+    QVERIFY(window.findChild<QWidget *>(QStringLiteral("updateGate"))->isHidden());
+}
+
+void TestLauncherWindow::validAccentIsAppliedAndRejectedFallsBack()
+{
+    LauncherWindow window;
+    window.applyLauncherConfigForTesting(
+        R"JSON({"servers":[{"id":"a","display_name":"A",
+                 "theme":{"accent_fill":"#7A1F1F","on_accent":"#FFFFFF"}}]})JSON");
+    QVERIFY(window.styleSheet().contains(QStringLiteral("#7a1f1f"), Qt::CaseInsensitive));
+
+    // White on white fails the 4.5:1 guard, so the token accent comes back.
+    window.applyLauncherConfigForTesting(
+        R"JSON({"servers":[{"id":"b","display_name":"B",
+                 "theme":{"accent_fill":"#FFFFFF","on_accent":"#FFFFFF"}}]})JSON");
+    QVERIFY(!window.styleSheet().contains(QStringLiteral("#7a1f1f"), Qt::CaseInsensitive));
+    const Theme::Palette base = Theme::palette(Theme::Mode::Dark);
+    QVERIFY(window.styleSheet().contains(base.accentFill.name(), Qt::CaseInsensitive));
+}
+
+void TestLauncherWindow::settingsServerCardShowsConfigState()
+{
+    LauncherWindow window;
+    auto *summary = window.findChild<QLabel *>(QStringLiteral("serverSettingsLabel"));
+    auto *links = window.findChild<QLabel *>(QStringLiteral("serverLinksLabel"));
+    auto *backgroundError = window.findChild<QLabel *>(QStringLiteral("backgroundErrorLabel"));
+    QVERIFY(summary != nullptr && links != nullptr && backgroundError != nullptr);
+
+    // No backend configured, so the neutral state is honest about that.
+    QVERIFY(summary->text().contains(QStringLiteral("Nincs szerver konfiguráció")));
+
+    window.applyLauncherConfigForTesting(twoServerPayload());
+    QVERIFY(summary->text().contains(QStringLiteral("Alfa Szerver")));
+    QCOMPARE(window.findChild<QLabel *>(QStringLiteral("serverConfigLabel"))->text(),
+             QStringLiteral("Azonosító: alpha"));
+    QVERIFY(links->text().contains(QStringLiteral("Bolt")));
+    QVERIFY(backgroundError->isHidden());
 }
 
 QTEST_MAIN(TestLauncherWindow)
