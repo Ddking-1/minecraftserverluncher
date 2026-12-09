@@ -232,22 +232,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	_ = s.db.RecordLoginIP(acc.ID, s.clientIP(r))
 
-	// If the user has already accepted cookies, set a session cookie in
-	// addition to the bearer token. The cookie is httpOnly so the JS UI cannot
-	// read it; the UI still sends the bearer token in the Authorization header.
-	if s.ConsultCookieConsent(r) {
-		sessionCookie := &http.Cookie{
-			Name:     "alpha_session",
-			Path:     "/",
-			HttpOnly: true,
-			Secure:   r.TLS != nil,
-			SameSite: http.SameSiteLaxMode,
-			Expires:  time.Now().Add(time.Duration(pair.ExpiresIn) * time.Second),
-			Value:    pair.AccessToken,
-		}
-		http.SetCookie(w, sessionCookie)
-	}
-
+	// No session cookie is set. The launcher and the web UI both send the
+	// bearer token explicitly, and nothing on the server ever read the cookie
+	// that used to be set here. An ambient credential in the browser would only
+	// widen the attack surface: it survives in the cookie jar, travels on
+	// same-site requests the UI never intended to authorize, and has to be
+	// cleared on logout. The access token stays in the response body.
 	writeJSON(w, http.StatusOK, pair)
 }
 

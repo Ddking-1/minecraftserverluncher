@@ -3,10 +3,17 @@
 Companion to DECISION-010. This note says what is built, which files carry it,
 and what is still unverified. It does not restate the decision's reasoning.
 
-Status 2026-12-09: implemented on branch `feat/join-ticket-transport`. The
-backend, the proxy plugin and the client mod all build and their unit tests
-pass. The chain has **not** been exercised against a real Velocity proxy and a
-real game client on this machine; see "What is verified" at the end.
+See `docs/NETWORK_BINDING.md` (DECISION-021) for what the ticket is bound to:
+the requesting network, the account and the username, plus the one-live-session
+rule that makes a captured ticket worth one refused join rather than a second
+concurrent session. The access token is not handed to the game at all; the
+ticket file path is the only credential-shaped value the child process sees.
+
+Status 2026-12-10: the network-bound form of this transport is implemented on
+branch `feat/session-network-hardening`. The backend, the proxy plugin and the
+client mod all build and their unit tests pass. The chain has **not** been
+exercised against a real Velocity proxy and a real game client on this machine;
+see "What is verified" at the end.
 
 ## The shape of the work
 

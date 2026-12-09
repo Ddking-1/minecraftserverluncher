@@ -1,5 +1,58 @@
 ﻿# PROGRESS
 
+## 2026-12-10 - Network-bound join tickets and single-session enforcement (feat/session-network-hardening)
+
+- New `server/netloc`: pure compare ladder (`Exact` > `SamePrefix` `/24` or
+  `/64` > `SameRegion` `/16` or `/48` > `SameCountry` > `Different`), plus
+  `ComparePrefix` for the stored coarse label. `AllowsJoin` accepts everything
+  up to `SameCountry`; an unknown side never matches.
+- New optional `server/geoip` (maxminddb v2). `Open("")` means "not configured";
+  a set-but-unreadable path is a fatal startup error. Country only; city is
+  never a security decision.
+- Schema: `join_tickets` gained `network`, `country`, `takeover`; new
+  `player_presence` table; `sessions.prev_refresh_hash`. Migrations use the
+  existing ALTER loop.
+- `CreateJoinTicket(..., network, country, takeover)` and
+  `ConsumeJoinTicket` now returns the recorded metadata via `UPDATE ...
+  RETURNING`. Both DSNs use `_txlock=immediate`.
+- `server/database/presence.go`: 20-second lease keyed by a random
+  `connection_id`; a live lease is displaced only with explicit `takeover`, and
+  takeovers are budgeted at 5 per 10 minutes. `HeartbeatPresence` reports
+  `displaced`; `ReleasePresence` only matches its own connection.
+- API: `join-ticket` accepts `{"takeover":bool}`; `proxy/join` requires the
+  player `address` and `connection_id`, compares the network and claims
+  presence; new `GET /api/v1/presence`, `proxy/presence/heartbeat` and
+  `proxy/presence/release`.
+- Refresh reuse detection: rotation is conditional on the presented digest and
+  remembers the previous one; replaying a rotated-away token revokes the whole
+  session (`sessions/service.go`). Two concurrent refreshes cannot both win.
+- Velocity: the plugin generates a connection id per attempt, sends the
+  player's address with the ticket, beats every 5 seconds, disconnects a
+  displaced connection and releases the claim on disconnect.
+- Launcher: before asking for a ticket it reads presence; when the account is in
+  game it asks with the red destructive `ConfirmDialog` and only then sends
+  `takeover=true`. The real access token is no longer exported as
+  `MCSERVER_SESSION_TOKEN` (nothing read it; it was a live credential in the JVM
+  environment).
+- Fix: `BackendAuthClient::post` called `reply->ignoreSslErrors()`, which let a
+  forged certificate complete TLS and captured the password/refresh body. The
+  call is gone and the callback fires once, from `finished`.
+- Hardening in the same pass: the unread `alpha_session` cookie is no longer set
+  on login; a foreign `session_id` answers `404` exactly like a missing one
+  (session ids are sequential); tripwire detail is control-character stripped and
+  capped at 96 runes, and a trusted-proxy forwarding header must parse as an IP;
+  the anti-bot key map is bounded to 20k keys with least-recently-seen eviction;
+  `PurgeExpiredAuth` removes expired access tokens and sessions hourly from
+  `startMaintenance`; a partially failed admin ban answers `500` with the failed
+  steps instead of claiming success; `Close` stops background work before the
+  database closes. `TokenStorage::save` restricts the token file to the owner.
+- Checks: `go build ./...`, `go test ./...` (all packages), `gradlew
+  compileJava --offline`, launcher `cmake --build build-test1` and `ctest
+  38/38`.
+- Not verified: no real Velocity proxy or game client here, so presence
+  heartbeat/takeover is unit-tested only. The launcher still cannot create a
+  game instance, so the dialog is reached through no UI path yet.
+
 ## 2026-12-09 - Join-ticket transport, DECISION-010 (feat/join-ticket-transport)
 
 - Backend: `join_tickets` table in `migrate()`, `server/database/join_tickets.go`

@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Network-bound join tickets and single live session (2026-12-10, branch `feat/session-network-hardening`)
+
+- New `server/netloc`: a pure compare ladder (`Exact`, `SamePrefix`, `SameRegion`,
+  `SameCountry`, `Different`) and `ComparePrefix` for the stored coarse label.
+  A ticket is accepted only up to `SameCountry`; an unknown side never matches.
+- New optional `server/geoip` using DB-IP IP to City Lite (CC BY 4.0, no
+  account). Empty `AUTH_GEOIP_DB` keeps the backend prefix-only; a configured
+  but unreadable file fails startup. Attribution requirement documented in
+  `docs/NETWORK_BINDING.md`; `*.mmdb` is git-ignored.
+- Schema: `join_tickets` gained `network`, `country`, `takeover`; new
+  `player_presence` lease table; `sessions.prev_refresh_hash`. Both DSNs use
+  `_txlock=immediate`.
+- `POST /api/v1/join-ticket` accepts `{"takeover":bool}`; `POST
+  /api/v1/proxy/join` now requires the player `address` and `connection_id`,
+  refuses a foreign network (`network_changed`) and enforces one live session
+  (`session_active`, `switch_limit`). New `GET /api/v1/presence`,
+  `POST /api/v1/proxy/presence/heartbeat` and `.../release`.
+- Refresh-token reuse detection: rotation is conditional on the presented
+  digest and remembers the previous one; replaying a rotated-away token revokes
+  the whole session. Two concurrent refreshes cannot both succeed.
+- Velocity plugin: per-attempt connection id, player address with the ticket,
+  5-second heartbeat, disconnect on `displaced`, release on disconnect.
+- Launcher: presence check before launch; the "close the other session" dialog
+  is a destructive (red) `ConfirmDialog` and only sets `takeover=true` after the
+  player confirms. The real access token is no longer exported as
+  `MCSERVER_SESSION_TOKEN`.
+- Security fix: `BackendAuthClient::post` called `reply->ignoreSslErrors()`,
+  which let a forged certificate complete TLS and captured the login/refresh
+  body. Removed; the callback fires once.
+- Smaller fixes: login no longer sets the unread `alpha_session` cookie; a
+  foreign session id answers `404` like a missing one; tripwire detail is
+  control-character stripped and capped, and trusted-proxy forwarding headers
+  must parse as IPs; the anti-bot map is bounded; `PurgeExpiredAuth` sweeps
+  expired tokens and sessions hourly; a partially failed admin ban returns
+  `500` instead of `"banned"`; the token file is owner-only; `Close` stops
+  background work before the database.
+
 ### Join-ticket transport for proxy joins, DECISION-010 (2026-12-09, branch `feat/join-ticket-transport`)
 
 - New `join_tickets` table and `server/database/join_tickets.go`. A ticket is

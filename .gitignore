@@ -68,3 +68,7 @@ alpha/
 
 # Local planning-with-files state (per-agent working memory; not source)
 .planning/
+
+# Optional GeoIP databases (DB-IP Lite, ~120 MB; download per docs/NETWORK_BINDING.md)
+*.mmdb
+*.mmdb.gz

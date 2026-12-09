@@ -12,6 +12,35 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
+bound to the network it was requested from and the backend allows only one live
+game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.
+Short version:
+
+- Issue stores a coarse prefix (`/24` IPv4, `/64` IPv6) and, if
+  `AUTH_GEOIP_DB` points at a DB-IP City Lite MMDB, the country. The exact
+  address is never stored. Spend compares the player address the proxy reports
+  and accepts `Exact`/`SamePrefix`/`SameRegion`/`SameCountry`; anything else is
+  `network_changed`. GeoIP is optional; a configured-but-unreadable file is a
+  fatal startup error.
+- `player_presence` is a 20-second lease keyed by a per-connection id. The proxy
+  beats every 5 seconds; a live claim is displaced only by `takeover=true`,
+  which the launcher sends only after the player confirms a red destructive
+  dialog, and takeovers are budgeted (5 / 10 min). The displaced connection is
+  disconnected on its next heartbeat.
+- Refresh rotation is conditional on the presented digest and remembers the
+  previous one; replaying a rotated-away token revokes the whole session.
+- The real access token is no longer exported to the game process
+  (`MCSERVER_SESSION_TOKEN` is gone from `LauncherPartLaunch` and
+  `GameLauncher`): only the join-ticket file path is passed.
+- Hardening in the same pass: `BackendAuthClient::post` no longer calls
+  `ignoreSslErrors` (it used to accept a forged certificate and hand over the
+  password); login no longer sets the unread `alpha_session` cookie; a foreign
+  `session_id` answers 404 like a missing one; tripwire details are control
+  character stripped and length capped, and trusted-proxy IPs must parse as IPs;
+  the anti-bot key map is bounded; expired access tokens and sessions are swept
+  hourly; a partially failed admin ban answers 500 instead of claiming success.
+
 **Update 2026-12-09 (`feat/join-ticket-transport`, complete but not yet proven
 end to end):** the transport half of DECISION-010 exists. The launcher asks for
 a single-use join ticket (`POST /api/v1/join-ticket`, bearer auth), writes it to

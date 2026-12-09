@@ -2734,37 +2734,77 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     refreshLaunchUi();
     appendLaunchLog(tr("Csatlakozási jegy kérése…"));
 
-    m_authClient->requestJoinTicket(
-        session->access_token, [this, session](const JoinTicketResult &ticket) {
-            if (!ticket.success) {
-                showLaunchFailure(
-                    tr("A csatlakozási jegyet nem sikerült beszerezni: %1").arg(ticket.error));
-                m_launching = false;
-                refreshLaunchUi();
+    auto requestTicket = [this, session](bool takeover) {
+        m_authClient->requestJoinTicket(
+            session->access_token, takeover,
+            [this, session](const JoinTicketResult &ticket) {
+                if (!ticket.success) {
+                    showLaunchFailure(
+                        tr("A csatlakozási jegyet nem sikerült beszerezni: %1").arg(ticket.error));
+                    m_launching = false;
+                    refreshLaunchUi();
+                    return;
+                }
+                const qint64 expiresAt =
+                    QDateTime::currentMSecsSinceEpoch() + qMax(0, ticket.expiresIn) * 1000LL;
+                QString error;
+                if (!JoinTicketHandoff::write(JoinTicketHandoff::handoffPath(), ticket.ticket,
+                                              ticket.username, expiresAt, &error)) {
+                    // Without the handoff file the mod cannot answer the proxy,
+                    // so do not start a game that cannot join.
+                    showLaunchFailure(
+                        tr("A csatlakozási jegyet nem sikerült kiírni: %1").arg(error));
+                    m_launching = false;
+                    refreshLaunchUi();
+                    return;
+                }
+                // The selection may have changed while the request was in flight.
+                BaseInstance *current = selectedInstance();
+                if (current == nullptr) {
+                    JoinTicketHandoff::remove(JoinTicketHandoff::handoffPath());
+                    m_launching = false;
+                    refreshLaunchUi();
+                    return;
+                }
+                beginLaunchTask(session, current);
+            });
+    };
+
+    // Ask the backend whether the account already holds a live game session.
+    // Only an explicit "close the other one" answer carries takeover=true; a
+    // failed check proceeds without it, and the proxy then refuses the join if
+    // a session truly exists.
+    m_authClient->requestPresenceStatus(
+        session->access_token, [this, requestTicket](const PresenceStatus &presence) {
+            if (presence.ok && presence.inGame) {
+                if (presence.switchesRemaining <= 0) {
+                    showLaunchFailure(
+                        tr("Ez a fiók már bent van, és a váltási keret elfogyott. "
+                           "Próbáld később."));
+                    m_launching = false;
+                    refreshLaunchUi();
+                    return;
+                }
+                const QString where = presence.serverName.isEmpty()
+                    ? tr("egy másik szerveren")
+                    : tr("a(z) %1 szerveren").arg(presence.serverName);
+                const bool proceed = ConfirmDialog::ask(
+                    this, tr("A fiók már bent van"),
+                    tr("Ez a fiók jelenleg %1 fut. Ha folytatod, a másik "
+                       "játék-kapcsolat azonnal lecsatlakozik, és a másik kliens "
+                       "elveszítheti a nem mentett állapotát.")
+                        .arg(where),
+                    tr("Másik kör bezárása"), QString(), 1500, m_uiScale);
+                if (!proceed) {
+                    m_launching = false;
+                    refreshLaunchUi();
+                    return;
+                }
+                appendLaunchLog(tr("A másik kör bezárása kérve."));
+                requestTicket(true);
                 return;
             }
-            const qint64 expiresAt =
-                QDateTime::currentMSecsSinceEpoch() + qMax(0, ticket.expiresIn) * 1000LL;
-            QString error;
-            if (!JoinTicketHandoff::write(JoinTicketHandoff::handoffPath(), ticket.ticket,
-                                          ticket.username, expiresAt, &error)) {
-                // Without the handoff file the mod cannot answer the proxy, so
-                // do not start a game that cannot join.
-                showLaunchFailure(
-                    tr("A csatlakozási jegyet nem sikerült kiírni: %1").arg(error));
-                m_launching = false;
-                refreshLaunchUi();
-                return;
-            }
-            // The selection may have changed while the request was in flight.
-            BaseInstance *current = selectedInstance();
-            if (current == nullptr) {
-                JoinTicketHandoff::remove(JoinTicketHandoff::handoffPath());
-                m_launching = false;
-                refreshLaunchUi();
-                return;
-            }
-            beginLaunchTask(session, current);
+            requestTicket(false);
         });
 }
 

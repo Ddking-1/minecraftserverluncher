@@ -8,24 +8,33 @@ import (
 	"minecraftserverluncher/server/auth"
 )
 
+func issueTestTicket(t *testing.T, db *DB, accountID int64, username, raw, network, country string, takeover bool) string {
+	t.Helper()
+	digest := auth.HashToken(raw)
+	if err := db.CreateJoinTicket(accountID, username, digest, network, country, takeover); err != nil {
+		t.Fatalf("CreateJoinTicket: %v", err)
+	}
+	return digest
+}
+
 func TestJoinTicketLifecycle(t *testing.T) {
 	db := openTestDB(t)
 	acc, err := db.CreateAccount("joiner", "hash")
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	digest := auth.HashToken("ticket-value-1")
-	if err := db.CreateJoinTicket(acc.ID, acc.Username, digest); err != nil {
-		t.Fatalf("CreateJoinTicket: %v", err)
-	}
+	digest := issueTestTicket(t, db, acc.ID, acc.Username, "ticket-value-1", "81.2.69.0/24", "HU", false)
 
 	// Names are matched the way Minecraft matches them: case-insensitively.
-	accountID, err := db.ConsumeJoinTicket(digest, "JOINER")
+	consumed, err := db.ConsumeJoinTicket(digest, "JOINER")
 	if err != nil {
 		t.Fatalf("ConsumeJoinTicket: %v", err)
 	}
-	if accountID != acc.ID {
-		t.Fatalf("consumed account = %d, want %d", accountID, acc.ID)
+	if consumed.AccountID != acc.ID {
+		t.Fatalf("consumed account = %d, want %d", consumed.AccountID, acc.ID)
+	}
+	if consumed.Network != "81.2.69.0/24" || consumed.Country != "HU" || consumed.Takeover {
+		t.Fatalf("consumed metadata = %+v", consumed)
 	}
 
 	// A ticket is single use: the second presentation is indistinguishable from
@@ -35,13 +44,24 @@ func TestJoinTicketLifecycle(t *testing.T) {
 	}
 }
 
+func TestJoinTicketRecordsTakeoverIntent(t *testing.T) {
+	db := openTestDB(t)
+	acc, _ := db.CreateAccount("switcher", "hash")
+	digest := issueTestTicket(t, db, acc.ID, acc.Username, "ticket-takeover", "81.2.69.0/24", "HU", true)
+
+	consumed, err := db.ConsumeJoinTicket(digest, "switcher")
+	if err != nil {
+		t.Fatalf("ConsumeJoinTicket: %v", err)
+	}
+	if !consumed.Takeover {
+		t.Fatal("takeover intent was not preserved")
+	}
+}
+
 func TestJoinTicketWrongNameDoesNotSpend(t *testing.T) {
 	db := openTestDB(t)
 	acc, _ := db.CreateAccount("owner", "hash")
-	digest := auth.HashToken("ticket-value-2")
-	if err := db.CreateJoinTicket(acc.ID, acc.Username, digest); err != nil {
-		t.Fatalf("CreateJoinTicket: %v", err)
-	}
+	digest := issueTestTicket(t, db, acc.ID, acc.Username, "ticket-value-2", "", "", false)
 
 	if _, err := db.ConsumeJoinTicket(digest, "someoneelse"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("wrong-name ticket error = %v, want ErrNotFound", err)
@@ -55,10 +75,7 @@ func TestJoinTicketWrongNameDoesNotSpend(t *testing.T) {
 func TestJoinTicketExpires(t *testing.T) {
 	db := openTestDB(t)
 	acc, _ := db.CreateAccount("expired", "hash")
-	digest := auth.HashToken("ticket-value-3")
-	if err := db.CreateJoinTicket(acc.ID, acc.Username, digest); err != nil {
-		t.Fatalf("CreateJoinTicket: %v", err)
-	}
+	digest := issueTestTicket(t, db, acc.ID, acc.Username, "ticket-value-3", "", "", false)
 	past := time.Now().UTC().Add(-time.Minute).Format(timeLayout)
 	if _, err := db.sql.Exec(`UPDATE join_tickets SET expires_at = ? WHERE account_id = ?`, past, acc.ID); err != nil {
 		t.Fatalf("expire ticket: %v", err)
@@ -71,14 +88,8 @@ func TestJoinTicketExpires(t *testing.T) {
 func TestJoinTicketReissueInvalidatesPrevious(t *testing.T) {
 	db := openTestDB(t)
 	acc, _ := db.CreateAccount("reissue", "hash")
-	first := auth.HashToken("ticket-first")
-	second := auth.HashToken("ticket-second")
-	if err := db.CreateJoinTicket(acc.ID, acc.Username, first); err != nil {
-		t.Fatalf("CreateJoinTicket first: %v", err)
-	}
-	if err := db.CreateJoinTicket(acc.ID, acc.Username, second); err != nil {
-		t.Fatalf("CreateJoinTicket second: %v", err)
-	}
+	first := issueTestTicket(t, db, acc.ID, acc.Username, "ticket-first", "", "", false)
+	second := issueTestTicket(t, db, acc.ID, acc.Username, "ticket-second", "", "", false)
 	if _, err := db.ConsumeJoinTicket(first, "reissue"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("superseded ticket error = %v, want ErrNotFound", err)
 	}
@@ -90,7 +101,7 @@ func TestJoinTicketReissueInvalidatesPrevious(t *testing.T) {
 func TestJoinTicketRejectsEmptyUsername(t *testing.T) {
 	db := openTestDB(t)
 	acc, _ := db.CreateAccount("noname", "hash")
-	if err := db.CreateJoinTicket(acc.ID, "   ", auth.HashToken("ticket")); !errors.Is(err, ErrEmptyJoinTicketUsername) {
+	if err := db.CreateJoinTicket(acc.ID, "   ", auth.HashToken("ticket"), "", "", false); !errors.Is(err, ErrEmptyJoinTicketUsername) {
 		t.Fatalf("empty username error = %v, want ErrEmptyJoinTicketUsername", err)
 	}
 }

@@ -32,8 +32,17 @@ public class BackendAuthClient {
                 .build();
     }
 
-    /** Result of a backend authorization check. reason is null when allowed. */
-    public record AuthResult(boolean valid, String reason) {
+    /**
+     * Result of a backend authorization check. reason is null when allowed;
+     * code carries the machine-readable denial cause ("session_active",
+     * "network_changed", ...) so the proxy can say why instead of a generic
+     * failure.
+     */
+    public record AuthResult(boolean valid, String reason, String code) {
+
+        public AuthResult(boolean valid, String reason) {
+            this(valid, reason, null);
+        }
     }
 
     /**
@@ -65,13 +74,75 @@ public class BackendAuthClient {
      * the credential is worth one join, not one hour of sessions.
      */
     public CompletableFuture<AuthResult> validateJoinTicket(String ticket, String username) {
+        return validateJoinTicket(ticket, username, "", "", "");
+    }
+
+    /**
+     * Spends a single-use join ticket together with the network and connection
+     * context the proxy observed.
+     *
+     * <p>address is the player's own address (the backend compares it with the
+     * network the ticket was issued to; the proxy's own address is useless
+     * here), and connectionId identifies this proxy connection so the backend
+     * can enforce one live game connection per account and later tell this
+     * connection it has been displaced.
+     */
+    public CompletableFuture<AuthResult> validateJoinTicket(String ticket, String username,
+            String address, String connectionId, String serverName) {
         if (ticket == null || ticket.isEmpty()
-                || username == null || username.isEmpty()) {
+                || username == null || username.isEmpty()
+                || connectionId == null || connectionId.isEmpty()) {
             return CompletableFuture.completedFuture(new AuthResult(false, null));
         }
         String json = "{\"ticket\":\"" + escapeJson(ticket)
-                + "\",\"username\":\"" + escapeJson(username) + "\"}";
+                + "\",\"username\":\"" + escapeJson(username)
+                + "\",\"address\":\"" + escapeJson(address == null ? "" : address)
+                + "\",\"connection_id\":\"" + escapeJson(connectionId)
+                + "\",\"server_name\":\"" + escapeJson(serverName == null ? "" : serverName)
+                + "\"}";
         return postAuth("/api/v1/proxy/join", json);
+    }
+
+    /**
+     * Extends the presence lease. The answer is false when another connection
+     * took the account over; the proxy must then disconnect the player it
+     * still holds, which is what closes the older of two simultaneous
+     * sessions.
+     */
+    public CompletableFuture<Boolean> heartbeat(String connectionId, String serverName) {
+        if (connectionId == null || connectionId.isEmpty()) {
+            return CompletableFuture.completedFuture(false);
+        }
+        String json = "{\"connection_id\":\"" + escapeJson(connectionId)
+                + "\",\"server_name\":\"" + escapeJson(serverName == null ? "" : serverName)
+                + "\"}";
+        return postPresence("/api/v1/proxy/presence/heartbeat", json)
+                .thenApply(body -> body != null && !body.contains("\"displaced\""))
+                .exceptionally(err -> false);
+    }
+
+    /** Drops this connection's presence claim when the connection ends. */
+    public CompletableFuture<Void> release(String connectionId) {
+        if (connectionId == null || connectionId.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        String json = "{\"connection_id\":\"" + escapeJson(connectionId) + "\"}";
+        return postPresence("/api/v1/proxy/presence/release", json)
+                .thenApply(body -> (Void) null)
+                .exceptionally(err -> null);
+    }
+
+    private CompletableFuture<String> postPresence(String path, String json) {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .header("X-Admin-Token", adminToken)
+                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                .build();
+        return http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenApply(resp -> resp.statusCode() == 200 ? resp.body() : null)
+                .completeOnTimeout(null, 5, TimeUnit.SECONDS);
     }
 
     private CompletableFuture<AuthResult> postAuth(String path, String json) {

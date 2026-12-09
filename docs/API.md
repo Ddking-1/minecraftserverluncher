@@ -221,7 +221,39 @@ Responses:
 }
 ```
 
-## Admin endpoints
+## Join ticket and presence endpoints
+
+Bearer-token endpoints:
+
+- `POST /api/v1/join-ticket` — mint a single-use ticket. Body:
+  `{ "takeover": bool }` (optional; `true` only after the player explicitly
+  agreed to close an existing session). Response:
+  `{ "ticket", "username", "expires_in" }`. The ticket is bound to the
+  account, the username, the requesting network and, when a geo database is
+  installed, the country.
+- `GET /api/v1/presence` — whether the account is already in game. Response:
+  `{ "in_game": bool, "server_name"?: string, "since"?: string,
+  "switches_remaining": int }`. An expired lease reads as `in_game: false`.
+
+Proxy endpoints, gated by `X-Admin-Token` and called by the Velocity plugin:
+
+- `POST /api/v1/proxy/join` — spend a ticket. Body:
+  `{ "ticket", "username", "address", "connection_id", "server_name" }`.
+  `address` is the **player's** address as the proxy observed it; the backend's
+  own `RemoteAddr` is the proxy and cannot be used. A denial carries a
+  machine-readable `code`: `network_changed`, `network_unverified`,
+  `session_active` or `switch_limit`. Success:
+  `{ "status": "ok", "switches_remaining": int }`.
+- `POST /api/v1/proxy/presence/heartbeat` — body
+  `{ "connection_id", "server_name" }`; answer `{ "status": "ok" }` or
+  `{ "status": "displaced" }`. `displaced` means another connection took the
+  account over and this one must be disconnected.
+- `POST /api/v1/proxy/presence/release` — body `{ "connection_id" }`; drops the
+  claim when its connection ends. A release from a connection that no longer
+  holds the claim is a no-op.
+
+See `docs/NETWORK_BINDING.md` for the ladder, the lease model and the geo
+database.
 
 Admin endpoints are disabled (return `404`) unless `AUTH_ADMIN_TOKEN` is
 configured. Requests must present the token in the `X-Admin-Token` header,

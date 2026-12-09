@@ -486,6 +486,13 @@ Reversible: yes, before the first public release
 
 Legal review required: no
 
+Amendment (2026-12-10): DECISION-021 narrows this transport further. The ticket
+is bound to the requesting network and the backend allows one live game
+connection per account, and the access token is no longer exported to the game
+process in `MCSERVER_SESSION_TOKEN` - the handoff file path is the only value the
+child process receives. The env-variable wording in the 2026-12-06 text above
+describes the state before that amendment.
+
 ### DECISION-011 - Launch command reconstruction requires the real client launch path
 
 Date: 2026-12-06
@@ -1078,3 +1085,49 @@ There is still no database table or admin screen for crash reports, so
 view is added it must use `html/template` (auto-escaping) or
 `html.EscapeString`, never string concatenation: the scanner recognizes only
 unambiguous payload shapes and is not an HTML sanitizer.
+
+## DECISION-021: Join credentials are network-bound and one account may hold only one live game session
+
+Date: 2026-12-10
+Status: accepted and implemented
+
+The join ticket from DECISION-010 is bound to the network it was requested
+from, and the backend enforces one live game connection per account. The goal
+is to make a captured credential worth nothing from another location and to
+close the duplication window a second simultaneous session opens.
+
+Network binding. At issue the backend stores a coarse prefix (`/24` IPv4, `/64`
+IPv6) and, when a geo database is installed, the country. At spend the proxy
+sends the player's address and the backend accepts `Exact`, `SamePrefix`,
+`SameRegion` and `SameCountry`; anything else is refused. Only the prefix is
+stored, never the exact address, so the database is not a location log.
+
+Geo data. The optional country half uses DB-IP IP to City Lite under CC BY 4.0:
+free, no registration, directly downloadable, monthly. GeoLite2 was rejected
+because it requires an account and its EULA restricts redistribution. The file
+is not committed; the attribution "IP Geolocation by DB-IP" is a licence
+condition and is documented in `docs/NETWORK_BINDING.md`. An unreadable
+configured file is a fatal startup error rather than a silent fallback to
+prefix-only.
+
+Single session. `player_presence` is a 20-second lease keyed by a random
+per-connection id. A live lease is only displaced by a ticket that carries the
+player's explicit `takeover` consent, and takeovers are budgeted at five per ten
+minutes to stop two clients from kicking each other in a loop. The displaced
+connection learns it lost the account on its next heartbeat and is disconnected
+by the proxy. Check-and-act runs in one transaction with `_txlock=immediate`.
+
+Refresh reuse. A rotated-away refresh digest is remembered; presenting it again
+revokes the whole session, and rotation is conditional on the presented digest
+so two concurrent refreshes cannot both succeed.
+
+Consequences. An honest IP change costs at most one extra Play press: the refused
+ticket is burned, a fresh one is minted from the current network, and the player
+sees a clear message in between. The launcher asks before displacing a session
+and styles the confirm button as destructive (red). A crashed proxy frees its
+account after 20 seconds. The country level is a usability improvement and is
+never treated as a hard security boundary.
+
+Legal review required: yes for the DB-IP attribution, which must be shown by any
+deployment that uses the database. The database file itself must not be
+redistributed from this repository.

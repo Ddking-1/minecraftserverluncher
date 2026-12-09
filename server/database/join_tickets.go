@@ -19,11 +19,26 @@ const JoinTicketTTL = 2 * time.Minute
 // joining player, so it is never stored.
 var ErrEmptyJoinTicketUsername = errors.New("database: join ticket username is empty")
 
-// CreateJoinTicket stores a hashed, single-use join ticket bound to an account
-// and the account's current username. Issuing a new ticket invalidates every
-// unused ticket of the same account, so at most one ticket per account is live
-// at a time.
-func (db *DB) CreateJoinTicket(accountID int64, username, tokenHash string) error {
+// ConsumedJoinTicket is what a successful spend returns. The network and
+// country are the values recorded when the ticket was issued; the caller
+// compares them with where the ticket was actually presented from.
+type ConsumedJoinTicket struct {
+	AccountID int64
+	Username  string
+	Network   string
+	Country   string
+	Takeover  bool
+}
+
+// CreateJoinTicket stores a hashed, single-use join ticket bound to an account,
+// the account's current username, and the network the launcher asked from.
+// Issuing a new ticket invalidates every unused ticket of the same account, so
+// at most one ticket per account is live at a time.
+//
+// takeover is the player's answer to "this account is already in game": it is
+// carried to the spend so the proxy can displace the live connection without
+// asking again.
+func (db *DB) CreateJoinTicket(accountID int64, username, tokenHash, network, country string, takeover bool) error {
 	username = strings.TrimSpace(username)
 	if username == "" {
 		return ErrEmptyJoinTicketUsername
@@ -47,9 +62,10 @@ func (db *DB) CreateJoinTicket(accountID int64, username, tokenHash string) erro
 		return fmt.Errorf("database: prune join tickets: %w", err)
 	}
 	if _, err := tx.Exec(
-		`INSERT INTO join_tickets (account_id, username, token_hash, expires_at, used, created_at)
-		 VALUES (?, ?, ?, ?, 0, ?)`,
-		accountID, username, tokenHash, expires.Format(timeLayout), now.Format(timeLayout),
+		`INSERT INTO join_tickets (account_id, username, token_hash, network, country, takeover, expires_at, used, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+		accountID, username, tokenHash, network, country, boolToInt(takeover),
+		expires.Format(timeLayout), now.Format(timeLayout),
 	); err != nil {
 		return fmt.Errorf("database: create join ticket: %w", err)
 	}
@@ -59,38 +75,41 @@ func (db *DB) CreateJoinTicket(accountID int64, username, tokenHash string) erro
 // ConsumeJoinTicket validates and spends a join ticket. The update is the
 // validation: it succeeds only when the digest exists, is unused, has not
 // expired and belongs to the named player (case-insensitively, the way
-// Minecraft resolves player names). It returns the bound account id.
+// Minecraft resolves player names). It returns the ticket's recorded network
+// so the caller can compare it with the network the ticket was presented from.
 //
 // It returns ErrNotFound for an unknown, used, expired or wrongly named
 // ticket. The caller must treat all those cases the same way.
-func (db *DB) ConsumeJoinTicket(tokenHash, username string) (int64, error) {
+func (db *DB) ConsumeJoinTicket(tokenHash, username string) (*ConsumedJoinTicket, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
-		return 0, ErrNotFound
+		return nil, ErrNotFound
 	}
-	res, err := db.sql.Exec(
+	// UPDATE ... RETURNING keeps the check and the spend in one statement, so
+	// there is no window in which a ticket could be validated twice.
+	row := db.sql.QueryRow(
 		`UPDATE join_tickets SET used = 1
 		 WHERE token_hash = ? AND used = 0
 		   AND lower(username) = lower(?)
-		   AND expires_at > ?`,
+		   AND expires_at > ?
+		 RETURNING account_id, username, network, country, takeover`,
 		tokenHash, username, nowText(),
 	)
-	if err != nil {
-		return 0, fmt.Errorf("database: consume join ticket: %w", err)
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("database: consume join ticket count: %w", err)
-	}
-	if affected != 1 {
-		return 0, ErrNotFound
-	}
-	var accountID int64
-	if err := db.sql.QueryRow(`SELECT account_id FROM join_tickets WHERE token_hash = ?`, tokenHash).Scan(&accountID); err != nil {
+	var out ConsumedJoinTicket
+	var takeover int
+	if err := row.Scan(&out.AccountID, &out.Username, &out.Network, &out.Country, &takeover); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, ErrNotFound
+			return nil, ErrNotFound
 		}
-		return 0, fmt.Errorf("database: read join ticket account: %w", err)
+		return nil, fmt.Errorf("database: consume join ticket: %w", err)
 	}
-	return accountID, nil
+	out.Takeover = takeover != 0
+	return &out, nil
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }

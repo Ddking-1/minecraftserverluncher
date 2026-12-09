@@ -49,13 +49,57 @@ const accessIndex = new Map();
 const refreshIndex = new Map();
 /** @type {Map<string, {accountId: number, bytes: Buffer}>} */
 const skins = new Map();
-/** @type {Map<string, {accountId: number, username: string, expiresAt: number, used: boolean}>} */
+/** @type {Map<string, {accountId: number, username: string, network: string, takeover: boolean, expiresAt: number, used: boolean}>} */
 const joinTickets = new Map();
+/** @type {Map<number, {connectionId: string, serverName: string, network: string, heartbeatAt: number, takeoverCount: number, windowStart: number}>} */
+const presence = new Map();
 /** @type {Array<{id: string, accountId: number, message: string, os: string, machine: string, at: string}>} */
 const crashReports = [];
 
 const JOIN_TICKET_TTL_MS = 2 * 60 * 1000;
+const PRESENCE_LEASE_MS = 20 * 1000;
+const TAKEOVER_WINDOW_MS = 10 * 60 * 1000;
+const TAKEOVER_BUDGET = 5;
 const DEV_ADMIN_TOKEN = process.env.DEV_BACKEND_ADMIN_TOKEN ?? 'dev-admin-token';
+
+/**
+ * Coarse network label of an address, mirroring server/netloc: /24 for IPv4
+ * and the first four groups for IPv6. Returns '' for anything unparseable, and
+ * the caller treats '' as "no network evidence" instead of a match.
+ */
+function networkPrefix(address) {
+    const raw = String(address ?? '').trim().replace(/^\[|\](:\d+)?$/g, '');
+    const v4 = raw.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (v4 && v4.slice(1).every((part) => Number(part) <= 255)) {
+        return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`;
+    }
+    if (raw.includes(':')) {
+        const groups = raw.split(':').filter((group) => group.length > 0).slice(0, 4);
+        if (groups.length >= 2) return `${groups.join(':')}::/64`;
+    }
+    return '';
+}
+
+/** Wider label used to tolerate an ISP reassigning a nearby address. */
+function networkRegion(prefix) {
+    const v4 = String(prefix).match(/^(\d{1,3})\.(\d{1,3})\./);
+    if (v4) return `${v4[1]}.${v4[2]}.0.0/16`;
+    const v6 = String(prefix).match(/^([0-9a-fA-F:]+)::\/64$/);
+    if (v6) {
+        const groups = v6[1].split(':').filter(Boolean).slice(0, 3);
+        if (groups.length >= 2) return `${groups.join(':')}::/48`;
+    }
+    return '';
+}
+
+function presenceLive(row) {
+    return Boolean(row) && Date.now() - row.heartbeatAt <= PRESENCE_LEASE_MS;
+}
+
+function presenceSwitchesRemaining(row) {
+    if (!row || Date.now() - row.windowStart > TAKEOVER_WINDOW_MS) return TAKEOVER_BUDGET;
+    return Math.max(0, TAKEOVER_BUDGET - row.takeoverCount);
+}
 
 let nextAccountId = 1;
 
@@ -454,6 +498,11 @@ async function handleRequest(req, res) {
     if (method === 'POST' && path === '/api/v1/join-ticket') {
         const account = requireAccount(req, res);
         if (!account) return;
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
         const ticket = crypto.randomBytes(32).toString('base64url');
         for (const row of joinTickets.values()) {
             if (row.accountId === account.id) row.used = true;
@@ -461,6 +510,11 @@ async function handleRequest(req, res) {
         joinTickets.set(hashTicket(ticket), {
             accountId: account.id,
             username: account.username,
+            // Mirrors the Go backend: bind the ticket to the coarse network it
+            // was requested from; the country half needs a geo database the dev
+            // server does not ship.
+            network: networkPrefix(req.socket.remoteAddress),
+            takeover: body.takeover === true,
             expiresAt: Date.now() + JOIN_TICKET_TTL_MS,
             used: false,
         });
@@ -473,8 +527,28 @@ async function handleRequest(req, res) {
         return;
     }
 
+    // Mirrors GET /api/v1/presence: tells the launcher whether the account is
+    // already in game so it can ask before displacing a session.
+    if (method === 'GET' && path === '/api/v1/presence') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        const row = presence.get(account.id);
+        if (!presenceLive(row)) {
+            sendJson(res, 200, { in_game: false, switches_remaining: presenceSwitchesRemaining(row) });
+            return;
+        }
+        sendJson(res, 200, {
+            in_game: true,
+            server_name: row.serverName ?? '',
+            since: new Date(row.heartbeatAt).toISOString(),
+            switches_remaining: presenceSwitchesRemaining(row),
+        });
+        return;
+    }
+
     // Mirrors POST /api/v1/proxy/join. Admin-token gated like the real
-    // endpoint; the dev server has no bans, so it only spends the ticket.
+    // endpoint; the dev server has no bans or geo database, so it enforces the
+    // network prefix and the single live session only.
     if (method === 'POST' && path === '/api/v1/proxy/join') {
         if ((req.headers['x-admin-token'] ?? '') !== DEV_ADMIN_TOKEN) {
             sendError(res, 401, 'invalid admin token');
@@ -487,11 +561,122 @@ async function handleRequest(req, res) {
         }
         const ticket = String(body.ticket ?? '').trim();
         const username = String(body.username ?? '').trim();
+        const address = String(body.address ?? '').trim();
+        const connectionId = String(body.connection_id ?? '').trim();
+        if (!connectionId) {
+            sendJson(res, 200, { status: 'denied' });
+            return;
+        }
         const row = joinTickets.get(hashTicket(ticket));
         const ok = Boolean(row) && !row.used && row.expiresAt > Date.now()
             && row.username.toLowerCase() === username.toLowerCase();
-        if (ok) row.used = true;
-        sendJson(res, 200, { status: ok ? 'ok' : 'denied' });
+        if (!ok) {
+            sendJson(res, 200, { status: 'denied' });
+            return;
+        }
+        row.used = true;
+        const presented = networkPrefix(address);
+        if (!presented) {
+            sendJson(res, 200, { status: 'denied', code: 'network_unverified' });
+            return;
+        }
+        const issuedRegion = networkRegion(row.network);
+        if (row.network && row.network !== presented
+            && !(issuedRegion && issuedRegion === networkRegion(presented))) {
+            sendJson(res, 200, { status: 'denied', code: 'network_changed' });
+            return;
+        }
+
+        let current = presence.get(row.accountId);
+        if (current && !presenceLive(current)) {
+            // The previous connection stopped beating: it no longer holds the
+            // account, so no consent is needed. The takeover counters are kept
+            // on purpose, mirroring the Go backend: resetting them here would
+            // hand out five more displacements every time a lease expires.
+            presence.set(row.accountId, {
+                connectionId,
+                serverName: String(body.server_name ?? ''),
+                network: presented,
+                heartbeatAt: Date.now(),
+                takeoverCount: current.takeoverCount,
+                windowStart: current.windowStart,
+            });
+            current = presence.get(row.accountId);
+        }
+        if (current && current.connectionId !== connectionId) {
+            if (!row.takeover) {
+                sendJson(res, 200, {
+                    status: 'denied',
+                    code: 'session_active',
+                    switches_remaining: presenceSwitchesRemaining(current),
+                });
+                return;
+            }
+            if (presenceSwitchesRemaining(current) <= 0) {
+                sendJson(res, 200, { status: 'denied', code: 'switch_limit', switches_remaining: 0 });
+                return;
+            }
+            current.takeoverCount += 1;
+            current.connectionId = connectionId;
+            current.serverName = String(body.server_name ?? '');
+            current.network = presented;
+            current.heartbeatAt = Date.now();
+        } else if (current) {
+            current.heartbeatAt = Date.now();
+        } else {
+            presence.set(row.accountId, {
+                connectionId,
+                serverName: String(body.server_name ?? ''),
+                network: presented,
+                heartbeatAt: Date.now(),
+                takeoverCount: 0,
+                windowStart: Date.now(),
+            });
+        }
+        const stored = presence.get(row.accountId);
+        sendJson(res, 200, { status: 'ok', switches_remaining: presenceSwitchesRemaining(stored) });
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/proxy/presence/heartbeat') {
+        if ((req.headers['x-admin-token'] ?? '') !== DEV_ADMIN_TOKEN) {
+            sendError(res, 401, 'invalid admin token');
+            return;
+        }
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
+        const connectionId = String(body.connection_id ?? '').trim();
+        let owner = false;
+        for (const row of presence.values()) {
+            if (row.connectionId === connectionId) {
+                row.heartbeatAt = Date.now();
+                row.serverName = String(body.server_name ?? '');
+                owner = true;
+                break;
+            }
+        }
+        sendJson(res, 200, { status: owner ? 'ok' : 'displaced' });
+        return;
+    }
+
+    if (method === 'POST' && path === '/api/v1/proxy/presence/release') {
+        if ((req.headers['x-admin-token'] ?? '') !== DEV_ADMIN_TOKEN) {
+            sendError(res, 401, 'invalid admin token');
+            return;
+        }
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
+        const connectionId = String(body.connection_id ?? '').trim();
+        for (const [accountId, row] of presence.entries()) {
+            if (row.connectionId === connectionId) presence.delete(accountId);
+        }
+        sendJson(res, 200, { status: 'ok' });
         return;
     }
 

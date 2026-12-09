@@ -59,6 +59,10 @@ type Config struct {
 	// SkinStorageDir is the directory where processed skins and avatars are
 	// persisted. Skins survive a restart only when this is a writable path.
 	SkinStorageDir string
+	// GeoIPDBPath is the optional MMDB file used for the country half of the
+	// join-ticket network check. Empty means "prefix only": the binding still
+	// works, it just cannot tell "another country" from "another network".
+	GeoIPDBPath string
 	// TurnstileSiteKey is the public Cloudflare Turnstile site key (embedded in
 	// the frontend). Empty disables CAPTCHA enforcement.
 	TurnstileSiteKey string
@@ -118,6 +122,7 @@ func Load() (*Config, error) {
 		RateLimitPerMinute:  defaultRateLimitPerMin,
 		TrustProxy:          envBool("AUTH_TRUST_PROXY"),
 		SkinStorageDir:      envOr("AUTH_SKIN_STORAGE_DIR", defaultSkinStorageDir),
+		GeoIPDBPath:         strings.TrimSpace(os.Getenv("AUTH_GEOIP_DB")),
 		TurnstileSiteKey:    os.Getenv("AUTH_TURNSTILE_SITE_KEY"),
 		TurnstileSecret:     os.Getenv("AUTH_TURNSTILE_SECRET"),
 		RequireDeviceID:     envBool("AUTH_REQUIRE_DEVICE_ID"),

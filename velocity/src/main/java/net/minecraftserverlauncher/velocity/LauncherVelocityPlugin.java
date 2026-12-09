@@ -23,7 +23,11 @@ import net.minecraftserverlauncher.velocity.auth.JoinAuthorization;
 import net.minecraftserverlauncher.velocity.auth.JoinTicketPayload;
 import net.minecraftserverlauncher.velocity.config.PluginConfig;
 import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -73,6 +77,16 @@ public final class LauncherVelocityPlugin {
     // machine is plain Java so it can be unit tested; it is internally
     // synchronized so the login thread and the connection thread never race.
     private final JoinAuthorization authorized = new JoinAuthorization();
+
+    // Presence bookkeeping. connectionId identifies one proxy connection and is
+    // what the backend uses to enforce a single live game session. It is created
+    // at login, handed to the backend with the ticket, and released on
+    // disconnect.
+    private final Map<UUID, String> connectionIds = new ConcurrentHashMap<>();
+    private final Map<UUID, ScheduledTask> heartbeats = new ConcurrentHashMap<>();
+    // Lower-cased username -> connection id, held only between PreLogin and
+    // PostLogin because PreLogin has no UUID yet.
+    private final Map<String, String> pendingConnections = new ConcurrentHashMap<>();
 
     // Guards against a second ProxyInitializeEvent configuring the plugin
     // twice and re-subscribing the same instance over stale state.
@@ -163,14 +177,23 @@ public final class LauncherVelocityPlugin {
                                 continuation.resume();
                                 return;
                             }
-                            authClient.validateJoinTicket(ticket.get(), username)
+                            // One connection id per attempt. It is created here,
+                            // before any backend state exists, so a replayed
+                            // ticket cannot inherit or revive another
+                            // connection's presence claim.
+                            String connectionId = UUID.randomUUID().toString();
+                            authClient.validateJoinTicket(ticket.get(), username,
+                                            remoteAddress(inbound), connectionId, "")
                                     .whenComplete((result, error) -> {
                                         if (result == null || !result.valid()) {
-                                            String reason = result == null ? null : result.reason();
+                                            pendingConnections.remove(username.toLowerCase(Locale.ROOT));
                                             event.setResult(PreLoginEvent.PreLoginComponentResult.denied(
-                                                    Component.text(reason != null && !reason.isBlank()
-                                                            ? "Banned: " + reason
-                                                            : "Session not authorized")));
+                                                    Component.text(denialMessage(result))));
+                                        } else {
+                                            // Held for PostLogin, which knows the
+                                            // player UUID the heartbeat and the
+                                            // release are keyed by.
+                                            pendingConnections.put(username.toLowerCase(Locale.ROOT), connectionId);
                                         }
                                         continuation.resume();
                                     });
@@ -207,14 +230,92 @@ public final class LauncherVelocityPlugin {
             player.disconnect(Component.text("Session not authorized"));
             return;
         }
+        String connectionId = pendingConnections.remove(player.getUsername().toLowerCase(Locale.ROOT));
+        if (connectionId == null) {
+            // The backend claim exists but this plugin process did not create
+            // the id (for example after a plugin reload). The lease expires on
+            // its own, but admitting the player without a heartbeat would let a
+            // second session coexist, so fail closed.
+            authorized.revoke(player.getUniqueId(), player);
+            player.disconnect(Component.text("Session not authorized"));
+            return;
+        }
         if (!player.isActive()) {
             // The connection ended while the login was completing; do not
-            // leave an entry behind for a connection that is already gone.
+            // leave an entry behind for a connection that is already gone. The
+            // presence lease expires on its own.
             authorized.revoke(player.getUniqueId(), player);
             logger.debug("Player {} disconnected during authorization", player.getUsername());
             return;
         }
+        connectionIds.put(player.getUniqueId(), connectionId);
+        ScheduledTask beat = server.getScheduler()
+                .buildTask(this, () -> sendHeartbeat(player, connectionId))
+                .repeat(5, TimeUnit.SECONDS)
+                .schedule();
+        heartbeats.put(player.getUniqueId(), beat);
         logger.debug("Player {} authorized", player.getUsername());
+    }
+
+    /**
+     * Asks the backend whether this connection still owns the account. A false
+     * answer means another connection took the account over; the older session
+     * is disconnected here, which is what makes "one live game connection per
+     * account" true even when the first connection is still healthy.
+     */
+    private void sendHeartbeat(Player player, String connectionId) {
+        if (!player.isActive()) {
+            return;
+        }
+        String serverName = player.getCurrentServer()
+                .map(server -> server.getServerInfo().getName())
+                .orElse("");
+        authClient.heartbeat(connectionId, serverName).thenAccept(owned -> {
+            if (!owned && player.isActive()) {
+                server.getScheduler().buildTask(this, () -> {
+                    if (player.isActive()) {
+                        player.disconnect(Component.text(
+                                "Another session signed in with this account"));
+                    }
+                }).schedule();
+            }
+        });
+    }
+
+    /** The player's own address as the proxy sees it, for network binding. */
+    private static String remoteAddress(InboundConnection inbound) {
+        try {
+            var address = inbound.getRemoteAddress();
+            if (address != null && address.getAddress() != null) {
+                return address.getAddress().getHostAddress();
+            }
+        } catch (RuntimeException ignored) {
+            // An unreadable address fails closed at the backend: the ticket
+            // cannot be bound without one.
+        }
+        return "";
+    }
+
+    /** Maps a backend denial code to the message the player sees. */
+    private static String denialMessage(BackendAuthClient.AuthResult result) {
+        if (result == null) {
+            return "Session not authorized";
+        }
+        String code = result.code();
+        if ("session_active".equals(code)) {
+            return "This account is already in game. Close the other session and try again.";
+        }
+        if ("network_changed".equals(code)) {
+            return "Your network changed during launch. Please try again.";
+        }
+        if ("switch_limit".equals(code)) {
+            return "Too many session switches. Please try again later.";
+        }
+        String reason = result.reason();
+        if (reason != null && !reason.isBlank()) {
+            return "Banned: " + reason;
+        }
+        return "Session not authorized";
     }
 
     /**
@@ -225,6 +326,17 @@ public final class LauncherVelocityPlugin {
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
         Player player = event.getPlayer();
+        pendingConnections.remove(player.getUsername().toLowerCase(Locale.ROOT));
+        ScheduledTask beat = heartbeats.remove(player.getUniqueId());
+        if (beat != null) {
+            beat.cancel();
+        }
+        String connectionId = connectionIds.remove(player.getUniqueId());
+        if (connectionId != null) {
+            // Drops the presence claim immediately instead of waiting for the
+            // lease to expire, so the player can rejoin at once.
+            authClient.release(connectionId);
+        }
         if (authorized.revoke(player.getUniqueId(), player)) {
             logger.debug("Player {} authorization removed on disconnect", player.getUsername());
         }

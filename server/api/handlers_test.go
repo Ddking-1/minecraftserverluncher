@@ -118,24 +118,39 @@ func TestRegisterLoginRefreshLogoutFlow(t *testing.T) {
 		t.Fatal("refresh must return a new (rotated) refresh token")
 	}
 
-	// The OLD refresh token is invalidated after use (rotation).
-	code, _ = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
-		"refresh_token": refresh,
-	}, "")
-	if code != http.StatusUnauthorized {
-		t.Fatalf("refresh with consumed token status = %d, want 401", code)
-	}
-
-	// The rotated refresh token still works.
-	code, _ = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
+	// The rotated refresh token still works once.
+	code, out = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
 		"refresh_token": rotatedRefresh,
 	}, "")
 	if code != http.StatusOK {
-		t.Fatalf("refresh with rotated token status = %d, want 200", code)
+		t.Fatalf("refresh with rotated token status = %d, body = %v", code, out)
+	}
+	newestRefresh := out["refresh_token"].(string)
+
+	// Replaying a rotated-away token is treated as theft: the whole session is
+	// revoked, so both the replayed token and the newest one stop working.
+	code, _ = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
+		"refresh_token": rotatedRefresh,
+	}, "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("refresh with reused token status = %d, want 401", code)
+	}
+	code, _ = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
+		"refresh_token": newestRefresh,
+	}, "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("refresh after reuse detection status = %d, want 401", code)
 	}
 
-	// Logout-all using the new access token revokes every session.
-	code, out = doJSON(t, h, http.MethodPost, "/api/v1/auth/logout-all", nil, newAccess)
+	// Logout-all using a fresh login revokes every session.
+	code, out = doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]any{
+		"username": "player1", "password": "supersecret", "device_id": "dev-player1",
+	}, "")
+	if code != http.StatusOK {
+		t.Fatalf("second login status = %d, body = %v", code, out)
+	}
+	logoutAccess := out["access_token"].(string)
+	code, out = doJSON(t, h, http.MethodPost, "/api/v1/auth/logout-all", nil, logoutAccess)
 	if code != http.StatusOK {
 		t.Fatalf("logout-all status = %d, body = %v", code, out)
 	}

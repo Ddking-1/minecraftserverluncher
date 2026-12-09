@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"minecraftserverluncher/server/config"
 	"minecraftserverluncher/server/database"
 	"minecraftserverluncher/server/devices"
+	"minecraftserverluncher/server/geoip"
 	"minecraftserverluncher/server/sessions"
 	"minecraftserverluncher/server/web"
 )
@@ -50,6 +52,14 @@ type Server struct {
 
 	// Anti-bot / anti-abuse helpers.
 	antiBot *antiBot
+
+	// locator is the optional IP-to-country lookup used to widen the
+	// join-ticket network check. nil means prefix-only, which is a supported
+	// configuration, not a fault.
+	locator geoip.Locator
+
+	// pruneStop closes the auth-table sweep loop started by startMaintenance.
+	pruneStop chan struct{}
 }
 
 // NewServer constructs the API server with caches for read-heavy endpoints.
@@ -95,7 +105,28 @@ func NewServer(db *database.DB, cfg *config.Config, skinHandler *SkinHandler) *S
 		return nil
 	})
 
+	// Sweep expired auth rows hourly so the tables do not grow forever.
+	s.startMaintenance()
+
 	return s
+}
+
+// SetGeoLocator installs the optional country lookup. main opens the MMDB from
+// the environment and hands it over; tests and prefix-only deployments leave it
+// unset. Passing nil restores prefix-only behaviour.
+func (s *Server) SetGeoLocator(l geoip.Locator) {
+	s.locator = l
+}
+
+// countryOf returns the ISO country of addr, or "" when no database is
+// installed or the address is unknown. An empty answer never matches another
+// empty answer downstream, so a missing database degrades to prefix-only
+// instead of silently treating every client as the same country.
+func (s *Server) countryOf(addr netip.Addr) string {
+	if s == nil || s.locator == nil || !addr.IsValid() {
+		return ""
+	}
+	return s.locator.Lookup(addr).Country
 }
 
 // Close shuts down background workers and connections held by the server so the
@@ -108,16 +139,19 @@ func (s *Server) Close() {
 	if s.limiter != nil {
 		s.limiter.Stop()
 	}
-	if s.db != nil {
-		s.db.Close()
-	}
+	// Background workers must stop before the database closes: a sweep that
+	// wakes up after Close would otherwise query a closed pool.
+	s.stopMaintenance()
 	if s.bg != nil {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		for _, fn := range s.bg {
 			fn()
 		}
 		s.bg = nil
+		s.mu.Unlock()
+	}
+	if s.db != nil {
+		s.db.Close()
 	}
 }
 
@@ -154,6 +188,9 @@ func (s *Server) Handler() http.Handler {
 	public.HandleFunc("POST /api/v1/proxy/auth", s.handleProxyAuth)
 	// Consumes a single-use join ticket presented by the proxy during login.
 	public.HandleFunc("POST /api/v1/proxy/join", s.handleProxyJoin)
+	// Presence lease control, called by the proxy only (admin-token gated).
+	public.HandleFunc("POST /api/v1/proxy/presence/heartbeat", s.handlePresenceHeartbeat)
+	public.HandleFunc("POST /api/v1/proxy/presence/release", s.handlePresenceRelease)
 	if s.PterodactylWebhook != nil {
 		// Authenticated by the HMAC signature over the raw body, not a bearer
 		// token, so it belongs to the public group.
@@ -184,6 +221,10 @@ func (s *Server) Handler() http.Handler {
 	// starts the game. The ticket is bound to this account and expires in two
 	// minutes; the proxy spends it during login.
 	protected.HandleFunc("POST /api/v1/join-ticket", s.handleIssueJoinTicket)
+
+	// The launcher checks this before launching so it can ask the player
+	// whether to displace an existing session instead of failing the launch.
+	protected.HandleFunc("GET /api/v1/presence", s.handlePresenceStatus)
 
 	// ID-addressed processed skin files (upload -> immutable image + avatar).
 	// They live under a separate prefix because "{id}" would collide with the
@@ -235,6 +276,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/tasks/", wrap(protectedGroup))
 	mux.Handle("/api/v1/crash-reports", wrap(protectedGroup))
 	mux.Handle("/api/v1/join-ticket", wrap(protectedGroup))
+	mux.Handle("/api/v1/presence", wrap(protectedGroup))
 	mux.Handle("/api/admin/", wrap(adminGroup))
 	// The server-control endpoint lives under /api/server/, not /api/admin/,
 	// and must be mounted on the admin group or it is unreachable.

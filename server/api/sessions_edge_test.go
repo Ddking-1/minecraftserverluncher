@@ -237,20 +237,15 @@ func TestConcurrentSessionLimits(t *testing.T) {
 		t.Fatal("refresh must return a new rotated token")
 	}
 
-	// The old second refresh token must now be invalid (rotation).
-	code, _ = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
-		"refresh_token": secondRefresh,
-	}, "")
-	if code != http.StatusUnauthorized {
-		t.Fatalf("refresh with consumed token status = %d, want 401", code)
-	}
-
-	// The rotated refresh token must still work.
-	code, _ = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
+	// Rotation makes the previous digest the session's "previous" token; a
+	// replay of it would revoke the whole session, which is covered explicitly
+	// in TestRegisterLoginRefreshLogoutFlow. Here the rotated token must work
+	// so the rest of this test keeps a live session to revoke.
+	code, out3 = doJSON(t, h, http.MethodPost, "/api/v1/auth/refresh", map[string]any{
 		"refresh_token": rotatedRefresh,
 	}, "")
 	if code != http.StatusOK {
-		t.Fatalf("refresh with rotated token status = %d, want 200", code)
+		t.Fatalf("refresh with rotated token status = %d, body = %v", code, out3)
 	}
 
 	// Logout-all using the rotated session must kill the remaining session too.

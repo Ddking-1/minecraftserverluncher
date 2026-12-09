@@ -1,3 +1,43 @@
+## 2026-12-10 - Network binding + single-session hardening COMPLETE, pending a real proxy run (feat/session-network-hardening)
+
+Status: implemented and green in every component on this machine. `go build
+./...` and `go test ./...` in `server`, `gradlew compileJava --offline` in
+`velocity`, `cmake --build build-test1` and `ctest` 38/38 in the launcher.
+
+Done:
+- `server/netloc` (pure, unit tested) and optional `server/geoip` (DB-IP Lite
+  City, CC BY 4.0, no account). Prefix-only is a supported configuration;
+  `AUTH_GEOIP_DB` points at the MMDB and a bad path is a fatal startup error.
+- Tickets are bound to the coarse prefix at issue and checked at spend, so a
+  ticket captured elsewhere is refused (`network_changed`). Only the prefix is
+  stored, never the exact address.
+- `player_presence` lease (20 s, heartbeat 5 s) enforces one live game
+  connection per account. A live claim is displaced only by explicit `takeover`
+  from the launcher, budgeted at 5 per 10 minutes; the displaced connection is
+  disconnected on its next heartbeat.
+- Refresh reuse detection: rotation is conditional and remembers the previous
+  digest; replaying it revokes the session.
+- Launcher: presence check before launch, red destructive confirm for "close
+  the other session", `takeover=true` only after confirmation. The access token
+  is no longer placed in the JVM environment.
+- Fixed a live MITM hole in `BackendAuthClient::post` (`ignoreSslErrors`).
+- Smaller holes closed in the same pass: no unread `alpha_session` cookie on
+  login; foreign session ids answer 404 like missing ones; tripwire details are
+  sanitised and capped, and trusted-proxy addresses must parse as IPs; the
+  anti-bot map is bounded; expired tokens and sessions are swept hourly;
+  partially failed admin bans are reported as errors; the token file is
+  owner-only; `Close` stops background work before closing the database.
+
+Known limits:
+- No Velocity proxy and no game client here: the heartbeat/takeover path is
+  unit-tested only.
+- The launcher cannot create a game instance, so the launch button (and thus the
+  takeover dialog) is still unreachable from the UI.
+- The proxy must report the player's address; a NAT or a lying plugin defeats
+  the network half. Documented in `docs/NETWORK_BINDING.md`.
+- GeoIP needs a per-deployment download and the DB-IP attribution; without it
+  the country level simply never matches.
+
 ## 2026-12-09 - Join-ticket transport COMPLETE, pending one real end-to-end run (feat/join-ticket-transport)
 
 Status: the transport half of DECISION-010 is implemented and unit-tested in

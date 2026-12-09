@@ -11,12 +11,20 @@ import (
 
 	"minecraftserverluncher/server/auth"
 	"minecraftserverluncher/server/database"
+	"minecraftserverluncher/server/netloc"
 )
 
 type joinTicketResponse struct {
 	Ticket    string `json:"ticket"`
 	Username  string `json:"username"`
 	ExpiresIn int    `json:"expires_in"`
+}
+
+// joinTicketRequest is the launcher's answer to "this account is already in
+// game". takeover is optional and defaults to false, which is the safe answer:
+// a missing field never displaces a live connection.
+type joinTicketRequest struct {
+	Takeover bool `json:"takeover"`
 }
 
 // handleIssueJoinTicket handles POST /api/v1/join-ticket for an authenticated
@@ -27,6 +35,14 @@ func (s *Server) handleIssueJoinTicket(w http.ResponseWriter, r *http.Request) {
 	if accountID == 0 {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
+	}
+	// The body is optional so older launchers that post nothing keep working;
+	// they simply cannot request a takeover.
+	var req joinTicketRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !decodeBody(w, r, &req) {
+			return
+		}
 	}
 	account, err := s.db.AccountByID(accountID)
 	if err != nil {
@@ -42,7 +58,13 @@ func (s *Server) handleIssueJoinTicket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if err := s.db.CreateJoinTicket(accountID, account.Username, auth.HashToken(ticket)); err != nil {
+	// Bind the ticket to where it was requested. The client publishes an
+	// address, not an identity, so only the coarse prefix is stored; the
+	// country is kept only when a geo database is installed.
+	addr := netloc.Parse(s.clientIP(r))
+	network := netloc.PrefixString(addr)
+	country := s.countryOf(addr)
+	if err := s.db.CreateJoinTicket(accountID, account.Username, auth.HashToken(ticket), network, country, req.Takeover); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}

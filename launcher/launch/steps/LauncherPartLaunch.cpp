@@ -18,14 +18,12 @@ namespace {
 
 // The session token never goes on the command line: any local process can read
 // another process's arguments. The client is given this fixed, unusable
-// sentinel instead, and the real token travels only in the
-// MCSERVER_SESSION_TOKEN environment variable (the same name
-// core/GameLauncher uses). The launcher's own client integration (the Fabric
-// mod in DECISION-010) is what turns that environment value into a join
-// ticket. Until that mod exists, vanilla-server join authorization is not
-// end-to-end; see DECISION-011.
+// sentinel instead. The real credential is never handed to the game at all:
+// the launcher writes a single-use join ticket to the handoff file (see
+// DECISION-010) and the Fabric client mod answers the proxy's login query with
+// it. Environment blocks, JVM crash dumps and mods can all read variables, so
+// no reusable token is placed there either.
 const char *const kRedactedAccessToken = "<redacted>";
-const char *const kSessionTokenEnv = "MCSERVER_SESSION_TOKEN";
 // The client mod (client-mod/) reads this path during login, answers the
 // proxy's query with the ticket, and deletes the file. The path is passed
 // instead of the ticket so the credential never sits in an environment block.
@@ -244,8 +242,6 @@ QStringList LauncherPartLaunch::buildCommandLine(QString *error) const
 QProcessEnvironment LauncherPartLaunch::buildEnvironment() const
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    if (m_session && !m_session->access_token.isEmpty())
-        env.insert(QLatin1String(kSessionTokenEnv), m_session->access_token);
     // The handoff file is written by the launcher right before the launch and
     // consumed by the mod during login. Point the game at it only when it
     // exists: a game started without the launcher must not be told to read a
@@ -261,7 +257,7 @@ QStringList LauncherPartLaunch::buildGameArgs() const
     QStringList args;
     args << QStringLiteral("--username") << (m_session ? m_session->username : QStringLiteral("Player"));
     args << QStringLiteral("--uuid") << (m_session ? m_session->uuid : QString());
-    // Unusable on purpose; the real token is in MCSERVER_SESSION_TOKEN.
+    // Unusable on purpose; the join ticket travels through the handoff file.
     args << QStringLiteral("--accessToken") << QLatin1String(kRedactedAccessToken);
     args << QStringLiteral("--version") << QStringLiteral("1.21.11");
     // --versionType is optional and defaults to release; left out on purpose.

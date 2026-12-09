@@ -147,8 +147,11 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	// A session that belongs to another account answers exactly like one that
+	// does not exist. Session ids are sequential, so a distinguishable 403
+	// would let any signed-in user enumerate other accounts' sessions.
 	if srow.AccountID != accountID {
-		writeError(w, http.StatusForbidden, "forbidden")
+		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
 	if err := s.db.RevokeSession(srow.ID); err != nil {
