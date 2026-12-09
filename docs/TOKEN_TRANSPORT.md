@@ -1,94 +1,143 @@
 # Token transport: launcher to proxy
 
-Companion to DECISION-010. This note says what the implementation task builds and
-which files it touches. It does not restate the decision's reasoning.
+Companion to DECISION-010. This note says what is built, which files carry it,
+and what is still unverified. It does not restate the decision's reasoning.
 
-## What exists today
+Status 2026-12-09: implemented on branch `feat/join-ticket-transport`. The
+backend, the proxy plugin and the client mod all build and their unit tests
+pass. The chain has **not** been exercised against a real Velocity proxy and a
+real game client on this machine; see "What is verified" at the end.
 
-The proxy checks a joining player in `PostLoginEvent`
-(`velocity/src/main/java/net/minecraftserverlauncher/velocity/LauncherVelocityPlugin.java:80`).
-The token comes from a `minecraftserverlauncher-token` GameProfile property, which
-the launcher cannot write. The backend check is now bound to the player's name
-(`server/api/proxy.go`, commit `cdf10cb`), so a stolen token cannot be used under
-another name.
+## The shape of the work
 
-Two facts about the proxy decide the shape of the work.
-`GameProfileRequestEvent` fires after Mojang auth and before the `ConnectedPlayer`
-is created; a plugin may replace the whole profile there. `LoginEvent` is the last
-point where a connection can be refused, and it fires after the profile and
-permissions are ready. `PostLoginEvent` fires after the proxy has already sent
-`ServerLoginSuccessPacket`.
+Two facts about the proxy decided it.
 
-The proxy can write profile properties itself. A property the proxy can write is
-useless as proof of client identity. The token has to arrive over the client
-connection, and the backend has to be the authority that says whether it is real.
+`GameProfileRequestEvent` fires after Mojang auth and before the
+`ConnectedPlayer` exists; a plugin may replace the whole profile there. The
+proxy can write profile properties itself, so a property the proxy can write
+proves nothing about the client.
 
-## What the implementation task builds
+`PostLoginEvent` fires after the proxy has already sent
+`ServerLoginSuccessPacket`, and play-phase plugin messages need a backend
+connection that does not exist yet. Both are too late to ask the client
+anything.
 
-A client mod sends the launcher's access token during authentication. The plugin
-answers in `LoginEvent` rather than `PostLoginEvent`, so a refused player never gets
-past that point.
+`PreLoginEvent` is the right hook. Velocity 4.2 lets a plugin cast the
+inbound connection to `LoginPhaseConnection` and call
+`sendLoginPluginMessage`, and the documented behaviour is that *the login
+process does not continue until there are no more login plugin messages that
+require responses*. That is a blocking question in the login phase, which is
+exactly what this transport needs. The login-phase query also removes the
+open timing risk the earlier note carried: there is nothing to race against.
 
-The backend gains a join ticket. The launcher asks for one after authentication;
-the ticket binds account id, username and an expiry, and is single use. The plugin
-presents it with the joining username, and the backend consumes it. A replayed
-ticket fails because it is already spent. A ticket used under another name fails on
-the binding check that already exists.
+## Protocol
 
-Minecraft has no stable per-account UUID in this system yet: `accounts` stores a
-username and nothing a client can send. The ticket binds the account id and the
-username. A Minecraft UUID column is a separate decision, not part of this work.
+Channel: `minecraftserverlauncher:join-ticket` (login phase only).
 
-The mod is untrusted. Anyone can patch a mod or fake a plugin message. The mod only
-transports the credential; the signature, the expiry and the single-use rule live
-on the server.
+Request, proxy to client: one byte, the protocol version (`1`).
 
-## Files the implementation task changes
+Response, client to proxy:
 
-Backend:
+| Bytes | Content |
+|---|---|
+| 0 | protocol version (`1`) |
+| 1..n | the ticket, UTF-8, `A-Z a-z 0-9 _ -`, 20-128 characters |
 
-- `server/database/` gains a join-ticket table and the two helpers that issue and
-  consume a ticket. The row holds account id, a token hash, an expiry and a used
-  marker. Nothing sensitive is stored in clear.
-- `server/api/proxy.go` gains the ticket check beside the existing token check.
-- `server/api/router.go` gains the issue endpoint, behind the authenticated account
-  route group.
-- `server/api/proxy_test.go` gains the replay test and the wrong-name test.
+A client without the mod, or one that does not recognise the channel, answers
+"not understood" with an empty body. The proxy treats that, a wrong version, a
+malformed ticket, a backend denial and a 5-second timeout identically: the
+login is refused.
 
-Plugin:
+## Backend
 
-- `velocity/src/main/java/net/minecraftserverlauncher/velocity/auth/BackendAuthClient.java`
-  gains the ticket call.
-- `velocity/src/main/java/net/minecraftserverlauncher/velocity/LauncherVelocityPlugin.java`
-  moves the check to `LoginEvent` and registers the plugin message channel used
-  during authentication.- A new class under `velocity/src/main/java/net/minecraftserverlauncher/velocity/auth/`
-  parses the mod payload.
+- `server/database/join_tickets.go` + the `join_tickets` table: `CreateJoinTicket`
+  stores a SHA-256 digest bound to account id, username and a two-minute expiry,
+  and marks every earlier unused ticket of the account as used.
+  `ConsumeJoinTicket` is a single conditional `UPDATE ... WHERE used = 0 AND
+  lower(username) = lower(?) AND expires_at > ?`, so the check and the spend are
+  one atomic statement. Expired rows are pruned on the next issue.
+- `POST /api/v1/join-ticket` (bearer auth, `server/api/join_ticket.go`) returns
+  `{ticket, username, expires_in}` with `Cache-Control: no-store`. This is the
+  only place the clear ticket exists.
+- `POST /api/v1/proxy/join` (admin token, `server/api/proxy.go`) spends a ticket
+  and applies the existing ban rules. Unknown, expired, spent and wrong-name
+  tickets all answer `{"status":"denied"}` so they cannot be told apart.
+- `POST /api/v1/proxy/auth` still exists for proxies that have not been
+  upgraded. It keeps the identity binding added in `cdf10cb`.
 
-Client mod, new:
+## Proxy plugin
 
-- A Fabric project under `client-mod/`. That mod reads the token from the launcher's
-  handoff file and answers the proxy's query; it decides nothing.
+- `LauncherVelocityPlugin.onPreLogin` sends the query, spends the answer and
+  resumes or denies the login. `onPostLogin` now only records the connection in
+  `JoinAuthorization`; there is no second backend call.
+- `JoinTicketPayload` is the wire format. It rejects a missing, oversized,
+  wrongly versioned or non-base64url body before anything reaches the HTTP
+  client or the log.
+- `BackendAuthClient.validateJoinTicket` posts to `/api/v1/proxy/join`. Both
+  calls share `postAuth`, so the admin header, the 5-second bound and the reason
+  parsing cannot drift apart.
 
-Launcher:
+## Client mod
 
-- `launcher/game/MinecraftLauncher.cpp` puts the mod on the classpath and passes the
-  handoff path. The launch path itself is not built yet, so this change goes in with
-  that work, not before it.
+`client-mod/` is a Fabric 1.21.11 project (Loader 0.19.2, Fabric API
+0.141.7+1.21.11, Loom 1.19.7, Gradle 9.9.3).
 
-## Out of scope
+- `LauncherJoinTicketClient` registers the login-phase receiver and answers with
+  the ticket. It decides nothing.
+- `TicketHandoff` parses and consumes the handoff file. Format, shared with the
+  launcher:
 
-This work does not add a Yggdrasil or authlib-injector server, does not change the
-`accounts` schema, does not add a username-plus-IP fallback, and does not change
-ban semantics.
+  ```
+  MCSERVER-JOIN-TICKET 1
+  ticket=<base64url>
+  username=<player name>
+  expires=<epoch millis>
+  ```
 
-## Open risk, to measure before building
+  The file is deleted after reading, whether or not parsing succeeded.
+- The mod refuses to answer when the ticket is expired or was issued for a
+  different username than the one the game is logging in as.
 
-Whether the mod's answer reaches the proxy before `LoginEvent` for every supported
-Minecraft version is not settled by reading the API. The first step of the
-implementation task is a spike that logs the event order on a real client. If the
-answer arrives later, `LoginEvent` is the wrong hook, and the fallback is to hold
-the connection until the payload arrives or the timeout fires. That fallback needs
-its own measurement before anyone designs it.
+## Launcher
 
-`reference/limboauth-clientmod` is the working example for this message pattern.
-Read only the files the spike needs.
+- `launcher/core/JoinTicketHandoff` writes and removes the handoff file at
+  `%APPDATA%\MinecraftServerLauncher\MinecraftLauncher\launch\join-ticket.txt`
+  with owner-only permissions and an atomic rename.
+- `BackendAuthClient::requestJoinTicket` asks for a ticket. The launch button
+  now requests one per launch, right before the process starts, and refuses to
+  start the game if the request or the write fails.
+- `LauncherPartLaunch::buildEnvironment` passes the handoff **path**, not the
+  ticket, as `MCSERVER_JOIN_TICKET_FILE`, and only when the file exists.
+- The file is removed on launch failure (the game never got to read it) and on
+  game exit. If a launch is interrupted in a way that skips both, the ticket
+  still expires after two minutes and the next launch overwrites the file.
+
+## What is verified
+
+- `server`: `go build ./...` and `go test ./...` pass, including the new
+  `join_tickets_test.go` (lifecycle, replay, wrong name, expiry, reissue) and
+  `join_ticket_test.go` (issue requires auth, replay denied, name binding,
+  unknown/empty denied, admin token required, reissue invalidates).
+- `velocity`: `./gradlew.bat test --offline` passes, including
+  `JoinTicketPayloadTest` (wire format) and `BackendAuthClientTest` (endpoint,
+  admin header, JSON body, ban reason, fail-closed timeout).
+- `client-mod`: `./gradlew.bat build` compiles against Minecraft 1.21.11 and
+  runs `TicketHandoffTest`.
+- `launcher`: `cmake --build build -j 4` is clean and `ctest` is 38/38,
+  including the new `join_ticket_handoff` target.
+- `tools/dev-backend`: login -> issue -> spend -> replay denied was exercised
+  against the running dev backend.
+
+## What is not verified
+
+1. The proxy query has never run on a real Velocity instance, because none is
+   installed here. The event flow and the `EventTask` continuation pattern are
+   reviewed against the 4.2.0 API dump, not observed.
+2. A real game client has never answered the query, because there is no
+   launcher instance yet.
+3. The mod's jar has never been loaded by a game.
+
+The first end-to-end measurement therefore needs a Velocity instance, a
+backend, a built `client-mod` jar in an instance's `mods/` directory, and one
+real launch. Until then the transport is *implemented and unit-tested*, not
+*proven*.

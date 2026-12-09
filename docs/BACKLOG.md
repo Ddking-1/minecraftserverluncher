@@ -60,6 +60,19 @@ A10. Server-side crash-report validation — **DONE (2026-12-09)**:
     Escape-on-render remains a requirement for the future crash-report store /
     admin view (none exists yet); it must use `html/template` or
     `html.EscapeString`, never concatenation. See DECISION-020.
+A11. Join-ticket transport (DECISION-010) — **DONE (2026-12-09, unit-tested,
+    not yet proven end to end)**: `join_tickets` table + issue/consume helpers
+    (`server/database/join_tickets.go`), `POST /api/v1/join-ticket` (bearer) and
+    `POST /api/v1/proxy/join` (admin token), the Velocity login-phase query
+    (`PreLoginEvent` + `LoginPhaseConnection.sendLoginPluginMessage`), a Fabric
+    1.21.11 client mod (`client-mod/`) and the launcher handoff writer
+    (`launcher/core/JoinTicketHandoff`). A ticket is bound to account id,
+    username and a two-minute expiry, and is spent by one conditional UPDATE,
+    so replay and wrong-name use are denied.
+    **Still needed**: a real Velocity instance and a real game client to observe
+    the login query end to end; nothing on this machine provides either. The
+    legacy `POST /api/v1/proxy/auth` stays for proxies that have not been
+    upgraded.
 
 ## B. Stability / correctness (applying now)
 

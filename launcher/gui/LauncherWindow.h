@@ -221,6 +221,9 @@ private:
     void syncHubOverlays();
     void persistJavaPath(BaseInstance *instance, const QString &javaPath);
     void startLaunch(const AuthSessionPtr &session);
+    // Runs the pipeline once the launcher has a join ticket (or decided it
+    // does not need one). Split out so the ticket request can be async.
+    void beginLaunchTask(const AuthSessionPtr &session, BaseInstance *instance);
     void finishLaunch();
     void showLaunchFailure(const QString &message);
     void appendLaunchLog(const QString &line);

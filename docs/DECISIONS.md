@@ -408,8 +408,10 @@ Legal review required: no
 Date: 2026-12-06
 
 Status: DECIDED by the project owner (2026-12-06). The identity-binding half is
-implemented and merged (`cdf10cb`, branch `fix/proxy-identity-binding`); the
-transport half is not started.
+implemented and merged (`cdf10cb`, branch `fix/proxy-identity-binding`). The
+transport half is implemented on branch `feat/join-ticket-transport`
+(2026-12-09); see the "Transport implementation" note below for what changed
+against this decision and what is still unverified.
 
 Decision:
 The launcher's access token reaches the proxy through a Fabric client mod that
@@ -456,10 +458,29 @@ Consequences:
 - The impersonation gap found on 2026-12-06 is closed independently of this
   transport work: a valid token presented under another username is denied.
 
+Transport implementation (2026-12-09, branch `feat/join-ticket-transport`):
+
+- The hook is `PreLoginEvent`, not `LoginEvent`. Velocity 4.2 exposes
+  `LoginPhaseConnection.sendLoginPluginMessage` there, which is the only
+  channel that can carry a client-mod answer *before* the login completes and
+  that the proxy waits for. `LoginEvent` fires after the login exchange, so a
+  query sent there would arrive too late; a play-phase plugin message cannot be
+  delivered at all before the player has a backend connection.
+- The open timing risk above is therefore resolved by construction: the proxy
+  blocks the login until the answer arrives, and a 5-second timeout turns a
+  silent client into a denial instead of a hang.
+- A client without the mod answers "not understood" (empty body), which is a
+  denial. The beta constraint in this decision is now enforced, not assumed.
+- The query channel is `minecraftserverlauncher:join-ticket` and carries one
+  version byte. That is a new protocol surface and is documented in
+  `docs/TOKEN_TRANSPORT.md`.
+
 Affected files:
 `docs/TOKEN_TRANSPORT.md`, `docs/AI_CONTEXT.md`, `docs/CODE_WIKI.md`,
-`server/api/proxy.go`, `server/database/*`, `velocity/src/main/java/**`,
-`client-mod/**`, `launcher/game/MinecraftLauncher.cpp`
+`server/api/proxy.go`, `server/api/join_ticket.go`, `server/database/*`,
+`velocity/src/main/java/**`, `client-mod/**`, `launcher/core/JoinTicketHandoff.*`,
+`launcher/launch/steps/LauncherPartLaunch.cpp`, `launcher/auth/BackendAuthClient.*`,
+`launcher/gui/LauncherWindow.cpp`
 
 Reversible: yes, before the first public release
 

@@ -12,6 +12,22 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-09 (`feat/join-ticket-transport`, complete but not yet proven
+end to end):** the transport half of DECISION-010 exists. The launcher asks for
+a single-use join ticket (`POST /api/v1/join-ticket`, bearer auth), writes it to
+`launch/join-ticket.txt` and passes only the path as
+`MCSERVER_JOIN_TICKET_FILE`. The Fabric client mod (`client-mod/`, 1.21.11,
+Loader 0.19.2) answers the proxy's login-phase query on
+`minecraftserverlauncher:join-ticket` with the ticket. The Velocity plugin asks
+in `PreLoginEvent` via `LoginPhaseConnection.sendLoginPluginMessage`, so the
+login does not continue until the answer or a 5-second timeout, and spends the
+ticket at `POST /api/v1/proxy/join` (admin token). The spend is one conditional
+UPDATE (`used = 0 AND lower(username) = lower(?) AND expires_at > ?`), so replay,
+expiry and wrong-name use all answer `denied` and cannot be told apart. The
+whole chain is unit-tested in all four components, but no real Velocity proxy or
+game client has run it here. The old `POST /api/v1/proxy/auth` path remains for
+unupgraded proxies.
+
 **Update 2026-12-09 (`feat/server-crash-report-validation`, complete):**
 the server side of the crash-report check landed, closing BACKLOG A10.
 `server/api/crash_report.go` (moved out of `forgot.go`) decodes the request

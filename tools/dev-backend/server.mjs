@@ -15,7 +15,9 @@
 //
 // Run: node tools/dev-backend/server.mjs
 // Env: DEV_BACKEND_PORT (default 8787), DEV_BACKEND_SEED_USER,
-//      DEV_BACKEND_SEED_PASSWORD, DEV_BACKEND_SEED_DISPLAY_NAME
+//      DEV_BACKEND_SEED_PASSWORD, DEV_BACKEND_SEED_DISPLAY_NAME,
+//      DEV_BACKEND_ADMIN_TOKEN (the fake proxy's X-Admin-Token; default
+//      "dev-admin-token", loopback only, never a production secret)
 
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -47,10 +49,19 @@ const accessIndex = new Map();
 const refreshIndex = new Map();
 /** @type {Map<string, {accountId: number, bytes: Buffer}>} */
 const skins = new Map();
+/** @type {Map<string, {accountId: number, username: string, expiresAt: number, used: boolean}>} */
+const joinTickets = new Map();
 /** @type {Array<{id: string, accountId: number, message: string, os: string, machine: string, at: string}>} */
 const crashReports = [];
 
+const JOIN_TICKET_TTL_MS = 2 * 60 * 1000;
+const DEV_ADMIN_TOKEN = process.env.DEV_BACKEND_ADMIN_TOKEN ?? 'dev-admin-token';
+
 let nextAccountId = 1;
+
+function hashTicket(ticket) {
+    return crypto.createHash('sha256').update(String(ticket)).digest('base64url');
+}
 
 function hashPassword(password) {
     const salt = crypto.randomBytes(16);
@@ -280,6 +291,8 @@ Csak a 127.0.0.1 cimen hallgat, es minden adat a folyamat leallitasakor elvessz.
 <li><code>POST /api/v1/auth/login</code></li>
 <li><code>POST /api/v1/auth/refresh</code></li>
 <li><code>GET /api/v1/account/me</code> (Bearer token)</li>
+<li><code>POST /api/v1/join-ticket</code> (Bearer token)</li>
+<li><code>POST /api/v1/proxy/join</code> (X-Admin-Token)</li>
 <li><code>GET /api/v1/launcher/config</code></li>
 <li><code>GET /api/v1/news</code></li>
 <li><code>GET /healthz</code></li>
@@ -436,6 +449,52 @@ async function handleRequest(req, res) {
         return;
     }
 
+    // Mirrors POST /api/v1/join-ticket on the Go backend. The launcher asks for
+    // one right before starting the game; the proxy spends it during login.
+    if (method === 'POST' && path === '/api/v1/join-ticket') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        const ticket = crypto.randomBytes(32).toString('base64url');
+        for (const row of joinTickets.values()) {
+            if (row.accountId === account.id) row.used = true;
+        }
+        joinTickets.set(hashTicket(ticket), {
+            accountId: account.id,
+            username: account.username,
+            expiresAt: Date.now() + JOIN_TICKET_TTL_MS,
+            used: false,
+        });
+        res.setHeader('Cache-Control', 'no-store');
+        sendJson(res, 200, {
+            ticket,
+            username: account.username,
+            expires_in: Math.floor(JOIN_TICKET_TTL_MS / 1000),
+        });
+        return;
+    }
+
+    // Mirrors POST /api/v1/proxy/join. Admin-token gated like the real
+    // endpoint; the dev server has no bans, so it only spends the ticket.
+    if (method === 'POST' && path === '/api/v1/proxy/join') {
+        if ((req.headers['x-admin-token'] ?? '') !== DEV_ADMIN_TOKEN) {
+            sendError(res, 401, 'invalid admin token');
+            return;
+        }
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid request body');
+            return;
+        }
+        const ticket = String(body.ticket ?? '').trim();
+        const username = String(body.username ?? '').trim();
+        const row = joinTickets.get(hashTicket(ticket));
+        const ok = Boolean(row) && !row.used && row.expiresAt > Date.now()
+            && row.username.toLowerCase() === username.toLowerCase();
+        if (ok) row.used = true;
+        sendJson(res, 200, { status: ok ? 'ok' : 'denied' });
+        return;
+    }
+
     if (method === 'GET' && path === '/api/v1/launcher/config') {
         sendJson(res, 200, launcherConfig(), { 'Cache-Control': 'public, max-age=60' });
         return;
@@ -447,7 +506,7 @@ async function handleRequest(req, res) {
     }
 
     if (method === 'GET' && path === '/api/v1/capabilities') {
-        sendJson(res, 200, { capabilities: ['auth', 'skins', 'news', 'launcher_config'] });
+        sendJson(res, 200, { capabilities: ['auth', 'skins', 'news', 'launcher_config', 'join_tickets'] });
         return;
     }
 

@@ -25,6 +25,11 @@ node_modules/
 velocity/build/
 velocity/.gradle/
 
+# Client mod (Fabric) build output and wrapper runtime state
+client-mod/build/
+client-mod/.gradle/
+client-mod/run/
+
 # Local / IDE / Reference ignored directories
 .abacusai/
 reference/

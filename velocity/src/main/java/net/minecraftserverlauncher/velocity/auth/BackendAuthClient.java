@@ -52,8 +52,31 @@ public class BackendAuthClient {
         }
         String json = "{\"access_token\":\"" + escapeJson(accessToken)
                 + "\",\"username\":\"" + escapeJson(username) + "\"}";
+        return postAuth("/api/v1/proxy/auth", json);
+    }
+
+    /**
+     * Spends a single-use join ticket. The backend binds the ticket to one
+     * account and that account's username when it is issued, so a ticket
+     * presented under another name is denied and stays unspent. A ticket that
+     * was already used is denied exactly like an unknown one.
+     *
+     * <p>This is the transport DECISION-010 replaces the access token with:
+     * the credential is worth one join, not one hour of sessions.
+     */
+    public CompletableFuture<AuthResult> validateJoinTicket(String ticket, String username) {
+        if (ticket == null || ticket.isEmpty()
+                || username == null || username.isEmpty()) {
+            return CompletableFuture.completedFuture(new AuthResult(false, null));
+        }
+        String json = "{\"ticket\":\"" + escapeJson(ticket)
+                + "\",\"username\":\"" + escapeJson(username) + "\"}";
+        return postAuth("/api/v1/proxy/join", json);
+    }
+
+    private CompletableFuture<AuthResult> postAuth(String path, String json) {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/v1/proxy/auth"))
+                .uri(URI.create(baseUrl + path))
                 .timeout(Duration.ofSeconds(5))
                 .header("Content-Type", "application/json")
                 .header("X-Admin-Token", adminToken)

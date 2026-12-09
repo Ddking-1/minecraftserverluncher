@@ -18,6 +18,7 @@ const char *const kLoginPath = "/api/v1/auth/login";
 const char *const kRefreshPath = "/api/v1/auth/refresh";
 const char *const kLogoutPath = "/api/v1/auth/logout";
 const char *const kLogoutAllPath = "/api/v1/auth/logout-all";
+const char *const kJoinTicketPath = "/api/v1/join-ticket";
 
 // Maps a backend HTTP status to a human-facing message. A server-supplied
 // message always wins so specific backend errors are shown verbatim.
@@ -193,6 +194,72 @@ void BackendAuthClient::logout(const QString &refreshToken, Callback cb)
 void BackendAuthClient::logoutAll(const QString &accessToken, Callback cb)
 {
     post(QLatin1String(kLogoutAllPath), QByteArray(), accessToken, cb);
+}
+
+void BackendAuthClient::requestJoinTicket(const QString &accessToken, JoinTicketCallback cb)
+{
+    JoinTicketResult result;
+    if (accessToken.isEmpty()) {
+        result.error = QStringLiteral("Not signed in");
+        if (cb)
+            cb(result);
+        return;
+    }
+
+    QNetworkRequest req(QUrl(m_backendUrl + QLatin1String(kJoinTicketPath)));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
+    applySslConfiguration(req);
+    req.setPriority(QNetworkRequest::HighPriority);
+    // A ticket is per-launch; a cached copy would be spent or expired.
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
+                     QNetworkRequest::AlwaysNetwork);
+    req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+
+    QNetworkReply *reply = m_network->post(req, QByteArrayLiteral("{}"));
+    // Peer verification is on and SSL errors are not ignored, so a bad
+    // certificate aborts the request and the finished handler reports it.
+    // The callback must fire exactly once: calling it here as well would ask
+    // the UI to react twice to one launch.
+    connect(reply, &QNetworkReply::sslErrors, this, [](const QList<QSslError> &errors) {
+        for (const auto &err : errors)
+            qWarning() << "SSL error:" << err.errorString();
+    });
+    connect(reply, &QNetworkReply::finished, this, [reply, cb]() {
+        reply->deleteLater();
+        JoinTicketResult out;
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray data = reply->readAll();
+
+        QJsonParseError parseError{};
+        const QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
+        const bool validObject = parseError.error == QJsonParseError::NoError && doc.isObject();
+
+        if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) {
+            if (!validObject) {
+                out.error = QStringLiteral("invalid response from server");
+            } else {
+                const QJsonObject obj = doc.object();
+                out.ticket = obj.value(QStringLiteral("ticket")).toString();
+                out.username = obj.value(QStringLiteral("username")).toString();
+                out.expiresIn = obj.value(QStringLiteral("expires_in")).toInt();
+                out.success = !out.ticket.isEmpty() && !out.username.isEmpty();
+                if (!out.success)
+                    out.error = QStringLiteral("invalid response from server");
+            }
+        } else if (status == 0) {
+            out.error = reply->error() == QNetworkReply::SslHandshakeFailedError
+                ? QStringLiteral("Untrusted backend TLS certificate")
+                : reply->errorString();
+        } else {
+            QString serverMessage;
+            if (validObject)
+                serverMessage = doc.object().value(QStringLiteral("error")).toString();
+            out.error = mapHttpStatusError(status, serverMessage);
+        }
+        if (cb)
+            cb(out);
+    });
 }
 
 

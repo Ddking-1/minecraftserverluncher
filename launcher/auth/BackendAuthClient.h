@@ -21,6 +21,17 @@ struct AuthResult {
     int expiresIn = 0; // seconds until the access token expires
 };
 
+// Result of asking the backend for a single-use join ticket. The ticket is a
+// bearer credential for exactly one join, so it is never logged and never
+// stored anywhere but the handoff file.
+struct JoinTicketResult {
+    bool success = false;
+    QString error;
+    QString ticket;
+    QString username;
+    int expiresIn = 0; // seconds until the ticket stops working
+};
+
 // Async client for the backend auth endpoints (server/api/handlers.go):
 //   POST /api/v1/auth/register
 //   POST /api/v1/auth/login
@@ -63,6 +74,12 @@ public:
     void refresh(const QString &refreshToken, Callback cb);
     void logout(const QString &refreshToken, Callback cb);
     void logoutAll(const QString &accessToken, Callback cb);
+
+    // Asks the backend for a single-use join ticket for the authenticated
+    // account. The ticket is bound to the account and its username, expires in
+    // two minutes and can be spent once. See DECISION-010.
+    using JoinTicketCallback = std::function<void(const JoinTicketResult &)>;
+    void requestJoinTicket(const QString &accessToken, JoinTicketCallback cb);
     // Removed startServer as it's no longer used in the player launcher client.
 
 private:

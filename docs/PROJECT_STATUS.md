@@ -154,10 +154,14 @@ distributed attempts against one account are not bounded. Idle cleanup exists.
 
 ### E. Velocity plugin has open hardening items
 
-The authorization lifecycle leak is fixed. Still open from the task brief:
-mid-session ban re-check, collapsing the double timeout, and a distinct "proxy
-not configured" message. The plugin class itself has no unit test (needs a live
-proxy); only the `JoinAuthorization` state machine is covered.
+The authorization lifecycle leak is fixed. The transport half of DECISION-010 is
+implemented (login-phase query + single-use ticket); it is unit-tested but has
+never exchanged a real message with a game client, because no Velocity instance
+or client is available here. Still open from the task brief: mid-session ban
+re-check, collapsing the double timeout, and a distinct "proxy not configured"
+message. The plugin class itself has no unit test (needs a live proxy); only the
+`JoinAuthorization` state machine, the `JoinTicketPayload` parser and the
+backend HTTP client are covered.
 
 ### F. Packaging and distribution
 

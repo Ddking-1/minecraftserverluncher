@@ -290,6 +290,23 @@ CREATE TABLE IF NOT EXISTS password_resets (
 
 CREATE INDEX IF NOT EXISTS idx_password_resets_hash ON password_resets(token_hash);
 
+-- Short-lived, single-use join tickets. The launcher asks for one after
+-- signing in and the Fabric client mod hands it to the proxy during login.
+-- Only the SHA-256 digest of the ticket is stored; the clear value exists
+-- once, in the issue response.
+CREATE TABLE IF NOT EXISTS join_tickets (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    username   TEXT    NOT NULL,
+    token_hash TEXT    NOT NULL UNIQUE,
+    expires_at TEXT    NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_join_tickets_account ON join_tickets(account_id);
+CREATE INDEX IF NOT EXISTS idx_join_tickets_expires ON join_tickets(expires_at);
+
 -- RBAC tables
 CREATE TABLE IF NOT EXISTS roles (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

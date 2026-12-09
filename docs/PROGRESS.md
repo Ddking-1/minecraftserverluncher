@@ -1,5 +1,40 @@
 ﻿# PROGRESS
 
+## 2026-12-09 - Join-ticket transport, DECISION-010 (feat/join-ticket-transport)
+
+- Backend: `join_tickets` table in `migrate()`, `server/database/join_tickets.go`
+  (`CreateJoinTicket` invalidates the account's earlier unused ticket;
+  `ConsumeJoinTicket` is one conditional UPDATE, so the check and the spend
+  cannot be split). Two-minute TTL, SHA-256 digest only, expired rows pruned on
+  issue.
+- Endpoints: `POST /api/v1/join-ticket` (bearer auth, `no-store`, returns the
+  only clear copy) and `POST /api/v1/proxy/join` (admin token). Denials are
+  indistinguishable: unknown, expired, spent and wrong-name all answer
+  `{"status":"denied"}`. The ban rules moved into `writeProxyDecision` and are
+  shared with the legacy `/api/v1/proxy/auth`.
+- Proxy: the check moved from `PostLoginEvent` (play phase, cannot carry a
+  client answer before a backend connection) to `PreLoginEvent` with
+  `LoginPhaseConnection.sendLoginPluginMessage`; Velocity documents that the
+  login does not continue until there are no outstanding login queries, so the
+  DECISION-010 timing risk disappears by construction. 5-second timeout, all
+  failures deny. `JoinTicketPayload` parses the wire format (version byte +
+  base64url ticket).
+- Client mod: new `client-mod/` Fabric 1.21.11 project (Loader 0.19.2, Fabric
+  API 0.141.7+1.21.11, Loom 1.19.7, Gradle 9.9.3) with
+  `LauncherJoinTicketClient` and the shared `TicketHandoff` format. It answers
+  and decides nothing.
+- Launcher: `core/JoinTicketHandoff` (atomic owner-only write, ticket alphabet
+  check), `BackendAuthClient::requestJoinTicket`, and the launch button asks for
+  a ticket per launch and refuses to start when it cannot get or write one.
+  `LauncherPartLaunch` passes the handoff path, not the ticket.
+- Dev backend mirrors both endpoints so the flow is testable without Go.
+- Checks: `go build ./...` + `go test ./...` green; `gradlew test --offline`
+  green in `velocity`; `gradlew build` green in `client-mod` (compiles against
+  real 1.21.11); `cmake --build build -j 4` clean and `ctest` 38/38.
+- Not verified: no Velocity instance and no game client on this machine, so the
+  login query and the mod have never exchanged a real message. Recorded in
+  `docs/TOKEN_TRANSPORT.md` and BACKLOG A11.
+
 ## 2026-12-09 - Server-side crash-report validation (feat/server-crash-report-validation)
 
 - New `server/api/crash_report.go`: fixed request struct, rune-based limits

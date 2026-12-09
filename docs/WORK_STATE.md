@@ -1,3 +1,45 @@
+## 2026-12-09 - Join-ticket transport COMPLETE, pending one real end-to-end run (feat/join-ticket-transport)
+
+Status: the transport half of DECISION-010 is implemented and unit-tested in
+all four components. Every build and test that exists on this machine is green:
+`go build ./...` and `go test ./...` in `server`, `gradlew test --offline` in
+`velocity`, `gradlew build` in `client-mod` (compiled against real Minecraft
+1.21.11), `cmake --build build -j 4` and `ctest` 38/38 in the launcher.
+
+Done:
+- `server/database/join_tickets.go` + the `join_tickets` table. A ticket is
+  stored only as a SHA-256 digest, bound to account id, username and a
+  two-minute expiry. Issuing invalidates the account's earlier unused ticket.
+  Consuming is a single conditional UPDATE, so "check" and "spend" are one
+  atomic step: replay, expiry and wrong-name use cannot slip between them.
+- `POST /api/v1/join-ticket` (bearer auth, `Cache-Control: no-store`) is the only
+  place the clear ticket exists. `POST /api/v1/proxy/join` (admin token) spends
+  it and applies the existing ban rules, which moved into `writeProxyDecision`
+  and are shared with the legacy `/api/v1/proxy/auth`.
+- Velocity: the check moved from `PostLoginEvent` to `PreLoginEvent`, because
+  only `LoginPhaseConnection.sendLoginPluginMessage` can ask the client before
+  the login completes, and Velocity waits for the answer. 5-second timeout; a
+  missing mod, wrong version, malformed ticket, backend denial or timeout all
+  deny. `JoinTicketPayload` is the wire format.
+- `client-mod/`: Fabric 1.21.11 project. The mod reads the handoff file, checks
+  expiry and that the name matches the game's session, deletes the file and
+  answers. It decides nothing.
+- Launcher: `core/JoinTicketHandoff` writes the file atomically, owner-only;
+  `BackendAuthClient::requestJoinTicket`; the launch button requests one ticket
+  per launch and refuses to start the game when the request or the write fails.
+  `LauncherPartLaunch` passes the file path, never the ticket.
+
+Known limits:
+- No Velocity instance and no game client exist on this machine, so the login
+  query has never carried a real answer, and the mod jar has never been loaded
+  by a game. Documented in `docs/TOKEN_TRANSPORT.md` under "What is not
+  verified" and in BACKLOG A11. This is the exact next manual test.
+- The launcher still cannot create a game instance, so the launch button stays
+  disabled and the handoff write cannot be reached from the UI yet. The writer
+  and the environment wiring are unit-tested instead (`join_ticket_handoff`,
+  and the existing launch-command tests).
+- `POST /api/v1/proxy/auth` stays until every proxy runs the new plugin.
+
 ## 2026-12-09 - Server-side crash-report validation COMPLETE (feat/server-crash-report-validation)
 
 Status: the server half of DECISION-020 is implemented and verified on this

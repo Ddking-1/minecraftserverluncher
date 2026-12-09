@@ -4,10 +4,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"minecraftserverluncher/server/auth"
+	"minecraftserverluncher/server/database"
 	"minecraftserverluncher/server/sessions"
 )
 
@@ -22,6 +25,11 @@ type proxyAuthRequest struct {
 // handleProxyAuth validates an access token presented by the proxy and reports
 // whether it is currently valid. It never returns the token or any account
 // data; it only returns "ok" or "denied".
+//
+// The launcher no longer uses this endpoint: an access token lives for an hour
+// and authorizing a whole session with it means a replay is only stopped by
+// the identity binding. New clients present a single-use join ticket instead
+// (handleProxyJoin). Kept for older proxies until the fleet is upgraded.
 func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 	if !s.adminAuthorized(w, r) {
 		return
@@ -62,6 +70,56 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
 		return
 	}
+	s.writeProxyDecision(w, accountID)
+}
+
+type proxyJoinRequest struct {
+	Ticket string `json:"ticket"`
+	// Username is the name the joining player presents to the proxy. The
+	// ticket was bound to one account and that account's username when it was
+	// issued; the backend consumes it only for a case-insensitive match.
+	Username string `json:"username"`
+}
+
+// handleProxyJoin consumes a single-use join ticket presented with the joining
+// username. This is the authoritative check for a launcher session: the
+// ticket exists only if the launcher asked for it with a valid access token,
+// it is bound to one account and name, it expires after two minutes and it can
+// be spent once.
+//
+// The response shape is the same as handleProxyAuth's: "ok", or "denied" with
+// an optional ban reason and duration. It never returns account data.
+func (s *Server) handleProxyJoin(w http.ResponseWriter, r *http.Request) {
+	if !s.adminAuthorized(w, r) {
+		return
+	}
+	var req proxyJoinRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	ticket := strings.TrimSpace(req.Ticket)
+	username := strings.TrimSpace(req.Username)
+	if ticket == "" || username == "" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+		return
+	}
+	accountID, err := s.db.ConsumeJoinTicket(auth.HashToken(ticket), username)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			// Unknown, expired, already spent or issued for another name. All
+			// four look identical from outside on purpose.
+			writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	s.writeProxyDecision(w, accountID)
+}
+
+// writeProxyDecision applies the Minecraft-level ban rules to an already
+// authenticated account and writes the proxy response.
+func (s *Server) writeProxyDecision(w http.ResponseWriter, accountID int64) {
 	// A Minecraft-level ban is distinct from a system ban: the account may
 	// still log in to the launcher, but proxy joins are rejected. Return the
 	// stored reason and duration so the proxy can display them to the player.

@@ -124,10 +124,10 @@ func (s *Server) Close() {
 // Handler returns the root HTTP handler with all routes registered.
 //
 // Route groups:
-//   - Public: /api/v1/auth/*, /api/v1/updates/manifest, /api/v1/proxy/auth,
+//   - Public: /api/v1/auth/*, /api/v1/updates/manifest, /api/v1/proxy/*,
 //     /api/v1/webhooks/pterodactyl, /healthz, /readyz
 //   - Protected (authenticated users): /api/v1/account/*, /api/v1/skins/*,
-//     /api/v1/skin-files/*, /api/v1/tasks/*
+//     /api/v1/skin-files/*, /api/v1/tasks/*, /api/v1/join-ticket
 //   - Admin (X-Admin-Token): /api/admin/*, /api/server/*
 //
 // Rate limiting is applied once per route group. Handlers must not wrap
@@ -152,6 +152,8 @@ func (s *Server) Handler() http.Handler {
 	public.HandleFunc("GET /api/v1/news", s.handleNews)
 	public.HandleFunc("GET /readyz", s.handleReadyz)
 	public.HandleFunc("POST /api/v1/proxy/auth", s.handleProxyAuth)
+	// Consumes a single-use join ticket presented by the proxy during login.
+	public.HandleFunc("POST /api/v1/proxy/join", s.handleProxyJoin)
 	if s.PterodactylWebhook != nil {
 		// Authenticated by the HMAC signature over the raw body, not a bearer
 		// token, so it belongs to the public group.
@@ -177,6 +179,11 @@ func (s *Server) Handler() http.Handler {
 	// Processing tasks for async uploads.
 	protected.HandleFunc("GET /api/v1/tasks/{id}", s.handleTaskStatus)
 	protected.HandleFunc("POST /api/v1/crash-reports", s.handleCrashReport)
+
+	// The launcher asks for a fresh, single-use join ticket right before it
+	// starts the game. The ticket is bound to this account and expires in two
+	// minutes; the proxy spends it during login.
+	protected.HandleFunc("POST /api/v1/join-ticket", s.handleIssueJoinTicket)
 
 	// ID-addressed processed skin files (upload -> immutable image + avatar).
 	// They live under a separate prefix because "{id}" would collide with the
@@ -227,6 +234,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/skin-files/", wrap(protectedGroup))
 	mux.Handle("/api/v1/tasks/", wrap(protectedGroup))
 	mux.Handle("/api/v1/crash-reports", wrap(protectedGroup))
+	mux.Handle("/api/v1/join-ticket", wrap(protectedGroup))
 	mux.Handle("/api/admin/", wrap(adminGroup))
 	// The server-control endpoint lives under /api/server/, not /api/admin/,
 	// and must be mounted on the admin group or it is unreachable.

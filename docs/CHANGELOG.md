@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Join-ticket transport for proxy joins, DECISION-010 (2026-12-09, branch `feat/join-ticket-transport`)
+
+- New `join_tickets` table and `server/database/join_tickets.go`. A ticket is
+  stored as a SHA-256 digest bound to account id, username and a two-minute
+  expiry; issuing invalidates the account's earlier unused ticket. Consumption
+  is one conditional `UPDATE ... WHERE used = 0 AND lower(username) = lower(?)
+  AND expires_at > ?`, so replay, expiry and wrong-name use are denied without
+  a check-then-spend gap.
+- `POST /api/v1/join-ticket` (bearer auth) issues the ticket, with
+  `Cache-Control: no-store`. `POST /api/v1/proxy/join` (admin token) spends it.
+  Denials are indistinguishable. The ban rules moved into `writeProxyDecision`
+  and are shared with the legacy `/api/v1/proxy/auth`, which stays for proxies
+  that have not been upgraded.
+- Velocity plugin: authorization moved from `PostLoginEvent` to `PreLoginEvent`
+  and asks the client with `LoginPhaseConnection.sendLoginPluginMessage`, which
+  Velocity blocks the login on. 5-second timeout; every failure denies. New
+  `JoinTicketPayload` validates the wire format (version byte + base64url
+  ticket). `BackendAuthClient.validateJoinTicket` posts the ticket.
+- New `client-mod/`: Fabric 1.21.11 client mod (Loader 0.19.2, Fabric API
+  0.141.7+1.21.11) that answers the query with the launcher's ticket and
+  decides nothing. `TicketHandoff` reads and deletes the handoff file.
+- Launcher: `core/JoinTicketHandoff` writes
+  `launch/join-ticket.txt` atomically with owner-only permissions,
+  `BackendAuthClient::requestJoinTicket` asks for it, and the launch button
+  requests one ticket per launch and refuses to start the game when it cannot
+  get or write one. `LauncherPartLaunch` passes the path as
+  `MCSERVER_JOIN_TICKET_FILE`, never the ticket.
+- Dev backend mirrors both endpoints, so the flow is testable without Go.
+- Checks: `go test ./...`, `gradlew test --offline` (velocity),
+  `gradlew build` (client-mod, compiled against real 1.21.11), and
+  `ctest` 38/38. No real Velocity instance or game client was available, so the
+  login query has not been observed end to end; see `docs/TOKEN_TRANSPORT.md`.
+
 ### Server: crash-report validation and log safety (2026-12-09, branch `feat/server-crash-report-validation`)
 
 - New `server/api/crash_report.go`: `/api/v1/crash-reports` now decodes a

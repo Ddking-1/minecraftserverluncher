@@ -135,6 +135,11 @@ target_include_directories(test_game_paths PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_game_paths PRIVATE Qt6::Core)
 add_test(NAME game_paths COMMAND test_game_paths)
 
+add_executable(test_join_ticket_handoff tests/test_join_ticket_handoff.cpp core/JoinTicketHandoff.cpp)
+target_include_directories(test_join_ticket_handoff PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_join_ticket_handoff PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME join_ticket_handoff COMMAND test_join_ticket_handoff)
+
 add_executable(test_game_launcher tests/test_game_launcher.cpp core/GameLauncher.cpp game/JavaDetector.cpp)
 target_sources(test_game_launcher PRIVATE core/FriendlyError.cpp)
 target_include_directories(test_game_launcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

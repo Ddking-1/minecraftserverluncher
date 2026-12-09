@@ -2,9 +2,11 @@
 #include "LauncherPartLaunch.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QtGlobal>
 
+#include "core/JoinTicketHandoff.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "core/SystemMemory.h"
@@ -24,6 +26,10 @@ namespace {
 // end-to-end; see DECISION-011.
 const char *const kRedactedAccessToken = "<redacted>";
 const char *const kSessionTokenEnv = "MCSERVER_SESSION_TOKEN";
+// The client mod (client-mod/) reads this path during login, answers the
+// proxy's query with the ticket, and deletes the file. The path is passed
+// instead of the ticket so the credential never sits in an environment block.
+const char *const kJoinTicketEnv = "MCSERVER_JOIN_TICKET_FILE";
 
 } // namespace
 
@@ -240,6 +246,13 @@ QProcessEnvironment LauncherPartLaunch::buildEnvironment() const
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     if (m_session && !m_session->access_token.isEmpty())
         env.insert(QLatin1String(kSessionTokenEnv), m_session->access_token);
+    // The handoff file is written by the launcher right before the launch and
+    // consumed by the mod during login. Point the game at it only when it
+    // exists: a game started without the launcher must not be told to read a
+    // ticket that is not there.
+    const QString handoff = JoinTicketHandoff::handoffPath();
+    if (QFileInfo::exists(handoff))
+        env.insert(QLatin1String(kJoinTicketEnv), QDir::toNativeSeparators(handoff));
     return env;
 }
 

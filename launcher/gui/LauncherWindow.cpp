@@ -14,6 +14,7 @@
 #include "auth/TokenStorage.h"
 #include "core/FriendlyError.h"
 #include "core/InstanceList.h"
+#include "core/JoinTicketHandoff.h"
 #include "core/SkinClient.h"
 #include "core/SkinSlotStore.h"
 #include "core/SystemMemory.h"
@@ -2716,6 +2717,62 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     }
     persistJavaPath(instance, m_javaPath);
 
+    // The proxy spends a single-use join ticket, so exactly one is requested
+    // per launch, right before the process starts. A launch with no backend
+    // session (offline) skips this and will be refused by the proxy.
+    if (session == nullptr || m_offline || session->access_token.isEmpty()) {
+        beginLaunchTask(session, instance);
+        return;
+    }
+
+    m_launching = true;
+    m_launchSucceeded = false;
+    m_launchSlow = false;
+    m_lastLaunchError.clear();
+    m_launchLog.clear();
+    m_playProgress->setValue(0);
+    refreshLaunchUi();
+    appendLaunchLog(tr("Csatlakozási jegy kérése…"));
+
+    m_authClient->requestJoinTicket(
+        session->access_token, [this, session](const JoinTicketResult &ticket) {
+            if (!ticket.success) {
+                showLaunchFailure(
+                    tr("A csatlakozási jegyet nem sikerült beszerezni: %1").arg(ticket.error));
+                m_launching = false;
+                refreshLaunchUi();
+                return;
+            }
+            const qint64 expiresAt =
+                QDateTime::currentMSecsSinceEpoch() + qMax(0, ticket.expiresIn) * 1000LL;
+            QString error;
+            if (!JoinTicketHandoff::write(JoinTicketHandoff::handoffPath(), ticket.ticket,
+                                          ticket.username, expiresAt, &error)) {
+                // Without the handoff file the mod cannot answer the proxy, so
+                // do not start a game that cannot join.
+                showLaunchFailure(
+                    tr("A csatlakozási jegyet nem sikerült kiírni: %1").arg(error));
+                m_launching = false;
+                refreshLaunchUi();
+                return;
+            }
+            // The selection may have changed while the request was in flight.
+            BaseInstance *current = selectedInstance();
+            if (current == nullptr) {
+                JoinTicketHandoff::remove(JoinTicketHandoff::handoffPath());
+                m_launching = false;
+                refreshLaunchUi();
+                return;
+            }
+            beginLaunchTask(session, current);
+        });
+}
+
+void LauncherWindow::beginLaunchTask(const AuthSessionPtr &session, BaseInstance *instance)
+{
+    if (instance == nullptr)
+        return;
+
     m_launching = true;
     m_launchSucceeded = false;
     m_launchSlow = false;
@@ -2755,6 +2812,9 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
         m_launching = false;
         m_launchSucceeded = false;
         m_launchSlow = false;
+        // The mod deletes the handoff file when it answers the login query;
+        // this covers a game that quit before it got that far.
+        JoinTicketHandoff::remove(JoinTicketHandoff::handoffPath());
         if (m_slowLaunchTimer != nullptr)
             m_slowLaunchTimer->stop();
         if (m_launchTask != nullptr)
@@ -2768,6 +2828,9 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
         m_launching = false;
         m_launchSucceeded = false;
         m_launchSlow = false;
+        // The game never started, so the mod could not consume the ticket.
+        // Do not leave a usable credential on disk.
+        JoinTicketHandoff::remove(JoinTicketHandoff::handoffPath());
         if (m_slowLaunchTimer != nullptr)
             m_slowLaunchTimer->stop();
         if (m_launchTask != nullptr)
