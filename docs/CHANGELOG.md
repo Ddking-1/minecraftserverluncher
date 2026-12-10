@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### Per-server instance provisioning, signed descriptor and integrity reports (2026-12-10, branch `feat/instance-provisioning`)
+
+- Design in `docs/INSTANCE_PROVISIONING.md` + DECISION-022: one game instance
+  per server id (`^[a-z0-9][a-z0-9_-]{0,63}$`), id == directory == server id
+  from `/api/v1/launcher/config`. Minecraft/Fabric metadata from Mojang
+  piston-meta and meta.fabricmc.net; nothing redistributed. Mods/configs resolve
+  Modrinth → CurseForge (server key) → owner GitHub release → backend file host,
+  each pinned by SHA-256. Java auto-provisioning via Adoptium is specified
+  (phase 5), not implemented.
+- Launcher: new `minecraft/VersionManifestBuilder` (Mojang + Fabric composition,
+  rule/native selection, jvm-arg allow-list), `minecraft/JarFingerprint`
+  (ZIP central-directory content digest: sorted name, size, CRC-32, method),
+  `minecraft/IntegritySnapshot` (snapshot, findings, permission
+  classification), `minecraft/InstanceProvisioner`, `core/ServerInstance`.
+  `MinecraftInstance::isPrepared`, `InstanceList::createInstance`,
+  `LauncherPartLaunch` merges sanitized `jvm_args`, and `LauncherWindow` wires
+  provisioning, the active-server instance and Play gating.
+- Integrity is content equivalence, not size or file-presence: a modified jar
+  renamed to a trusted filename with matching metadata still fails the content
+  digest. A repack of identical entries matches; a forged CRC breaks JVM load.
+- Backend: `GET /api/v1/launcher/servers/{id}/instance` (signed desired state,
+  HMAC-SHA256, separate `AUTH_INSTANCE_SIGNING_KEY`, `AUTH_INSTANCE_CONFIG_DIR`;
+  only servers in the public config, path authoritative over the `id` field,
+  1 MiB/256 mods/1024 files, traversal and hash validation, 503 when
+  unconfigured). `POST /api/v1/integrity/report` (bearer, per-account budget:
+  30 s floor + 40/10 min, `Retry-After`; 256 KiB body, payload limits by
+  rejection; writes a snapshot only when the digest changes; findings become
+  tripwires only on change, max 8). New `integrity_snapshots` table.
+- Config: a half-configured instance deployment (dir without key) is a startup
+  error; the endpoint answers 503 rather than serving an unsigned manifest.
+- Dev backend: `tools/dev-backend/server.mjs` mirrors both endpoints (dev-only
+  HMAC key, same budget, in-memory store), verified live (200/429/404).
+- Tests: launcher `test_instance_provisioning` 11/11, full CTest 39/39; Go
+  `instances_test.go` + `integrity_test.go`; `go build/vet/test ./...` green.
+
 ### Network-bound join tickets and single live session (2026-12-10, branch `feat/session-network-hardening`)
 
 - New `server/netloc`: a pure compare ladder (`Exact`, `SamePrefix`, `SameRegion`,

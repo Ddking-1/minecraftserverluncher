@@ -400,6 +400,18 @@ CREATE TABLE IF NOT EXISTS tripwire_events (
 CREATE INDEX IF NOT EXISTS idx_tripwire_events_kind ON tripwire_events(kind);
 CREATE INDEX IF NOT EXISTS idx_tripwire_events_created ON tripwire_events(created_at);
 
+CREATE TABLE IF NOT EXISTS integrity_snapshots (
+    account_id      INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    instance_id     TEXT    NOT NULL,
+    revision        INTEGER NOT NULL DEFAULT 0,
+    snapshot_digest TEXT    NOT NULL DEFAULT '',
+    mod_count       INTEGER NOT NULL DEFAULT 0,
+    finding_count   INTEGER NOT NULL DEFAULT 0,
+    observed_at     TEXT    NOT NULL DEFAULT '',
+    report_count    INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (account_id, instance_id)
+);
+
 CREATE TABLE IF NOT EXISTS skin_file_approvals (
     skin_id     TEXT    PRIMARY KEY,
     approved    INTEGER NOT NULL DEFAULT 1,

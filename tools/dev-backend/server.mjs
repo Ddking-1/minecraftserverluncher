@@ -16,6 +16,8 @@
 // Run: node tools/dev-backend/server.mjs
 // Env: DEV_BACKEND_PORT (default 8787), DEV_BACKEND_SEED_USER,
 //      DEV_BACKEND_SEED_PASSWORD, DEV_BACKEND_SEED_DISPLAY_NAME,
+//      DEV_BACKEND_INSTANCE_SIGNING_KEY (instance descriptor HMAC key; random
+//      per start when unset),
 //      DEV_BACKEND_ADMIN_TOKEN (the fake proxy's X-Admin-Token; default
 //      "dev-admin-token", loopback only, never a production secret)
 
@@ -55,6 +57,27 @@ const joinTickets = new Map();
 const presence = new Map();
 /** @type {Array<{id: string, accountId: number, message: string, os: string, machine: string, at: string}>} */
 const crashReports = [];
+
+// Instance descriptors (docs/INSTANCE_PROVISIONING.md) are served from memory.
+// There is no descriptor file on disk: the dev server is the desired-state
+// source, exactly as a deployment's AUTH_INSTANCE_CONFIG_DIR is in production.
+// The signing key is ephemeral per start unless DEV_BACKEND_INSTANCE_SIGNING_KEY
+// pins it, so no credential is hardcoded and a restart never reuses a key.
+const DEV_INSTANCE_SIGNING_KEY =
+    process.env.DEV_BACKEND_INSTANCE_SIGNING_KEY || crypto.randomBytes(32).toString('hex');
+const INSTANCE_KEY_ID = 'dev';
+const INSTANCE_REVISION = 3;
+
+// Integrity reports are in-memory tripwires. The budget mirrors the Go
+// backend: one report per 30s per account, at most 40 per 10 minutes. Storing
+// only the last snapshot per (account, instance) keeps the map tiny.
+const INTEGRITY_MIN_INTERVAL_MS = 30 * 1000;
+const INTEGRITY_WINDOW_MS = 10 * 60 * 1000;
+const INTEGRITY_WINDOW_BUDGET = 40;
+/** @type {Map<string, {digest: string, revision: number, modCount: number, findingCount: number, changedAt: number, reportCount: number}>} */
+const integritySnapshots = new Map();
+/** @type {Map<number, {lastAt: number, windowStart: number, count: number}>} */
+const integrityBudgets = new Map();
 
 const JOIN_TICKET_TTL_MS = 2 * 60 * 1000;
 const PRESENCE_LEASE_MS = 20 * 1000;
@@ -297,10 +320,251 @@ function launcherConfig() {
     };
 }
 
+// ---------------------------------------------------------------------------
+// Instance descriptors
+// ---------------------------------------------------------------------------
+//
+// Mirrors GET /api/v1/launcher/servers/{id}/instance. The payload is the same
+// shape the Go handler builds (server/api/instances.go). The signature is
+// HMAC-SHA256 over the descriptor without signature/key_id, using the field
+// order of the Go structs, which is what the launcher's verifier will
+// reconstruct. The dev key is fixed and local; it is not a production secret.
+
+const LAUNCHER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+function sha256Hex(text) {
+    return crypto.createHash('sha256').update(String(text)).digest('hex');
+}
+
+function devInstanceDescriptor(serverId, displayName) {
+    return {
+        id: serverId,
+        display_name: displayName,
+        revision: INSTANCE_REVISION,
+        min_launcher_version: '0.9.0',
+        components: {
+            minecraft: '1.21.11',
+            fabric_loader: '0.19.2',
+            java: { major: 21, vendor: 'temurin' },
+        },
+        mods: [
+            {
+                id: 'launcher-join-ticket',
+                filename: 'launcher-join-ticket-0.1.0.jar',
+                sha256: sha256Hex('dev launcher-join-ticket 0.1.0'),
+                content_digest: sha256Hex('dev launcher-join-ticket content'),
+                size: 48213,
+                source: {
+                    kind: 'github',
+                    project: 'minecraftserverluncher/client-mod',
+                    version: '0.1.0',
+                    url: 'https://example.invalid/client-mod/launcher-join-ticket-0.1.0.jar',
+                },
+                required: true,
+            },
+        ],
+        files: [
+            {
+                path: 'config/server-rules.toml',
+                sha256: sha256Hex('dev server rules'),
+                size: 312,
+                protected: true,
+                source: { kind: 'backend' },
+            },
+        ],
+        permissions: {
+            tunable: ['render_distance', 'simulation_distance', 'fov', 'gui_scale', 'keybinds', 'audio', 'language'],
+            bounded: {
+                render_distance: { min: 2, max: 32 },
+                simulation_distance: { min: 2, max: 32 },
+            },
+            locked: ['gamma', 'entity_reach', 'hitbox_scale'],
+            tripwire: ['gamma', 'fov'],
+        },
+    };
+}
+
+// sourcePayload keeps the Go struct's field order (Kind, Project, Version, URL)
+// and drops empty optional fields the way `omitempty` does.
+function sourcePayload(source) {
+    const out = { kind: source.kind };
+    if (source.project) out.project = source.project;
+    if (source.version) out.version = source.version;
+    if (source.url) out.url = source.url;
+    return out;
+}
+
+// instancePayloadForSigning rebuilds the descriptor in the Go struct's
+// declaration order. JSON.stringify preserves insertion order, so the bytes
+// match encoding/json for values without <, > or &. Those characters do not
+// appear in a descriptor (paths are validated), so no escaping difference
+// arises in practice.
+function instancePayloadForSigning(d) {
+    const payload = {
+        id: d.id,
+        display_name: d.display_name,
+        revision: d.revision,
+    };
+    if (d.min_launcher_version) payload.min_launcher_version = d.min_launcher_version;
+    const java = { major: d.components.java.major };
+    if (d.components.java.vendor) java.vendor = d.components.java.vendor;
+    // Component order follows the Go struct: Minecraft, FabricLoader, Java.
+    payload.components = { minecraft: d.components.minecraft };
+    if (d.components.fabric_loader) payload.components.fabric_loader = d.components.fabric_loader;
+    payload.components.java = java;
+    payload.mods = d.mods.map((mod) => {
+        const out = { id: mod.id, filename: mod.filename, sha256: mod.sha256 };
+        if (mod.content_digest) out.content_digest = mod.content_digest;
+        out.size = mod.size;
+        out.source = sourcePayload(mod.source);
+        out.required = mod.required;
+        return out;
+    });
+    payload.files = d.files.map((file) => ({
+        path: file.path,
+        sha256: file.sha256,
+        size: file.size,
+        protected: file.protected,
+        source: sourcePayload(file.source),
+    }));
+    const permissions = { tunable: d.permissions.tunable };
+    if (d.permissions.bounded) {
+        // Go sorts map keys; sort them here so the canonical bytes match.
+        const bounded = {};
+        for (const key of Object.keys(d.permissions.bounded).sort()) {
+            bounded[key] = {
+                min: d.permissions.bounded[key].min,
+                max: d.permissions.bounded[key].max,
+            };
+        }
+        permissions.bounded = bounded;
+    }
+    permissions.locked = d.permissions.locked;
+    if (d.permissions.tripwire) permissions.tripwire = d.permissions.tripwire;
+    payload.permissions = permissions;
+    return payload;
+}
+
+function signInstanceDescriptor(d) {
+    const canonical = JSON.stringify(instancePayloadForSigning(d));
+    return crypto.createHmac('sha256', DEV_INSTANCE_SIGNING_KEY).update(canonical).digest('hex');
+}
+
+function instanceResponse(serverId) {
+    const server = launcherConfig().servers.find((entry) => entry.id === serverId);
+    if (!server) return null;
+    const descriptor = devInstanceDescriptor(server.id, server.display_name);
+    // Sign the descriptor before attaching the signature so verification can
+    // strip the two fields and get back to the same payload.
+    descriptor.signature = signInstanceDescriptor(descriptor);
+    descriptor.key_id = INSTANCE_KEY_ID;
+    return { instance: descriptor };
+}
+
+// ---------------------------------------------------------------------------
+// Integrity reports
+// ---------------------------------------------------------------------------
+
+const INTEGRITY_MOD_STATES = new Set(['ok', 'modified', 'missing', 'extra', 'unreadable']);
+const INTEGRITY_SETTING_CLASSES = new Set(['tunable', 'bounded_violation', 'locked']);
+
+function clipText(value, limit) {
+    const cleaned = [];
+    for (const ch of String(value ?? '').trim()) {
+        const code = ch.codePointAt(0);
+        if (code < 0x20 || code === 0x7f) continue;
+        if (cleaned.length === limit) break;
+        cleaned.push(ch);
+    }
+    return cleaned.join('');
+}
+
+function allowIntegrityReport(accountId, nowMs) {
+    let budget = integrityBudgets.get(accountId);
+    if (!budget) {
+        budget = { lastAt: 0, windowStart: 0, count: 0 };
+        integrityBudgets.set(accountId, budget);
+    }
+    if (budget.lastAt && nowMs - budget.lastAt < INTEGRITY_MIN_INTERVAL_MS) {
+        const wait = INTEGRITY_MIN_INTERVAL_MS - (nowMs - budget.lastAt);
+        return { allowed: false, waitSeconds: Math.floor(wait / 1000) + 1 };
+    }
+    if (!budget.windowStart || nowMs - budget.windowStart >= INTEGRITY_WINDOW_MS) {
+        budget.windowStart = nowMs;
+        budget.count = 0;
+    }
+    if (budget.count >= INTEGRITY_WINDOW_BUDGET) {
+        const wait = INTEGRITY_WINDOW_MS - (nowMs - budget.windowStart);
+        return { allowed: false, waitSeconds: Math.floor(wait / 1000) + 1 };
+    }
+    budget.lastAt = nowMs;
+    budget.count += 1;
+    return { allowed: true, waitSeconds: 0 };
+}
+
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
+
+// normalizeIntegrityReport enforces the documented limits by rejection, never
+// truncation: a silently shortened snapshot could look cleaner than it is.
+// Returns a sanitised copy or an error string.
+function normalizeIntegrityReport(input) {
+    if (!input || typeof input !== 'object') return { error: 'invalid report payload' };
+    const instanceId = String(input.instance_id ?? '').trim().toLowerCase();
+    if (!LAUNCHER_ID_PATTERN.test(instanceId)) return { error: 'invalid instance_id' };
+    const revision = Number(input.revision);
+    if (!Number.isInteger(revision) || revision < 1) return { error: 'invalid revision' };
+    const digest = String(input.snapshot_digest ?? '').trim().toLowerCase();
+    if (!SHA256_HEX.test(digest)) return { error: 'invalid snapshot_digest' };
+
+    const mods = Array.isArray(input.mods) ? input.mods : [];
+    if (mods.length > 256) return { error: 'too many mods' };
+    const settings = Array.isArray(input.settings) ? input.settings : [];
+    if (settings.length > 64) return { error: 'too many settings' };
+    const findings = Array.isArray(input.findings) ? input.findings : [];
+    if (findings.length > 32) return { error: 'too many findings' };
+
+    const normalizedMods = mods.map((mod) => {
+        const filename = clipText(mod?.filename, 128);
+        if (!filename || filename.includes('/') || filename.includes('\\')) {
+            return null;
+        }
+        const state = String(mod?.state ?? '').trim().toLowerCase();
+        if (!INTEGRITY_MOD_STATES.has(state)) return null;
+        return { filename, state };
+    });
+    if (normalizedMods.some((mod) => mod === null)) return { error: 'invalid mod entry' };
+
+    const normalizedSettings = settings.map((setting) => {
+        const key = clipText(setting?.key, 64);
+        const klass = String(setting?.class ?? '').trim().toLowerCase();
+        if (!key || !INTEGRITY_SETTING_CLASSES.has(klass)) return null;
+        return { key, class: klass };
+    });
+    if (normalizedSettings.some((setting) => setting === null)) return { error: 'invalid setting entry' };
+
+    const normalizedFindings = findings.map((finding) => {
+        const kind = clipText(finding?.kind, 64);
+        if (!kind) return null;
+        return { kind, detail: clipText(finding?.detail, 256) };
+    });
+    if (normalizedFindings.some((finding) => finding === null)) return { error: 'invalid finding entry' };
+
+    return {
+        report: {
+            instanceId,
+            revision,
+            digest,
+            mods: normalizedMods,
+            settings: normalizedSettings,
+            findings: normalizedFindings,
+            reporter: clipText(input.reporter, 32) || 'launcher',
+        },
+    };
+}
+
 function newsPayload() {
-    // published_at is optional in the launcher: the first item is dated today so
-    // the "today shows only the time" rule is visible in the dev build, the
-    // second is a few days old and shows a date.
+    // The first item is dated today so the "today shows only the time" rule is
+    // visible in the dev build; the second is a few days old and shows a date.
     const now = new Date();
     const older = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
     return {
@@ -338,6 +602,8 @@ Csak a 127.0.0.1 cimen hallgat, es minden adat a folyamat leallitasakor elvessz.
 <li><code>POST /api/v1/join-ticket</code> (Bearer token)</li>
 <li><code>POST /api/v1/proxy/join</code> (X-Admin-Token)</li>
 <li><code>GET /api/v1/launcher/config</code></li>
+<li><code>GET /api/v1/launcher/servers/{id}/instance</code></li>
+<li><code>POST /api/v1/integrity/report</code> (Bearer token)</li>
 <li><code>GET /api/v1/news</code></li>
 <li><code>GET /healthz</code></li>
 </ul>
@@ -685,6 +951,80 @@ async function handleRequest(req, res) {
         return;
     }
 
+    // Mirrors GET /api/v1/launcher/servers/{id}/instance. Public data, signed so
+    // a modified manifest is refused by the launcher. Only a server the public
+    // config lists is served, and the id is validated before it is used.
+    if (method === 'GET') {
+        const instanceMatch = /^\/api\/v1\/launcher\/servers\/([^/]+)\/instance$/.exec(path);
+        if (instanceMatch) {
+            const serverId = decodeURIComponent(instanceMatch[1]).toLowerCase();
+            if (!LAUNCHER_ID_PATTERN.test(serverId)) {
+                sendError(res, 404, 'no instance descriptor for this server');
+                return;
+            }
+            const payload = instanceResponse(serverId);
+            if (!payload) {
+                sendError(res, 404, 'no instance descriptor for this server');
+                return;
+            }
+            sendJson(res, 200, payload);
+            return;
+        }
+    }
+
+    // Mirrors POST /api/v1/integrity/report. Tripwires only, attributed to the
+    // account and bounded by the same per-account budget as production. The
+    // stored snapshot changes only when the digest does, so a heartbeat is one
+    // cheap update.
+    if (method === 'POST' && path === '/api/v1/integrity/report') {
+        const account = requireAccount(req, res);
+        if (!account) return;
+        const nowMs = Date.now();
+        const budget = allowIntegrityReport(account.id, nowMs);
+        if (!budget.allowed) {
+            sendJson(res, 429, { error: 'integrity report budget exhausted' },
+                { 'Retry-After': String(budget.waitSeconds) });
+            return;
+        }
+        const body = await readJsonBody(req);
+        if (!body) {
+            sendError(res, 400, 'invalid report payload');
+            return;
+        }
+        const normalized = normalizeIntegrityReport(body);
+        if (normalized.error) {
+            sendError(res, 422, 'invalid report payload');
+            return;
+        }
+        const report = normalized.report;
+        const key = `${account.id}:${report.instanceId}`;
+        const previous = integritySnapshots.get(key);
+        const changed = !previous || previous.digest !== report.digest;
+        if (changed) {
+            integritySnapshots.set(key, {
+                digest: report.digest,
+                revision: report.revision,
+                modCount: report.mods.length,
+                findingCount: report.findings.length,
+                changedAt: nowMs,
+                reportCount: 1,
+            });
+            for (const finding of report.findings.slice(0, 8)) {
+                console.log(`[dev-backend] integrity ${finding.kind} ${account.username} ${report.instanceId}: ${finding.detail}`);
+            }
+        } else {
+            previous.reportCount += 1;
+        }
+        const stored = integritySnapshots.get(key);
+        sendJson(res, 200, {
+            accepted: true,
+            changed,
+            stored: true,
+            report_count: stored.reportCount,
+        });
+        return;
+    }
+
     if (method === 'GET' && path === '/api/v1/news') {
         sendJson(res, 200, newsPayload());
         return;
@@ -809,5 +1149,7 @@ server.on('error', (error) => {
 server.listen(PORT, HOST, () => {
     console.log(`[dev-backend] listening on http://${HOST}:${PORT}`);
     console.log(`[dev-backend] seeded account: ${SEED_USER} (password from DEV_BACKEND_SEED_PASSWORD)`);
+    console.log('[dev-backend] instance descriptors are signed with an ephemeral key '
+        + '(set DEV_BACKEND_INSTANCE_SIGNING_KEY to pin it)');
     console.log('[dev-backend] local development only; state resets on restart');
 });

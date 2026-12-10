@@ -7,6 +7,14 @@ add_library(launcher_minecraft STATIC
     MinecraftInstance.cpp
     PackProfile.h
     PackProfile.cpp
+    VersionManifestBuilder.h
+    VersionManifestBuilder.cpp
+    InstanceProvisioner.h
+    InstanceProvisioner.cpp
+    JarFingerprint.h
+    JarFingerprint.cpp
+    IntegritySnapshot.h
+    IntegritySnapshot.cpp
     # Classpath construction for the launch command line (GamePaths is the
     # single implementation; it refuses jars outside the library dir).
     ../core/GamePaths.h

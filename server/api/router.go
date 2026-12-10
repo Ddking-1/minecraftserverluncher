@@ -41,6 +41,15 @@ type Server struct {
 	bg       []func()
 	mu       sync.Mutex
 
+	// now is the clock used by time-based budgets (integrity reports). nil means
+	// time.Now; tests set it to step time deterministically.
+	now func() time.Time
+
+	// integrityBudgets holds the per-account report budget. In memory by
+	// design: it is a fairness limit, not a security boundary.
+	integrityMu      sync.Mutex
+	integrityBudgets map[int64]*integrityBudget
+
 	// Skin/v1 tooling wired directly to the server/skins package.
 	SkinHandler        *SkinHandler
 	PterodactylWebhook *PterodactylWebhook
@@ -159,9 +168,10 @@ func (s *Server) Close() {
 //
 // Route groups:
 //   - Public: /api/v1/auth/*, /api/v1/updates/manifest, /api/v1/proxy/*,
-//     /api/v1/webhooks/pterodactyl, /healthz, /readyz
+//     /api/v1/launcher/*, /api/v1/webhooks/pterodactyl, /healthz, /readyz
 //   - Protected (authenticated users): /api/v1/account/*, /api/v1/skins/*,
-//     /api/v1/skin-files/*, /api/v1/tasks/*, /api/v1/join-ticket
+//     /api/v1/skin-files/*, /api/v1/tasks/*, /api/v1/join-ticket,
+//     /api/v1/integrity/*
 //   - Admin (X-Admin-Token): /api/admin/*, /api/server/*
 //
 // Rate limiting is applied once per route group. Handlers must not wrap
@@ -183,6 +193,9 @@ func (s *Server) Handler() http.Handler {
 	public.HandleFunc("GET /api/v1/updates/manifest", s.handleUpdatesManifest)
 	public.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 	public.HandleFunc("GET /api/v1/launcher/config", s.handleLauncherConfig)
+	// Signed desired state of one server's game instance (mods, hashes,
+	// permission table). Public data, signed so a tampered manifest is refused.
+	public.HandleFunc("GET /api/v1/launcher/servers/{id}/instance", s.handleServerInstance)
 	public.HandleFunc("GET /api/v1/news", s.handleNews)
 	public.HandleFunc("GET /readyz", s.handleReadyz)
 	public.HandleFunc("POST /api/v1/proxy/auth", s.handleProxyAuth)
@@ -225,6 +238,11 @@ func (s *Server) Handler() http.Handler {
 	// The launcher checks this before launching so it can ask the player
 	// whether to displace an existing session instead of failing the launch.
 	protected.HandleFunc("GET /api/v1/presence", s.handlePresenceStatus)
+
+	// Integrity reports from a running instance. Tripwires only: the client is
+	// never the final authority, the report is attributed to the account and
+	// bounded by a per-account budget.
+	protected.HandleFunc("POST /api/v1/integrity/report", s.handleIntegrityReport)
 
 	// ID-addressed processed skin files (upload -> immutable image + avatar).
 	// They live under a separate prefix because "{id}" would collide with the
@@ -277,6 +295,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/crash-reports", wrap(protectedGroup))
 	mux.Handle("/api/v1/join-ticket", wrap(protectedGroup))
 	mux.Handle("/api/v1/presence", wrap(protectedGroup))
+	mux.Handle("/api/v1/integrity/", wrap(protectedGroup))
 	mux.Handle("/api/admin/", wrap(adminGroup))
 	// The server-control endpoint lives under /api/server/, not /api/admin/,
 	// and must be mounted on the admin group or it is unreachable.

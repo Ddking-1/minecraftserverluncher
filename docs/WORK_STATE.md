@@ -1,3 +1,49 @@
+## 2026-12-10 - Per-server instance provisioning COMPLETE (feat/instance-provisioning)
+
+Status: implemented and green. `go build ./...`, `go vet ./...` and
+`go test ./...` pass in `server`; the launcher builds and CTest is 39/39
+(including the new `test_instance_provisioning` 11/11); the dev backend mirrors
+both new endpoints and was verified live.
+
+Done:
+- Launcher: `minecraft/VersionManifestBuilder`, `minecraft/JarFingerprint`,
+  `minecraft/IntegritySnapshot`, `minecraft/InstanceProvisioner`,
+  `core/ServerInstance`; `MinecraftInstance::isPrepared`,
+  `InstanceList::createInstance`, `LauncherPartLaunch` jvm-arg merge, and
+  `LauncherWindow` provisioning/Play gating on the active server's instance.
+- Backend: signed `GET /api/v1/launcher/servers/{id}/instance`,
+  `POST /api/v1/integrity/report` with the per-account budget, the
+  `integrity_snapshots` table, and `AUTH_INSTANCE_CONFIG_DIR` /
+  `AUTH_INSTANCE_SIGNING_KEY` (half-configured is a startup error).
+- Dev backend: descriptor signing and the integrity report, with the same
+  limits; verified 200 / 429+Retry-After / 404.
+- Tests: `launcher/tests/test_instance_provisioning.cpp` (fixtures in
+  `instance_provisioning_fixtures.h` because moc silently drops the meta-object
+  when large raw strings precede the class), `server/api/instances_test.go`,
+  `server/api/integrity_test.go`.
+
+Build notes that cost time and are worth keeping:
+- moc 6.6.3 emits nothing when JSON raw strings precede the `Q_OBJECT` class;
+  keep fixtures out of the test translation unit.
+- Compiling a `Q_OBJECT` source in both a library and the executable duplicates
+  `qt_static_metacall`; list the source only once (here `InstanceProvisioner.cpp`
+  is compiled into `MinecraftLauncher`, which is why the archive is not linked
+  twice).
+
+Open / next task:
+- The launcher does not yet *consume* the signed descriptor: `LauncherWindow`
+  still passes the 1.21.11 / 0.19.2 defaults into provisioning (the endpoint is
+  served and tested, the fetch+verify client step is the next phase). Wiring it
+  is the smallest next milestone and replaces those two literals with the
+  descriptor's `components` and `mods`.
+- Java auto-provisioning (Adoptium) and the in-game Fabric reporter are
+  designed only. The reporter needs a real client and proxy, neither available
+  on this machine; presence/takeover/in-game reports can only be unit-tested.
+- Jar content checks do not stop a ghost client or OS-level automation; that is
+  a backend/proxy/anti-cheat concern, stated in the threat model.
+- Manual: configure `AUTH_INSTANCE_CONFIG_DIR` and `AUTH_INSTANCE_SIGNING_KEY`
+  and drop the per-server descriptors for a real deployment.
+
 ## 2026-12-10 - Network binding + single-session hardening COMPLETE, pending a real proxy run (feat/session-network-hardening)
 
 Status: implemented and green in every component on this machine. `go build

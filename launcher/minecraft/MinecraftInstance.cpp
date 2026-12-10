@@ -67,6 +67,15 @@ PackProfile *MinecraftInstance::getPackProfile() const
     return m_packProfile.get();
 }
 
+bool MinecraftInstance::isPrepared() const
+{
+    if (m_packProfile->mainClass().isEmpty() || m_packProfile->assetIndexId().isEmpty())
+        return false;
+    // A manifest without libraries has no classpath; the launch would fail one
+    // step later with a confusing message. Keep Play disabled instead.
+    return !m_packProfile->components().isEmpty();
+}
+
 bool MinecraftInstance::load()
 {
     const QString metaPath = instanceRoot() + QStringLiteral("/instance.json");

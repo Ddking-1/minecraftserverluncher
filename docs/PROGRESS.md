@@ -1,4 +1,26 @@
-﻿# PROGRESS
+# PROGRESS
+
+## 2026-12-10 - Per-server instance provisioning (feat/instance-provisioning)
+
+- One game instance per server id, provisioned and verified against a signed
+  descriptor; implementation follows `docs/INSTANCE_PROVISIONING.md` and
+  DECISION-022.
+- Launcher: `VersionManifestBuilder` (Mojang + Fabric composition),
+  `JarFingerprint` (ZIP content digest), `IntegritySnapshot`, `InstanceProvisioner`,
+  `core/ServerInstance`; `LauncherWindow` provisions the active server's instance
+  and gates Play on it. `test_instance_provisioning` 11/11; full CTest 39/39.
+- Backend: signed `GET /api/v1/launcher/servers/{id}/instance` and
+  budgeted `POST /api/v1/integrity/report`; `integrity_snapshots` table; new
+  `AUTH_INSTANCE_CONFIG_DIR` / `AUTH_INSTANCE_SIGNING_KEY` (half-configured is a
+  startup error, endpoint 503). `go build/vet/test ./...` green.
+- Dev backend mirrors both endpoints and was verified live (200/429/404).
+- Open: Java auto-provisioning (Adoptium) and the in-game Fabric reporter are
+  specified only; the latter needs a real client and proxy. Jar checks do not
+  stop a ghost client or OS-level automation — those stay backend/proxy signals.
+- Open: the launcher serves-ready descriptor is not consumed yet; component
+  versions are still the 1.21.11/0.19.2 defaults in `LauncherWindow`. Fetching
+  and verifying the descriptor is the next phase.
+- Branch: feat/instance-provisioning.
 
 ## 2026-12-10 - Network-bound join tickets and single-session enforcement (feat/session-network-hardening)
 

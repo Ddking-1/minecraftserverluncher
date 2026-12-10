@@ -14,7 +14,9 @@
 #include "auth/TokenStorage.h"
 #include "core/FriendlyError.h"
 #include "core/InstanceList.h"
+#include "core/InstancePersistence.h"
 #include "core/JoinTicketHandoff.h"
+#include "core/ServerInstance.h"
 #include "core/SkinClient.h"
 #include "core/SkinSlotStore.h"
 #include "core/SystemMemory.h"
@@ -22,6 +24,7 @@
 #include "core/Version.h"
 #include "game/JavaDetector.h"
 #include "launch/LaunchTask.h"
+#include "minecraft/InstanceProvisioner.h"
 #include "minecraft/MinecraftInstance.h"
 #include "ui/SkinPreviewWidget.h"
 
@@ -1280,6 +1283,8 @@ void LauncherWindow::setInstanceList(InstanceList *list)
     if (m_selectedInstance < 0 && list != nullptr && list->count() > 0)
         m_selectedInstance = 0;
     refreshHub();
+    if (m_configLoaded && m_activeServer >= 0 && m_activeServer < m_servers.size())
+        ensureServerInstance(m_servers.at(m_activeServer));
 }
 
 InstanceList *LauncherWindow::instanceList() const
@@ -2260,6 +2265,7 @@ void LauncherWindow::applyLauncherConfig(const QByteArray &payload, bool loadAss
 
     // The instance list stays the launch source; when an instance carries the
     // same id as the chosen server, keep the two in sync for the player.
+    m_selectedInstance = -1;
     if (m_instanceList != nullptr) {
         for (int i = 0; i < m_instanceList->count(); ++i) {
             if (m_instanceList->at(i)->id() == m_servers.at(index).id) {
@@ -2271,6 +2277,7 @@ void LauncherWindow::applyLauncherConfig(const QByteArray &payload, bool loadAss
 
     applyServerIdentity(loadAssets);
     applyTheme();
+    ensureServerInstance(m_servers.at(index));
 }
 
 void LauncherWindow::applyServerIdentity(bool loadAssets)
@@ -2321,6 +2328,7 @@ void LauncherWindow::selectServer(int index)
     m_settings.serverId = m_servers.at(index).id;
     (void)saveSettings();
 
+    m_selectedInstance = -1;
     if (m_instanceList != nullptr) {
         for (int i = 0; i < m_instanceList->count(); ++i) {
             if (m_instanceList->at(i)->id() == m_settings.serverId) {
@@ -2331,9 +2339,11 @@ void LauncherWindow::selectServer(int index)
     }
 
     m_lastLaunchError.clear();
+    m_provisioningError.clear();
     applyServerIdentity(true);
     applyTheme();
     refreshHub();
+    ensureServerInstance(m_servers.at(index));
 }
 
 void LauncherWindow::loadBanner(const QString &url)
@@ -2590,6 +2600,130 @@ void LauncherWindow::refreshJavaStatus()
                                       : QDir::toNativeSeparators(m_javaPath));
 }
 
+void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
+{
+    if (m_instanceList == nullptr || server.id.isEmpty())
+        return;
+
+    // An instance may already exist for this server (previous session, or the
+    // list was loaded before the config arrived).
+    for (int i = 0; i < m_instanceList->count(); ++i) {
+        if (m_instanceList->at(i)->id() != server.id)
+            continue;
+        m_selectedInstance = i;
+        auto *minecraft = qobject_cast<MinecraftInstance *>(m_instanceList->at(i));
+        if (minecraft != nullptr && !minecraft->isPrepared())
+            startProvisioning(server.id);
+        refreshLaunchUi();
+        return;
+    }
+
+    ServerInstance::Spec spec;
+    spec.serverId = server.id;
+    spec.displayName = server.displayName;
+    // The component versions the client mod is built against. Phase 2 moves
+    // these into the signed instance descriptor; until then the defaults keep a
+    // first run launchable.
+    spec.minecraftVersion = QStringLiteral("1.21.11");
+    spec.fabricLoaderVersion = QStringLiteral("0.19.2");
+
+    const ServerInstance::CreateResult created =
+        ServerInstance::ensure(m_instanceList->instancesDir(), spec);
+    if (!created.ok) {
+        m_provisioningError = created.error;
+        appendLaunchLog(tr("A játékpéldány létrehozása nem sikerült: %1").arg(created.error));
+        refreshLaunchUi();
+        return;
+    }
+
+    InstanceMetadata meta;
+    meta.id = server.id;
+    meta.name = server.displayName.isEmpty() ? server.id : server.displayName;
+    meta.type = QStringLiteral("MinecraftInstance");
+    meta.traits = QStringList{QStringLiteral("minecraft"), QStringLiteral("fabric"),
+                              QStringLiteral("modloader")};
+    BaseInstance *instance = m_instanceList->createInstance(meta, created.root);
+    if (instance == nullptr) {
+        m_provisioningError = tr("A játékpéldány nem vehető fel a listára.");
+        appendLaunchLog(m_provisioningError);
+        refreshLaunchUi();
+        return;
+    }
+
+    m_selectedInstance = m_instanceList->count() - 1;
+    appendLaunchLog(tr("Játékpéldány létrehozva: %1").arg(instance->name()));
+    refreshHub();
+    startProvisioning(server.id);
+    refreshLaunchUi();
+}
+
+void LauncherWindow::startProvisioning(const QString &serverId)
+{
+    if (m_instanceList == nullptr)
+        return;
+    BaseInstance *instance = m_instanceList->getInstanceById(serverId);
+    if (instance == nullptr)
+        return;
+
+    if (m_provisioner == nullptr) {
+        m_provisioner = new InstanceProvisioner(m_assetManager, this);
+        connect(m_provisioner, &InstanceProvisioner::progress, this,
+                [this](const QString &, const QString &message) {
+                    appendLaunchLog(message);
+                    refreshLaunchUi();
+                });
+        connect(m_provisioner, &InstanceProvisioner::finished, this,
+                [this](const QString &id) {
+                    m_provisioningError.clear();
+                    reloadInstancesForServer(id);
+                    showStatus(tr("A játékpéldány elkészült."));
+                });
+        connect(m_provisioner, &InstanceProvisioner::failed, this,
+                [this](const QString &id, const QString &reason) {
+                    m_provisioningError = reason;
+                    appendLaunchLog(tr("A játékpéldány előkészítése nem sikerült: %1")
+                                        .arg(reason));
+                    if (id == m_provisioningServer)
+                        showStatus(tr("A játékpéldány előkészítése nem sikerült."));
+                    refreshLaunchUi();
+                });
+    }
+
+    if (m_provisioner->isRunning()) {
+        if (m_provisioner->serverId() == serverId)
+            return;
+        m_provisioner->cancel();
+    }
+
+    m_provisioningServer = serverId;
+    m_provisioningError.clear();
+
+    InstanceProvisioner::Request request;
+    request.serverId = serverId;
+    request.displayName = instance->name();
+    request.minecraftVersion = QStringLiteral("1.21.11");
+    request.fabricLoaderVersion = QStringLiteral("0.19.2");
+    request.instanceRoot = instance->instanceRoot();
+    m_provisioner->start(request);
+    refreshLaunchUi();
+}
+
+void LauncherWindow::reloadInstancesForServer(const QString &serverId)
+{
+    if (m_instanceList == nullptr)
+        return;
+    m_instanceList->loadList();
+    m_selectedInstance = -1;
+    for (int i = 0; i < m_instanceList->count(); ++i) {
+        if (m_instanceList->at(i)->id() == serverId) {
+            m_selectedInstance = i;
+            break;
+        }
+    }
+    refreshHub();
+    refreshLaunchUi();
+}
+
 void LauncherWindow::refreshLaunchUi()
 {
     if (m_playButton == nullptr)
@@ -2600,11 +2734,17 @@ void LauncherWindow::refreshLaunchUi()
     const QString idleLabel = server != nullptr && !server->playButton.label.isEmpty()
                                   ? server->playButton.label
                                   : tr("JÁTÉK INDÍTÁSA");
+    const auto *minecraft = qobject_cast<const MinecraftInstance *>(instance);
+    const bool prepared = minecraft != nullptr && minecraft->isPrepared();
+    const bool provisioning =
+        m_provisioner != nullptr && m_provisioner->isRunning()
+        && (instance == nullptr || m_provisioningServer.isEmpty()
+            || instance->id() == m_provisioningServer);
 
     // One eligibility rule for both the idle button and the retry button, so a
     // failed launch can only be retried when the real preconditions hold.
     const bool canStart = !isUpdateRequired() && !m_offline && isLoggedIn()
-                          && instance != nullptr && !m_javaPath.isEmpty();
+                          && instance != nullptr && prepared && !m_javaPath.isEmpty();
 
     QString label = idleLabel;
     QString reason;
@@ -2633,11 +2773,20 @@ void LauncherWindow::refreshLaunchUi()
     } else if (!isLoggedIn()) {
         reason = tr("Jelentkezz be az indításhoz.");
         state = QStringLiteral("error");
+    } else if (provisioning) {
+        label = tr("ELŐKÉSZÍTÉS…");
+        reason = tr("A játékpéldány előkészítése folyamatban van.");
     } else if (m_instanceList == nullptr || m_instanceList->count() == 0) {
         reason = tr("Nincs játék példány, ezért nincs mit elindítani.");
         state = QStringLiteral("error");
     } else if (instance == nullptr) {
         reason = tr("Válassz szervert az indításhoz.");
+    } else if (!prepared) {
+        reason = m_provisioningError.isEmpty()
+                     ? tr("A játékpéldány még nem készült el.")
+                     : tr("A játékpéldány előkészítése nem sikerült: %1")
+                           .arg(m_provisioningError);
+        state = QStringLiteral("error");
     } else if (m_javaPath.isEmpty()) {
         reason = tr("Nem található Java 21 vagy újabb, ezért a játék nem indítható.");
         state = QStringLiteral("error");
@@ -2676,8 +2825,19 @@ void LauncherWindow::appendLaunchLog(const QString &line)
 
 BaseInstance *LauncherWindow::selectedInstance() const
 {
-    if (m_instanceList == nullptr || m_selectedInstance < 0
-        || m_selectedInstance >= m_instanceList->count())
+    if (m_instanceList == nullptr)
+        return nullptr;
+    // The active server owns the selection. A stale index from another server
+    // must never become the launch target after switching in the hub.
+    const ServerConfig::Server *server = activeServer();
+    if (server != nullptr) {
+        for (int i = 0; i < m_instanceList->count(); ++i) {
+            if (m_instanceList->at(i)->id() == server->id)
+                return m_instanceList->at(i);
+        }
+        return nullptr;
+    }
+    if (m_selectedInstance < 0 || m_selectedInstance >= m_instanceList->count())
         return nullptr;
     return m_instanceList->at(m_selectedInstance);
 }
@@ -2708,6 +2868,11 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     BaseInstance *instance = selectedInstance();
     if (instance == nullptr)
         return;
+    auto *minecraft = qobject_cast<MinecraftInstance *>(instance);
+    if (minecraft == nullptr || !minecraft->isPrepared()) {
+        showLaunchFailure(tr("A játékpéldány még nem készült el."));
+        return;
+    }
     if (m_javaPath.isEmpty()) {
         refreshJavaStatus();
         if (m_javaPath.isEmpty()) {

@@ -870,20 +870,39 @@ existing idempotent migration; registration validates them, refuses disposable
 domains and duplicate e-mails; login resolves an identifier containing `@` as
 an e-mail; `/api/v1/account/me` returns both plus an `admin` presentation flag.
 
-**Current state (2026-12-08):** the redesign is wired end to end through
-`LauncherWindow`, not the old `MainWindow` shell: the frameless title bar, the
-hub (7.2), the settings overlay (7.3), the 3D skin stage and the skin editor
-(`SkinEditOverlay`, `SkinSlotStore`) are live. The launch button runs the real
-`LaunchTask` pipeline and keeps the game process alive after `succeeded()` by
-detaching it (`gameStopped()`). The build is warning-free and CTest is 36/36
-(`launcher_window`, `launcher_gui`, `skin_slots`, ...). Go: build, vet and
-`go test -count=1 ./...` are green on a machine with the Go toolchain.
+**Current state (2026-12-10):** the GUI redesign is live (frameless title bar,
+hub, settings overlay, 3D skin stage, skin editor, real `LaunchTask` pipeline).
+On top of it, the **per-server instance milestone** is in place: one game
+instance per server id, provisioned from Mojang piston-meta + meta.fabricmc.net
+metadata (`minecraft/VersionManifestBuilder`), with jar content fingerprints
+(`minecraft/JarFingerprint`), an integrity snapshot builder
+(`minecraft/IntegritySnapshot`), `minecraft/InstanceProvisioner`,
+`core/ServerInstance`, and `LauncherWindow` gating Play on the active server's
+prepared instance. The design, source chain, descriptor schema and threat model
+are in `docs/INSTANCE_PROVISIONING.md` (DECISION-022).
+
+Backend: `GET /api/v1/launcher/servers/{id}/instance` serves an HMAC-signed
+desired state (separate `AUTH_INSTANCE_SIGNING_KEY`, files under
+`AUTH_INSTANCE_CONFIG_DIR`, only servers in the public config);
+`POST /api/v1/integrity/report` stores a snapshot only when the digest changes
+and records tripwires, with a per-account budget (30 s floor, 40 per 10 min) so
+100 players cost ~3 req/s.
+
+Checks as of this state: `go build ./...`, `go vet ./...`, `go test ./...` green
+in `server`; launcher CTest 39/39, including `test_instance_provisioning`
+(11 cases). Note the moc pitfall: JSON raw strings before the `Q_OBJECT` class
+make moc emit nothing, so fixtures live in `instance_provisioning_fixtures.h`.
+
+Not implemented yet: Java auto-provisioning (Adoptium, phase 5) and the in-game
+Fabric integrity reporter (phase 3, needs a real client and proxy). Jar checks
+are tripwires, not a wall against ghost clients or OS-level automation.
 
 **Local development backend (dev-only):** `tools/dev-backend/server.mjs` is a
 Node built-ins-only mock of the launcher HTTP contract (auth, account, launcher
-config, news, skins, crash reports), bound to `127.0.0.1:8787`. It exists because
-this machine has no Go toolchain, so the real `server/` cannot be started
-locally. It is not product code and the launcher has no auth bypass; the mock is
-the authority that accepts the login. Seeded account: `teszt` / `Teszt1234`
-(override with `DEV_BACKEND_SEED_*`). State is in-memory and resets on restart.
+config, news, skins, crash reports, the instance descriptor and the integrity
+report), bound to `127.0.0.1:8787`. It is not product code and the launcher has
+no auth bypass; the mock is the authority that accepts the login. Seeded
+account: `teszt` / `Teszt1234` (override with `DEV_BACKEND_SEED_*`). The
+instance descriptor is signed with a fixed dev-only key
+(`DEV_BACKEND_INSTANCE_SIGNING_KEY`). State is in-memory and resets on restart.
 See `tools/dev-backend/README.md`.

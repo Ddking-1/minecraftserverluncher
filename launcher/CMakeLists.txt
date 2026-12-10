@@ -63,6 +63,14 @@ target_include_directories(test_mod_scanner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_mod_scanner PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME mod_scanner COMMAND test_mod_scanner)
 
+# Instance creation and launch-manifest composition: pure metadata and file
+# logic, no network. The fixtures are the Mojang/Fabric JSON shapes.
+add_executable(test_instance_provisioning tests/test_instance_provisioning.cpp)
+target_include_directories(test_instance_provisioning PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_instance_provisioning PRIVATE
+    launcher_minecraft launcher_core Qt6::Core Qt6::Test)
+add_test(NAME instance_provisioning COMMAND test_instance_provisioning)
+
 add_executable(test_skin_cache tests/test_skin_cache.cpp core/SkinCache.cpp core/SkinModel.cpp)
 target_include_directories(test_skin_cache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_skin_cache PRIVATE Qt6::Core Qt6::Test)
@@ -277,6 +285,11 @@ add_executable(MinecraftLauncher
     core/UpdateManagerHMAC.cpp
     minecraft/MinecraftInstance.cpp
     minecraft/PackProfile.cpp
+    # InstanceProvisioner owns a Q_OBJECT. Compiling it here as well (the same
+    # pattern as the two sources above) keeps its meta-object in this target,
+    # so the linker never has to pull the archive's mocs_compilation object and
+    # duplicate every other meta-object.
+    minecraft/InstanceProvisioner.cpp
     minecraft/ModScanner.cpp
     launch/LaunchTask.cpp
     launch/LaunchStep.cpp
@@ -412,6 +425,7 @@ set(LAUNCHER_TEST_TARGETS
     test_backend_contract
     test_settings_store
     test_mod_scanner
+    test_instance_provisioning
     test_skin_cache
     test_skin_slots
     test_rotating_logger

@@ -2,13 +2,18 @@
 #include "LauncherPartLaunch.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QtGlobal>
 
 #include "core/JoinTicketHandoff.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
+#include "minecraft/VersionManifestBuilder.h"
 #include "core/SystemMemory.h"
 #include "core/GamePaths.h"
 #include "core/GameExitDiagnostics.h"
@@ -191,6 +196,23 @@ QStringList LauncherPartLaunch::buildJvmArgs() const
     args << QStringLiteral("-Xms%1M").arg(minMb);
     args << QStringLiteral("-XX:+UseG1GC");
     args << QStringLiteral("-Djava.library.path=%1").arg(QDir::toNativeSeparators(m_instance->nativesDir()));
+
+    // Loader JVM arguments from the generated manifest (for example Fabric's
+    // -DFabricMcEmu). They are data from a version file, so the same allow-list
+    // is applied here as at manifest build time: no agent, no boot classpath.
+    QFile metadata(m_instance->instanceRoot() + QStringLiteral("/version.json"));
+    if (metadata.open(QIODevice::ReadOnly)) {
+        const QJsonDocument doc = QJsonDocument::fromJson(metadata.read(1024 * 1024));
+        if (doc.isObject()) {
+            QStringList loaderArgs;
+            for (const QJsonValue &value :
+                 doc.object().value(QStringLiteral("jvm_args")).toArray()) {
+                if (value.isString())
+                    loaderArgs.append(value.toString());
+            }
+            args << VersionManifestBuilder::sanitizeJvmArgs(loaderArgs);
+        }
+    }
     return args;
 }
 

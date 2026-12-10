@@ -21,6 +21,7 @@ class BackendAuthClient;
 class BaseInstance;
 class HubBackdrop;
 class InstanceList;
+class InstanceProvisioner;
 class LaunchTask;
 class SessionManager;
 class SkinClient;
@@ -206,6 +207,12 @@ private:
     void refreshHub();
     void refreshLaunchUi();
     void refreshJavaStatus();
+    // Creates the per-server instance when the hub selects a server, then
+    // prepares its launch manifest. Idempotent; a prepared instance makes no
+    // network request.
+    void ensureServerInstance(const ServerConfig::Server &server);
+    void startProvisioning(const QString &serverId);
+    void reloadInstancesForServer(const QString &serverId);
     [[nodiscard]] BaseInstance *selectedInstance() const;
     [[nodiscard]] const ServerConfig::Server *activeServer() const;
     void fetchLauncherConfig();
@@ -375,6 +382,11 @@ private:
     QString m_lastLaunchError;
     QString m_launchLog;
     int m_selectedInstance = -1;
+    // One provisioning step at a time: switching servers cancels the previous
+    // one instead of stacking requests.
+    InstanceProvisioner *m_provisioner = nullptr;
+    QString m_provisioningServer;
+    QString m_provisioningError;
 
     QPlainTextEdit *m_hiddenLog = nullptr;
     Theme::Mode m_theme = Theme::Mode::Dark;

@@ -35,6 +35,11 @@ public:
     // Version/loader composition for this instance.
     PackProfile *getPackProfile() const;
 
+    // True when version.json declares everything the launch pipeline needs
+    // (main class, asset index, libraries). A newly created instance is not
+    // prepared until provisioning has written the manifest.
+    [[nodiscard]] bool isPrepared() const;
+
     // Load persisted metadata (instance.json, launcher.json, version.json)
     // from instanceRoot(). Returns false on error.
     bool load();

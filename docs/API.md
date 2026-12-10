@@ -98,6 +98,104 @@ and 8 links are served. A broken file answers `500` so the failure is visible
 instead of silently serving an empty list. The response is cacheable for 60
 seconds.
 
+### GET /api/v1/launcher/servers/{id}/instance
+
+Public. The signed desired state of one server's game instance: component
+versions (Minecraft, Fabric loader, Java major), the mod jars with their
+SHA-256 and optional ZIP content digest, the protected server files, and the
+permission table. This is what the launcher provisions and verifies against;
+see `docs/INSTANCE_PROVISIONING.md`.
+
+```json
+{
+  "instance": {
+    "id": "local-dev",
+    "display_name": "Helyi Fejlesztői Szerver",
+    "revision": 3,
+    "min_launcher_version": "0.9.0",
+    "components": {
+      "minecraft": "1.21.11",
+      "fabric_loader": "0.19.2",
+      "java": { "major": 21, "vendor": "temurin" }
+    },
+    "mods": [
+      {
+        "id": "launcher-join-ticket",
+        "filename": "launcher-join-ticket-0.1.0.jar",
+        "sha256": "<64 hex>",
+        "content_digest": "<64 hex, optional>",
+        "size": 48213,
+        "source": { "kind": "github", "project": "…", "version": "0.1.0", "url": "https://…" },
+        "required": true
+      }
+    ],
+    "files": [
+      {
+        "path": "config/server-rules.toml",
+        "sha256": "<64 hex>",
+        "size": 312,
+        "protected": true,
+        "source": { "kind": "backend" }
+      }
+    ],
+    "permissions": {
+      "tunable": ["render_distance", "fov", "…"],
+      "bounded": { "render_distance": { "min": 2, "max": 32 } },
+      "locked": ["gamma", "entity_reach", "hitbox_scale"],
+      "tripwire": ["gamma", "fov"]
+    },
+    "signature": "<64 hex HMAC-SHA256>",
+    "key_id": "default"
+  }
+}
+```
+
+- The descriptor is served only for a server present in the public launcher
+  config; a stale file cannot resurrect a removed server.
+- The id must match `^[a-z0-9][a-z0-9_-]{0,63}$`; the on-disk file name is
+  `AUTH_INSTANCE_CONFIG_DIR/<id>.json` and the path is authoritative over the
+  `id` field inside the file.
+- `signature` is HMAC-SHA256 over the descriptor without `signature`/`key_id`,
+  keyed by `AUTH_INSTANCE_SIGNING_KEY`. A mismatch is rejected by the launcher.
+- A missing descriptor answers `404`; an unconfigured or partially configured
+  deployment answers `503` (startup already refuses a half-configured setup).
+  An invalid descriptor file answers `500` and is logged, never served
+  partially. `Cache-Control: no-store` — a stale manifest would delay a forced
+  update.
+
+### POST /api/v1/integrity/report
+
+Bearer-token endpoint. A running instance reports what it observed: per-mod
+`state` (`ok`, `modified`, `missing`, `extra`, `unreadable`) with full-file
+SHA-256 and ZIP content digest, the classified settings (`tunable`,
+`bounded_violation`, `locked`), and a list of findings. The report is a
+**tripwire**, never a verdict — any code in the game process can fake it.
+
+```json
+{
+  "instance_id": "local-dev",
+  "revision": 3,
+  "reporter": "launcher",
+  "session_id": "optional opaque id",
+  "snapshot_digest": "<64 hex>",
+  "mods": [ { "filename": "a.jar", "sha256": "<64 hex>", "content_digest": "<64 hex>", "size": 10, "state": "ok" } ],
+  "settings": [ { "key": "render_distance", "value": "24", "class": "tunable" } ],
+  "findings": [ { "kind": "extra_mod", "detail": "b.jar" } ],
+  "observed_at": 1765363200000
+}
+```
+
+Response: `{ "accepted": true, "changed": bool, "stored": bool,
+"report_count": int }`. Only the first report per `(account, instance)` and a
+report whose `snapshot_digest` changed write a new snapshot; a repeat bumps
+`report_count`. Findings become tripwire events only when the snapshot changed
+(and at most 8 per change), so a client cannot fill the table on a heartbeat.
+
+Budget: one report per 30 s per account, at most 40 per 10 minutes; over that
+the server answers `429` with `Retry-After`. Payload limits (256 KiB body,
+256 mods, 64 settings, 32 findings) are enforced by rejection, not truncation.
+A malformed or over-limit payload answers `422` / `413`.
+
 ### POST /api/v1/auth/refresh
 
 Request:

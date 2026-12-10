@@ -7,6 +7,8 @@ add_library(launcher_core STATIC
     InstancePersistence.h
     InstancePersistence.cpp
     InstanceTypes.h
+    ServerInstance.h
+    ServerInstance.cpp
     SystemMemory.h
     SystemMemory.cpp
     GameExitDiagnostics.h

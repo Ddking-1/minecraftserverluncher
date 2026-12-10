@@ -49,6 +49,14 @@ type Config struct {
 	// UpdateSigningKey signs the update manifest (HMAC-SHA256) so clients can
 	// verify integrity. Never hardcoded; read from the environment.
 	UpdateSigningKey string
+	// InstanceConfigDir holds one signed instance descriptor per server
+	// (<instances>/<server-id>.json). Empty disables the instance endpoint.
+	InstanceConfigDir string
+	// InstanceSigningKey signs the instance descriptor (HMAC-SHA256). It is a
+	// separate key from the update key so a leaked key does not authorise the
+	// other document type. Empty means the endpoint refuses to serve an
+	// unsigned descriptor.
+	InstanceSigningKey string
 	// RateLimitPerMinute is the per-client request budget applied by the API
 	// rate limiter.
 	RateLimitPerMinute int
@@ -119,6 +127,8 @@ func Load() (*Config, error) {
 		UpdateSHA256:        os.Getenv("AUTH_UPDATE_SHA256"),
 		UpdateMandatory:     os.Getenv("AUTH_UPDATE_MANDATORY") == "1",
 		UpdateSigningKey:    os.Getenv("AUTH_UPDATE_SIGNING_KEY"),
+		InstanceConfigDir:   strings.TrimSpace(os.Getenv("AUTH_INSTANCE_CONFIG_DIR")),
+		InstanceSigningKey:  os.Getenv("AUTH_INSTANCE_SIGNING_KEY"),
 		RateLimitPerMinute:  defaultRateLimitPerMin,
 		TrustProxy:          envBool("AUTH_TRUST_PROXY"),
 		SkinStorageDir:      envOr("AUTH_SKIN_STORAGE_DIR", defaultSkinStorageDir),
@@ -169,6 +179,14 @@ func Load() (*Config, error) {
 			)
 		}
 		cfg.RateLimitPerMinute = n
+	}
+
+	// The instance endpoint is never allowed to answer with an unsigned
+	// descriptor: an unsigned manifest would let a proxy rewrite the expected
+	// mod set. A half-configured deployment is a startup error, not a silent
+	// downgrade.
+	if cfg.InstanceConfigDir != "" && cfg.InstanceSigningKey == "" {
+		return nil, fmt.Errorf("config: AUTH_INSTANCE_SIGNING_KEY is required when AUTH_INSTANCE_CONFIG_DIR is set")
 	}
 
 	return cfg, nil

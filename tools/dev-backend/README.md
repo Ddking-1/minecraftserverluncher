@@ -30,6 +30,7 @@ Környezeti változók:
 | `DEV_BACKEND_SEED_USER` | `teszt` | Indításkor létrehozott fiók neve |
 | `DEV_BACKEND_SEED_PASSWORD` | `Teszt1234` | A seed fiók jelszava |
 | `DEV_BACKEND_SEED_DISPLAY_NAME` | `Teszt Jatekos` | A seed fiók megjelenített neve |
+| `DEV_BACKEND_INSTANCE_SIGNING_KEY` | indulásonként véletlen | Az instance descriptor HMAC kulcsa; állítsd be, ha rögzített kulcsot akarsz |
 
 A launcher beállításaiban (`launcher.json`) a `backend_url` értéke:
 
@@ -57,6 +58,8 @@ semmilyen valódi szolgáltatásban.
 | `POST` | `/api/v1/auth/logout-all` | az összes munkamenet visszavonása |
 | `GET` | `/api/v1/account/me` | Bearer token kell |
 | `GET` | `/api/v1/launcher/config` | egy `local-dev` szerver, témával és kártyákkal |
+| `GET` | `/api/v1/launcher/servers/{id}/instance` | aláírt instance descriptor (fejlesztői kulccsal) |
+| `POST` | `/api/v1/integrity/report` | Bearer token kell; 30 s / 40-per-10-perc keret, memóriában |
 | `GET` | `/api/v1/news` | két helyi fejlesztői hír |
 | `GET` | `/api/v1/capabilities` | statikus képességlista |
 | `GET` | `/api/v1/updates/manifest` | `{"update": null}` |

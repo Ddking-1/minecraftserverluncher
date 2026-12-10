@@ -700,6 +700,8 @@ Every `/api/admin/*` and `/api/server/*` route declares the permission it needs 
 | `AUTH_UPDATE_SHA256` | *(unset)* | SHA-256 of shipped installer |
 | `AUTH_UPDATE_MANDATORY` | *(unset)* | Set to `1` to force updates |
 | `AUTH_UPDATE_SIGNING_KEY` | *(unset)* | HMAC-SHA256 key for update manifest |
+| `AUTH_INSTANCE_CONFIG_DIR` | *(unset)* | Directory of per-server signed instance descriptors (`<id>.json`) |
+| `AUTH_INSTANCE_SIGNING_KEY` | *(unset)* | HMAC-SHA256 key for the instance descriptor; separate from the update key |
 
 ### 10.2 Velocity plugin (`velocity.toml`)
 

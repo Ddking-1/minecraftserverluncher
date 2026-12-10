@@ -1131,3 +1131,56 @@ never treated as a hard security boundary.
 Legal review required: yes for the DB-IP attribution, which must be shown by any
 deployment that uses the database. The database file itself must not be
 redistributed from this repository.
+
+## DECISION-022: One instance per server, provisioned from a signed descriptor; client integrity reports are tripwires
+
+Date: 2026-12-10
+Status: accepted; instance creation, manifest composition and the local
+integrity core are implemented, the in-game reporter and Java provisioning are
+specified in `docs/INSTANCE_PROVISIONING.md`.
+
+The launcher creates exactly one game instance per server id from
+`/api/v1/launcher/config`. The id is the directory name and is validated as
+`^[a-z0-9][a-z0-9_-]{0,63}$` before use. Minecraft libraries, the client jar and
+assets come from Mojang piston-meta; the loader profile from meta.fabricmc.net.
+Those are the canonical distribution channels, so no game code is redistributed
+by this repository. Mods and server configs come from Modrinth or CurseForge
+when available, then an owner GitHub release, then the backend file host. Every
+artifact carries a pinned SHA-256 (Mojang artifacts use their SHA-1) and is
+verified before activation.
+
+The server publishes a signed instance descriptor (HMAC-SHA256 with
+`AUTH_INSTANCE_SIGNING_KEY`, monotonic revision). The manifest is the desired
+state; a removed protected file is deleted, and an extra jar in `mods/` is a
+finding rather than a launch input.
+
+Integrity cannot rely on file name, size or mtime: a modified jar can be renamed
+and its metadata copied. The launcher therefore compares full-file SHA-256 plus a
+ZIP central-directory content digest (sorted entry name, uncompressed size,
+CRC-32, method). Identical content repacked produces the same content digest;
+modified content changes it, and a forged central-directory CRC makes the jar
+unloadable.
+
+The client is never the final authority. All client reports are tripwires. The
+backend rate-limits and bounds them, stores only changed snapshots or findings,
+and the proxy plus server-side gameplay checks decide enforcement. Ghost clients
+and OS-level automation are explicitly out of scope for the jar check and are
+addressed by server-side behavioural signals.
+
+Player-tunable settings live in a server-provided permission table. Render
+distance, simulation distance, FOV, GUI scale, keybinds, audio and language stay
+adjustable (render/simulation distance within a server bound); locked keys such
+as gamma above 1.0 produce a tripwire event. The table is data, not launcher
+code, so a policy change does not need a new binary.
+
+Consequences: a first Play press may take longer while the instance is
+provisioned; an offline launch keeps the last activated state and never
+downgrades; a signature or hash failure leaves the previous instance intact. The
+integrity check is cheap by construction (central directory reads, sampled
+in-game re-hashes, batched reports), so 100 players do not create server load:
+about 3.3 requests per second in total at the 30-second cadence.
+
+Legal review required: no new third-party code. Modrinth and CurseForge are used
+through their public APIs only; their terms of use must be respected by the
+deployment, and the CurseForge API key stays server-side. Mojang and Fabric
+artifacts are downloaded, not redistributed, by this repository.
