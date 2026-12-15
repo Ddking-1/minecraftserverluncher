@@ -113,7 +113,7 @@ bool MinecraftInstance::load()
                 m_maxMemoryMb = qBound(512, gs.maxMemoryMb, 65536);
             if (gs.minMemoryMb > 0)
                 m_minMemoryMb = qBound(256, gs.minMemoryMb, 65536);
-            if (!gs.javaPath.isEmpty())
+            if (m_javaPath.isEmpty() && !gs.javaPath.isEmpty())
                 m_javaPath = gs.javaPath;
         }
     }

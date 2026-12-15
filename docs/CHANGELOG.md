@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
+
+- Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from
+  the Adoptium Temurin metadata endpoint with pre-extraction SHA-256
+  verification, `PathGuards` archive-entry validation, staging `java -version`
+  probe, atomic swap into `runtime/`, `runtime.json` record, and rollback that
+  keeps any previous runtime intact until probing succeeds; `AGENTS.md` updated
+  with headless `agy` worker settings, `free-pi-cli` TTY-only status, and the
+  CLI troubleshooting rule.
+
 ### Per-server instance provisioning, signed descriptor and integrity reports (2026-12-10, branch `feat/instance-provisioning`)
 
 - Design in `docs/INSTANCE_PROVISIONING.md` + DECISION-022: one game instance

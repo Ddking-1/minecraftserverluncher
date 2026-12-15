@@ -71,6 +71,19 @@ target_link_libraries(test_instance_provisioning PRIVATE
     launcher_minecraft launcher_core Qt6::Core Qt6::Test)
 add_test(NAME instance_provisioning COMMAND test_instance_provisioning)
 
+# Adoptium-backed per-instance Java runtime: metadata selection, checksum
+# verification, archive extraction and the provisioning record.
+add_executable(test_java_provisioning
+    tests/test_java_provisioning.cpp
+    launch/java/JavaProvisioner.cpp
+    launch/java/JavaVersion.cpp
+    launch/PathGuards.cpp
+)
+target_include_directories(test_java_provisioning PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_java_provisioning PRIVATE
+    Qt6::Core Qt6::CorePrivate Qt6::Network Qt6::Test)
+add_test(NAME java_provisioning COMMAND test_java_provisioning)
+
 add_executable(test_skin_cache tests/test_skin_cache.cpp core/SkinCache.cpp core/SkinModel.cpp)
 target_include_directories(test_skin_cache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_skin_cache PRIVATE Qt6::Core Qt6::Test)
@@ -294,6 +307,8 @@ add_executable(MinecraftLauncher
     launch/LaunchTask.cpp
     launch/LaunchStep.cpp
     launch/java/JavaVersion.cpp
+    # JavaProvisioner owns a Q_OBJECT too; same reason as InstanceProvisioner.
+    launch/java/JavaProvisioner.cpp
     launch/steps/ClaimAuthSession.cpp
     launch/steps/ExtractNatives.cpp
     launch/steps/LauncherPartLaunch.cpp
@@ -426,6 +441,7 @@ set(LAUNCHER_TEST_TARGETS
     test_settings_store
     test_mod_scanner
     test_instance_provisioning
+    test_java_provisioning
     test_skin_cache
     test_skin_slots
     test_rotating_logger

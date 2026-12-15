@@ -22,6 +22,7 @@ class BaseInstance;
 class HubBackdrop;
 class InstanceList;
 class InstanceProvisioner;
+class JavaProvisioner;
 class LaunchTask;
 class SessionManager;
 class SkinClient;
@@ -212,7 +213,9 @@ private:
     // network request.
     void ensureServerInstance(const ServerConfig::Server &server);
     void startProvisioning(const QString &serverId);
+    void startJavaProvisioning(const BaseInstance *instance);
     void reloadInstancesForServer(const QString &serverId);
+    [[nodiscard]] QString effectiveJavaPath(const BaseInstance *instance) const;
     [[nodiscard]] BaseInstance *selectedInstance() const;
     [[nodiscard]] const ServerConfig::Server *activeServer() const;
     void fetchLauncherConfig();
@@ -376,8 +379,8 @@ private:
     InstanceList *m_instanceList = nullptr;
     LaunchTask *m_launchTask = nullptr;
     std::function<QString()> m_javaResolver;
-    QString m_javaPath;
-    bool m_javaResolved = false;
+    mutable QString m_javaPath;
+    mutable bool m_javaResolved = false;
     bool m_launching = false;
     QString m_lastLaunchError;
     QString m_launchLog;
@@ -387,6 +390,9 @@ private:
     InstanceProvisioner *m_provisioner = nullptr;
     QString m_provisioningServer;
     QString m_provisioningError;
+    JavaProvisioner *m_javaProvisioner = nullptr;
+    QString m_javaProvisioningRoot;
+    QString m_javaProvisioningError;
 
     QPlainTextEdit *m_hiddenLog = nullptr;
     Theme::Mode m_theme = Theme::Mode::Dark;

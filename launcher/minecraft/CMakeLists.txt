@@ -42,6 +42,8 @@ add_library(launcher_minecraft STATIC
     ../launch/java/JavaInstall.h
     ../launch/java/JavaVersion.h
     ../launch/java/JavaVersion.cpp
+    ../launch/java/JavaProvisioner.h
+    ../launch/java/JavaProvisioner.cpp
 )
 target_include_directories(launcher_minecraft PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ExtractNatives.cpp uses Qt's private QZipReader (Qt 6.6 has no public zip

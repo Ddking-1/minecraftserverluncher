@@ -24,6 +24,7 @@
 #include "core/Version.h"
 #include "game/JavaDetector.h"
 #include "launch/LaunchTask.h"
+#include "launch/java/JavaProvisioner.h"
 #include "minecraft/InstanceProvisioner.h"
 #include "minecraft/MinecraftInstance.h"
 #include "ui/SkinPreviewWidget.h"
@@ -2340,6 +2341,7 @@ void LauncherWindow::selectServer(int index)
 
     m_lastLaunchError.clear();
     m_provisioningError.clear();
+    m_javaProvisioningError.clear();
     applyServerIdentity(true);
     applyTheme();
     refreshHub();
@@ -2583,21 +2585,45 @@ void LauncherWindow::applyLauncherConfigForTesting(const QByteArray &payload)
     applyLauncherConfig(payload, false);
 }
 
-void LauncherWindow::refreshJavaStatus()
+QString LauncherWindow::effectiveJavaPath(const BaseInstance *instance) const
 {
-    if (m_javaStatusLabel == nullptr)
-        return;
+    if (instance != nullptr) {
+        if (JavaProvisioner::isProvisioned(instance->instanceRoot(), 21))
+            return JavaProvisioner::javaExecutable(
+                JavaProvisioner::runtimeRoot(instance->instanceRoot()));
+        if (const auto *minecraft = qobject_cast<const MinecraftInstance *>(instance)) {
+            if (!minecraft->javaPath().isEmpty() && QFileInfo::exists(minecraft->javaPath()))
+                return minecraft->javaPath();
+        }
+    }
     if (!m_javaResolved) {
         m_javaPath = m_javaResolver ? m_javaResolver() : QString();
         m_javaResolved = true;
     }
+    return m_javaPath;
+}
+
+void LauncherWindow::refreshJavaStatus()
+{
+    if (m_javaStatusLabel == nullptr)
+        return;
+    const BaseInstance *instance = selectedInstance();
+    const QString javaExe = effectiveJavaPath(instance);
+    const bool javaProvisioning =
+        m_javaProvisioner != nullptr && m_javaProvisioner->isRunning()
+        && instance != nullptr && instance->instanceRoot() == m_javaProvisioningRoot;
     // Principle 4.2: the player does not see technical detail on the hub, so
     // the readiness line stays short and the full path lives in the tooltip.
-    m_javaStatusLabel->setText(m_javaPath.isEmpty() ? tr("Nem található Java 21 vagy újabb.")
-                                                   : tr("Java 21 kész."));
-    m_javaStatusLabel->setToolTip(m_javaPath.isEmpty()
+    if (javaProvisioning && javaExe.isEmpty()) {
+        m_javaStatusLabel->setText(tr("Java 21 előkészítése…"));
+        m_javaStatusLabel->setToolTip(QString());
+        return;
+    }
+    m_javaStatusLabel->setText(javaExe.isEmpty() ? tr("Nem található Java 21 vagy újabb.")
+                                                 : tr("Java 21 kész."));
+    m_javaStatusLabel->setToolTip(javaExe.isEmpty()
                                       ? QString()
-                                      : QDir::toNativeSeparators(m_javaPath));
+                                      : QDir::toNativeSeparators(javaExe));
 }
 
 void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
@@ -2611,9 +2637,12 @@ void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
         if (m_instanceList->at(i)->id() != server.id)
             continue;
         m_selectedInstance = i;
-        auto *minecraft = qobject_cast<MinecraftInstance *>(m_instanceList->at(i));
+        BaseInstance *existing = m_instanceList->at(i);
+        auto *minecraft = qobject_cast<MinecraftInstance *>(existing);
         if (minecraft != nullptr && !minecraft->isPrepared())
             startProvisioning(server.id);
+        startJavaProvisioning(existing);
+        refreshJavaStatus();
         refreshLaunchUi();
         return;
     }
@@ -2654,6 +2683,77 @@ void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
     appendLaunchLog(tr("Játékpéldány létrehozva: %1").arg(instance->name()));
     refreshHub();
     startProvisioning(server.id);
+    startJavaProvisioning(instance);
+    refreshLaunchUi();
+}
+
+void LauncherWindow::startJavaProvisioning(const BaseInstance *instance)
+{
+    if (instance == nullptr || m_offline)
+        return;
+    const QString root = instance->instanceRoot();
+    if (root.isEmpty())
+        return;
+    if (JavaProvisioner::isProvisioned(root, 21)) {
+        m_javaProvisioningError.clear();
+        persistJavaPath(const_cast<BaseInstance *>(instance),
+                        JavaProvisioner::javaExecutable(JavaProvisioner::runtimeRoot(root)));
+        refreshJavaStatus();
+        refreshLaunchUi();
+        return;
+    }
+
+    if (m_javaProvisioner == nullptr) {
+        m_javaProvisioner = new JavaProvisioner(m_assetManager, this);
+        connect(m_javaProvisioner, &JavaProvisioner::progress, this,
+                [this](const QString &instRoot, const QString &message) {
+                    if (instRoot == m_javaProvisioningRoot) {
+                        appendLaunchLog(message);
+                        refreshJavaStatus();
+                        refreshLaunchUi();
+                    }
+                });
+        connect(m_javaProvisioner, &JavaProvisioner::finished, this,
+                [this](const QString &instRoot, const QString &javaExe) {
+                    if (instRoot == m_javaProvisioningRoot)
+                        m_javaProvisioningError.clear();
+                    if (m_instanceList != nullptr) {
+                        for (int i = 0; i < m_instanceList->count(); ++i) {
+                            BaseInstance *item = m_instanceList->at(i);
+                            if (item->instanceRoot() == instRoot) {
+                                persistJavaPath(item, javaExe);
+                                break;
+                            }
+                        }
+                    }
+                    refreshJavaStatus();
+                    refreshLaunchUi();
+                });
+        connect(m_javaProvisioner, &JavaProvisioner::failed, this,
+                [this](const QString &instRoot, const QString &reason) {
+                    if (instRoot == m_javaProvisioningRoot)
+                        m_javaProvisioningError = reason;
+                    appendLaunchLog(tr("A Java futtatókörnyezet előkészítése nem sikerült: %1")
+                                        .arg(reason));
+                    refreshJavaStatus();
+                    refreshLaunchUi();
+                });
+    }
+
+    if (m_javaProvisioner->isRunning()) {
+        if (m_javaProvisioner->instanceRoot() == root)
+            return;
+        m_javaProvisioner->cancel();
+    }
+
+    m_javaProvisioningRoot = root;
+    m_javaProvisioningError.clear();
+
+    JavaProvisioner::Request request;
+    request.instanceRoot = root;
+    request.javaMajor = 21;
+    m_javaProvisioner->start(request);
+    refreshJavaStatus();
     refreshLaunchUi();
 }
 
@@ -2740,11 +2840,15 @@ void LauncherWindow::refreshLaunchUi()
         m_provisioner != nullptr && m_provisioner->isRunning()
         && (instance == nullptr || m_provisioningServer.isEmpty()
             || instance->id() == m_provisioningServer);
+    const QString javaExe = effectiveJavaPath(instance);
+    const bool javaProvisioning =
+        m_javaProvisioner != nullptr && m_javaProvisioner->isRunning()
+        && instance != nullptr && instance->instanceRoot() == m_javaProvisioningRoot;
 
     // One eligibility rule for both the idle button and the retry button, so a
     // failed launch can only be retried when the real preconditions hold.
     const bool canStart = !isUpdateRequired() && !m_offline && isLoggedIn()
-                          && instance != nullptr && prepared && !m_javaPath.isEmpty();
+                          && instance != nullptr && prepared && !javaExe.isEmpty();
 
     QString label = idleLabel;
     QString reason;
@@ -2773,7 +2877,7 @@ void LauncherWindow::refreshLaunchUi()
     } else if (!isLoggedIn()) {
         reason = tr("Jelentkezz be az indításhoz.");
         state = QStringLiteral("error");
-    } else if (provisioning) {
+    } else if (provisioning || (javaProvisioning && javaExe.isEmpty())) {
         label = tr("ELŐKÉSZÍTÉS…");
         reason = tr("A játékpéldány előkészítése folyamatban van.");
     } else if (m_instanceList == nullptr || m_instanceList->count() == 0) {
@@ -2787,8 +2891,10 @@ void LauncherWindow::refreshLaunchUi()
                      : tr("A játékpéldány előkészítése nem sikerült: %1")
                            .arg(m_provisioningError);
         state = QStringLiteral("error");
-    } else if (m_javaPath.isEmpty()) {
-        reason = tr("Nem található Java 21 vagy újabb, ezért a játék nem indítható.");
+    } else if (javaExe.isEmpty()) {
+        reason = m_javaProvisioningError.isEmpty()
+                     ? tr("Nem található Java 21 vagy újabb, ezért a játék nem indítható.")
+                     : tr("A Java előkészítése nem sikerült: %1").arg(m_javaProvisioningError);
         state = QStringLiteral("error");
     } else {
         reason = tr("Kész az indításra: %1").arg(instance->name());
@@ -2873,14 +2979,12 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
         showLaunchFailure(tr("A játékpéldány még nem készült el."));
         return;
     }
-    if (m_javaPath.isEmpty()) {
-        refreshJavaStatus();
-        if (m_javaPath.isEmpty()) {
-            showLaunchFailure(tr("Nem található Java 21 vagy újabb."));
-            return;
-        }
+    const QString javaExe = effectiveJavaPath(instance);
+    if (javaExe.isEmpty()) {
+        showLaunchFailure(tr("Nem található Java 21 vagy újabb."));
+        return;
     }
-    persistJavaPath(instance, m_javaPath);
+    persistJavaPath(instance, javaExe);
 
     // The proxy spends a single-use join ticket, so exactly one is requested
     // per launch, right before the process starts. A launch with no backend

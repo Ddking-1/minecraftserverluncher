@@ -36,6 +36,8 @@ never drift apart.
   version.json             resolved launch manifest (libraries, assets, main class)
   provisioning.json        source choices, descriptor revision, fingerprints
   integrity.json           last verified snapshot (local cache, not authority)
+  runtime.json             provisioned Java record (major, javaExe, checksum)
+  runtime/                 per-instance Adoptium Temurin JRE
   .minecraft/
     libraries/             MC + Fabric + mods-as-libraries
     assets/                asset index + objects
@@ -204,6 +206,30 @@ resolve descriptor
   not downloaded again, and a matching revision is a no-op.
 - An offline launch keeps working with the last activated set. It does not
   downgrade and does not delete anything.
+
+### 5.1 Per-instance Java auto-provisioning (phase 5)
+
+`launcher/launch/java/JavaProvisioner` manages a per-instance runtime so
+different servers never share a JRE:
+
+- **Metadata:** queries the Adoptium Temurin endpoint
+  (`https://api.adoptium.net/v3/assets/latest/<major>/hotspot`, filtered by
+  host OS/arch and `image_type=jre` by default; optional override must be
+  `https` or loopback `http`), capped at 512 KiB. Picks the first asset matching
+  the requested major version with a 64-hex SHA-256 and size up to 512 MiB.
+- **Verification before extraction:** downloads to `runtime-download.zip` under
+  the instance root, checks byte limits, and verifies the full-file SHA-256
+  before opening the archive.
+- **Archive safety:** extracts into `runtime-staging/` via `QZipReader`,
+  running `PathGuards::isSafeRelativePath` and `PathGuards::pathInside` on every
+  entry and rejecting symlinks, backslashes, entries over 256 MiB, or expanded
+  output over 768 MiB.
+- **Probe and activation:** runs `<javaExe> -version` inside
+  `runtime-staging/` (supporting flat, single-top-dir, and macOS `Contents/Home`
+  layouts) and checks that the reported major version matches. Only then does
+  it swap into `<instanceRoot>/runtime/` (keeping `runtime-backup/` for
+  rollback) and write `<instanceRoot>/runtime.json` atomically via `QSaveFile`.
+  Later launches validate `runtime.json` with `PathGuards` via `isProvisioned`.
 
 ## 6. Integrity model
 
@@ -380,11 +406,14 @@ behavioural anti-cheat) or accepted as residual risk.
 3. **Integrity** - jar fingerprint, snapshot builder, pre-flight and in-game
    watcher, report endpoint with budget, tripwire records, admin view.
 4. **Permission table** - parsing, classification, settings diff, UI surfacing.
-5. **Java auto-provisioning** - Adoptium archive download, checksum, extraction,
-   probe, per-instance runtime.
+5. **Java auto-provisioning** - Adoptium Temurin metadata lookup, pre-extraction
+   SHA-256 verification, `PathGuards`-checked extraction into staging,
+   `java -version` probe, swap into per-instance `runtime/`, and `runtime.json`
+   record (`launch/java/JavaProvisioner`). (Implemented.)
 
-Phases 1 and 3's local core (fingerprint + snapshot) are implemented now; the
-rest is specified above so the next task does not redesign it.
+Phases 1, 3's local core (fingerprint + snapshot), and 5 (`JavaProvisioner`)
+are implemented now; the rest is specified above so the next task does not
+redesign it.
 
 ## 11. Implementation status
 
@@ -397,7 +426,7 @@ rest is specified above so the next task does not redesign it.
 | Signed instance descriptor endpoint | implemented (`server/api/instances.go`) |
 | Integrity report endpoint + budget | implemented (`server/api/integrity.go`) |
 | Dev backend mirror | implemented (`tools/dev-backend/server.mjs`) |
-| Java auto-provisioning | specified, not implemented (phase 5) |
+| Java auto-provisioning | implemented (`launch/java/JavaProvisioner`) |
 | In-game Fabric reporter | specified, not implemented (phase 3, needs a real client) |
 
 ## 12. Failure behaviour
@@ -413,3 +442,8 @@ rest is specified above so the next task does not redesign it.
   server still sees the presence lease and its own signals).
 - A report that exceeds a limit is rejected with 413/422, never truncated
   silently on the server.
+- Java provisioning failure -> `runtime-download.zip` and `runtime-staging/` are
+  cleaned up on any metadata, size, SHA-256, `PathGuards` archive, or
+  `java -version` probe error; the previous `runtime/` directory is kept
+  untouched until the staged runtime is probed (and restored from
+  `runtime-backup/` if moving into `runtime/` or writing `runtime.json` fails).

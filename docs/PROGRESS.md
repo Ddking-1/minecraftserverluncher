@@ -1,5 +1,21 @@
 # PROGRESS
 
+## 2026-12-15 - Java auto-provisioning + worker-CLI protocol (feat/instance-provisioning)
+
+- Worker-CLI protocol (`AGENTS.md`): re-enabled Antigravity (`agy -p ...
+  --dangerously-skip-permissions`) as the primary headless worker with parallel
+  `git worktree` execution, marked `free-pi-cli` interactive-only (TTY required;
+  `-p`/`--print` rejected and piped stdin hangs), and added rule 4.1 requiring
+  web/`--help` lookup plus a cheap probe before disabling any CLI.
+- Java auto-provisioning (`launcher/launch/java/JavaProvisioner.{h,cpp}`):
+  queries the Adoptium Temurin metadata endpoint, verifies archive SHA-256
+  before extraction, checks every zip entry with `PathGuards` (no symlinks,
+  backslashes, or traversal; size caps enforced), probes `java -version` in
+  `runtime-staging/`, swaps into per-instance `runtime/`, and records state in
+  `runtime.json` while keeping any previous runtime intact on failure.
+- Updated `docs/INSTANCE_PROVISIONING.md` (section 5.1, phase 5, status table,
+  and failure behaviour).
+
 ## 2026-12-15 - Manager protocol + skill audit tooling (feat/instance-provisioning)
 
 - `AGENTS.md`: manager/multi-CLI protocol section, plus a verified worker-CLI
