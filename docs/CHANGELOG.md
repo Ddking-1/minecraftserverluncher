@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Skin decode client errors (2026-12-15, branch `test/skin-decode-client-errors`)
+
+- `server/api/skins_test.go`, `server/api/skin_files_route_test.go`,
+  `server/api/queue_handlers_test.go`: szintetikus csonka PNG tesztek a
+  szinkron skin API-k 4xx válaszaira és az async `failed` státuszra.
+- `server/auth/image.go`: `ValidateImage` teljes dekódolás-ellenőrzés a
+  fejlécellenőrzés után; `server/api/skins.go` és `server/api/router.go`:
+  a csonkolt/korrupt képet a PUT 400-zal, az async worker `failed` jobként
+  utasítja el. B1 lefedve, következő tétel a B2.
+
 ### Admin CSRF boundary documentation (2026-12-15, branch `docs/admin-csrf-boundary`)
 
 - `docs/SECURITY.md`: dokumentálva az admin CSRF határ (csak fejléc-alapú

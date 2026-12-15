@@ -119,6 +119,44 @@ func TestSkinRejectsNonImage(t *testing.T) {
 	}
 }
 
+// truncatedPNG returns the first keep bytes of the valid 64x64 PNG fixture.
+// keep=40 keeps the signature and IHDR (header dimensions still parse) but
+// cuts the image data; keep=20 cuts inside the PNG signature/IHDR.
+func truncatedPNG(t *testing.T, keep int) []byte {
+	t.Helper()
+	full := decodeB64(t, png64x64B64)
+	if keep <= 0 || keep >= len(full) {
+		t.Fatalf("truncatedPNG: keep=%d out of range for %d bytes", keep, len(full))
+	}
+	return append([]byte(nil), full[:keep]...)
+}
+
+// B1: a truncated or corrupt image on the synchronous /api/v1/skins upload
+// must be a client error (4xx), never a 5xx server error.
+func TestSkinUploadRejectsTruncatedImage(t *testing.T) {
+	tests := []struct {
+		name string
+		body []byte
+	}{
+		{name: "data-truncated-after-ihdr", body: truncatedPNG(t, 40)},
+		{name: "header-truncated", body: truncatedPNG(t, 20)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newTestServer(t)
+			defer srv.Close()
+			h := srv.Handler()
+			_, out := register(t, h, "skintrunc", "supersecret")
+			access := out["access_token"].(string)
+
+			code := uploadSkin(t, h, access, "default", "image/png", tt.body)
+			if code != http.StatusBadRequest && code != http.StatusUnsupportedMediaType {
+				t.Fatalf("truncated skin status = %d, want 400 or 415 (never 5xx)", code)
+			}
+		})
+	}
+}
+
 func TestSkinRejectsBadDimensions(t *testing.T) {
 	srv := newTestServer(t)
 	defer srv.Close()

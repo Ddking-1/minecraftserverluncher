@@ -182,6 +182,32 @@ func TestSkinFileDeleteRejectsOtherAccount(t *testing.T) {
 	}
 }
 
+// B1: a truncated PNG on the synchronous /api/v1/skin-files upload must be
+// rejected as a client error (400), not escape as a 5xx decode failure.
+func TestSkinFileUploadRejectsTruncatedImage(t *testing.T) {
+	_, h := newSkinFileServer(t)
+	_, out := register(t, h, "skinfiletr", "supersecret")
+	access := out["access_token"].(string)
+
+	tests := []struct {
+		name string
+		body []byte
+	}{
+		{name: "data-truncated-after-ihdr", body: truncatedPNG(t, 40)},
+		{name: "header-truncated", body: truncatedPNG(t, 20)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, multipartSkinRequest(t, tt.body, access))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("truncated skin upload status = %d, want 400 (never 5xx); body=%q",
+					rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestSkinFileRoutesRejectPathTraversal(t *testing.T) {
 	_, h := newSkinFileServer(t)
 	_, out := register(t, h, "skintraversal", "supersecret")

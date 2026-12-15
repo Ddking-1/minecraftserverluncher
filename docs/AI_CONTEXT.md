@@ -53,6 +53,20 @@ fejlécet (same-origin), későbbi cookie-alapú auth esetén `Secure`, `HttpOnl
 megfelelő `SameSite` és a módosító kéréseken CSRF-védelem kötelező. Ellenőrzés:
 `git diff --check` -> ok. Következő tétel: A9 (secret hygiene).
 
+**Frissítés 2026-12-15 (`test/skin-decode-client-errors`):** a B1 backlog-tétel
+lefedve. Szintetikus csonka PNG fixture-ök a meglévő skin API tesztekben:
+`server/api/skins_test.go` `TestSkinUploadRejectsTruncatedImage` (PUT
+`/api/v1/skins/{variant}` -> 400/415), `server/api/skin_files_route_test.go`
+`TestSkinFileUploadRejectsTruncatedImage` (POST `/api/v1/skin-files` -> 400),
+`server/api/queue_handlers_test.go` `TestAsyncSkinTruncatedImageFailsJob` (202,
+majd a job `failed`). A teszt valódi rést talált: az IHDR után csonkolt PNG
+átment a `SniffImage`-en és 200-at kapott. Minimális javítás: `ValidateImage`
+teljes dekódolás a `server/auth/image.go`-ban, meghívva a `handleUploadSkin`
+(`server/api/skins.go`, 400) és az async worker (`server/api/router.go`,
+`failed`) útján; a storage hibamapping, limitek, auth és async szerződés
+változatlan. Ellenőrzés: `go -C server test -count=1 ./api` -> ok. Következő
+tétel: B2 (rate-limiter leállítás teszt).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

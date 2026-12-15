@@ -6,8 +6,12 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 )
 
 // ErrInvalidImage is returned when the bytes are not a recognized image.
@@ -126,4 +130,17 @@ func jpegDimensions(b []byte) (int, int, bool) {
 // 64x64 (modern, with overlays) or 64x32 (legacy).
 func ValidSkinDimensions(w, h int) bool {
 	return (w == 64 && h == 64) || (w == 64 && h == 32)
+}
+
+func ValidateImage(data []byte) error {
+	reader := bytes.NewReader(data)
+	cfg, _, err := image.DecodeConfig(reader)
+	if err != nil || !ValidSkinDimensions(cfg.Width, cfg.Height) {
+		return ErrInvalidImage
+	}
+	reader.Reset(data)
+	if _, _, err := image.Decode(reader); err != nil {
+		return ErrInvalidImage
+	}
+	return nil
 }

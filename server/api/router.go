@@ -107,6 +107,9 @@ func NewServer(db *database.DB, cfg *config.Config, skinHandler *SkinHandler) *S
 		if !auth.ValidSkinDimensions(info.Width, info.Height) {
 			return errors.New("invalid skin dimensions")
 		}
+		if err := auth.ValidateImage(job.Data); err != nil {
+			return errors.New("invalid image data")
+		}
 		if _, err := s.db.UpsertSkin(job.AccountID, job.Variant, info.ContentType, job.Data); err != nil {
 			return err
 		}

@@ -1,3 +1,19 @@
+## 2026-12-15 - Skin decode client errors (test/skin-decode-client-errors)
+
+Status: B1 lefedve. Szintetikus csonka PNG fixture-ök bizonyítják, hogy a
+szinkron skin API-k 4xx-et adnak: `server/api/skins_test.go`
+`TestSkinUploadRejectsTruncatedImage` (PUT `/api/v1/skins/{variant}` -> 400/415)
+és `server/api/skin_files_route_test.go` `TestSkinFileUploadRejectsTruncatedImage`
+(POST `/api/v1/skin-files` -> 400). Az async szerződést
+`server/api/queue_handlers_test.go` `TestAsyncSkinTruncatedImageFailsJob`
+igazolja (202, majd a job `failed`). A teszt valódi rést talált: az IHDR után
+csonkolt PNG átment a fejlécellenőrzésen és 200-at kapott; a minimális javítás a
+`server/auth/image.go` `ValidateImage` teljes dekódolása, meghívva a
+`server/api/skins.go` handlerben és a `server/api/router.go` async workerben. A
+storage hibamapping, limitek, auth ellenőrzés és async szerződés változatlan.
+Ellenőrzés: `go -C server test -count=1 ./api` -> ok; `git diff --check` -> ok.
+Következő tétel: B2 (rate-limiter leállítás teszt).
+
 ## 2026-12-15 - Secret hygiene partial (chore/secret-hygiene)
 
 Status: A9 részben lefedve, NEM kész; termékkód nem változott. Az ignore-fél

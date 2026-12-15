@@ -114,6 +114,21 @@ A11. Join-ticket transport (DECISION-010) — **DONE (2026-12-09, unit-tested,
 ## B. Stability / correctness (applying now)
 
 B1. Image decode error paths return 4xx not 5xx.
+    **DONE (2026-12-15, `test/skin-decode-client-errors`):** synthetic truncated
+    PNG fixtures added to the existing skin API tests. `server/api/skins_test.go`
+    (`TestSkinUploadRejectsTruncatedImage`) proves `PUT /api/v1/skins/{variant}`
+    answers 400/415; `server/api/skin_files_route_test.go`
+    (`TestSkinFileUploadRejectsTruncatedImage`) proves `POST /api/v1/skin-files`
+    answers 400; `server/api/queue_handlers_test.go`
+    (`TestAsyncSkinTruncatedImageFailsJob`) proves the async route stays 202 and
+    the worker marks the job `failed`. The tests exposed a real gap: a PNG
+    truncated after IHDR passed `SniffImage` and was stored with 200. Fixed
+    minimally: `server/auth/image.go` adds `ValidateImage` (full decode after
+    `SniffImage` + `ValidSkinDimensions`), called by `handleUploadSkin`
+    (`server/api/skins.go`, 400) and the async worker (`server/api/router.go`,
+    job `failed`). Storage error mapping, upload limits, auth checks and the
+    async 202/poll contract are unchanged. Verified with
+    `go -C server test -count=1 ./api` -> ok. B2 is next.
 B2. Idempotent shutdown of rate-limiter cleanup goroutine (already done) —
     verify in tests.
 B3. Async queue: bounded result retention (already done) — add metric.

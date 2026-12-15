@@ -66,6 +66,11 @@ func (s *Server) handleUploadSkin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid skin dimensions (must be 64x64 or 64x32)")
 		return
 	}
+	// Reject truncated or corrupt payloads whose header alone looked valid.
+	if err := auth.ValidateImage(data); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid image data")
+		return
+	}
 	if _, err := s.db.UpsertSkin(accountID, variant, info.ContentType, data); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
