@@ -272,20 +272,22 @@ NEVER run bare interactive TUI commands. Always run on Windows PowerShell using 
 
 **Verified on 2026-12-15 on this machine (do not re-probe every task):**
 
-| CLI | State | Evidence |
+| CLI | State | Exact headless command |
 | --- | --- | --- |
-| `agy` / `antigravity` | **NOT INSTALLED** | `where.exe agy` and `where.exe antigravity` find nothing; `Get-Command *antigravity*` empty; `%LOCALAPPDATA%\antigravity` holds only an empty `staging` folder; `npm view agy` is `0.0.0` (empty) and `npm view antigravity` is a placeholder package. |
-| `freepi` | **NOT INSTALLED / WRONG PACKAGE** | `where.exe freepi` finds nothing; the npm package `freepi@3.0.3` is "Wrapper for various free apis" (AlexGaiser/freepi), not an AI coding CLI. Do not install it. |
-| `freecode` | **DISABLED — interactive only** | `freecode --version` = `0.1.0-rc.1944`; `freecode run` prints "Freecode supports the interactive terminal only"; no `-p` flag exists. |
-| `freebuff` | **DISABLED — interactive only** | `freebuff@0.2.38`; its only commands are `login`, `doctor`, `/import`; `freebuff run` is rejected as an invalid choice; no `-p` flag exists. |
-| `opencode` | **DISABLED** | Local model broken. |
+| **Antigravity (`agy`)** | **ENABLED — primary worker** | `& "C:\Users\koppa\AppData\Local\agy\bin\agy.exe" -p "<English task>" --dangerously-skip-permissions` |
+| **Freepi (`free-pi-cli`)** | **ENABLED — interactive only** | `npx -y free-pi-cli@latest --src google` (Free Unlimited mode). No `-p`/`--print`: the CLI rejects both flags, so it cannot run headless. Use it only when the user runs it in a terminal. |
+| `freecode` | DISABLED — interactive only | `freecode run` prints "Freecode supports the interactive terminal only". |
+| `freebuff` | DISABLED — interactive only | Only `login`, `doctor`, `/import`; `freebuff run` is rejected. |
+| `opencode` | DISABLED | Local model broken. |
 
-**Consequence — current operating mode:** there is no headless worker CLI on this machine, so the manager executes the work itself with the file tools and `bash`, in small token-cheap steps, and keeps the same quality loop (diff review, build/test check, focused commit, push). Do not ask the user to install a CLI and do not invoke the disabled ones.
+**Antigravity headless flags that matter** (`agy --help`): `-p`/`--print`/`--prompt` run one prompt non-interactively; `--dangerously-skip-permissions` auto-approves tools; `--add-dir` adds a workspace directory (repeatable); `--mode accept-edits|auto|plan`; `--output-format text|json|stream-json`; `--print-timeout`; `--model`; `--effort`. Verified end to end: `agy -p "Reply with exactly: PONG" --dangerously-skip-permissions` returned `PONG`.
 
-**Re-enable rule:** if a headless CLI later becomes available, record its exact `.exe`/`.cmd` path and its verified non-interactive flag in this table before using it. Never run a bare interactive TUI command.
+**Parallelism:** run 2–4 `agy` instances at once, each in its own `git worktree` so file sets never collide. Freepi cannot join a headless batch.
+
+**Re-enable rule:** record a CLI's exact `.exe`/`.cmd` path and its verified non-interactive flag in this table before using it. Never run a bare interactive TUI command.
 
 ### 5. Parallel Execution, Bug-Hunting & GitHub Loop
-- **Parallel Speed:** Launch 2–4 worker CLIs simultaneously whenever tasks touch **different files/folders** (use separate directories or `git worktree` to prevent file collisions). While no headless CLI exists (see section 4), parallelise with independent `bash` background tasks and keep each batch scoped to disjoint files.
+- **Parallel Speed:** Launch 2–4 worker CLIs simultaneously whenever tasks touch **different files/folders** (use separate directories or `git worktree` to prevent file collisions). Antigravity (`agy`) is the headless worker; Freepi runs only interactively (see section 4).
 - **Mandatory Quality & Git Loop after every batch:**
   1. Check changes: `git status` & `git diff --stat`
   2. Run tests, linter, or build check.
