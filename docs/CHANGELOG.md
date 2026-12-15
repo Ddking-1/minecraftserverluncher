@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Skin route traversal tests (2026-12-15, branch `fix/skin-route-traversal`)
+
+- `server/api/skin_files_route_test.go`: route-tesztek igazolják, hogy a
+  hitelesített olvasó végpontok elutasítják a szintetikus érvénytelen ID-kat, és
+  pontos 404-et adnak egy hiányzó, de érvényes ID-ra. Termékkód nem változott;
+  A6 lefedve, következő tétel az A7.
+
 ### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
 
 - Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from

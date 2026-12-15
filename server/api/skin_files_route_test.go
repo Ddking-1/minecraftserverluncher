@@ -7,10 +7,27 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"minecraftserverluncher/server/skins"
 )
+
+func skinFileGET(t *testing.T, h http.Handler, target, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func skinFileRoute(id, suffix string) string {
+	return "/api/v1/skin-files/" + url.PathEscape(id) + suffix
+}
 
 func newSkinFileServer(t *testing.T) (*Server, http.Handler) {
 	t.Helper()
@@ -162,6 +179,88 @@ func TestSkinFileDeleteRejectsOtherAccount(t *testing.T) {
 	h.ServeHTTP(rec, get)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("owner get after rejected delete = %d, want 200", rec.Code)
+	}
+}
+
+func TestSkinFileRoutesRejectPathTraversal(t *testing.T) {
+	_, h := newSkinFileServer(t)
+	_, out := register(t, h, "skintraversal", "supersecret")
+	access := out["access_token"].(string)
+
+	ids := []string{
+		"sample.png",
+		"../sample.png",
+		"..\\sample.png",
+		"sample/../sample.png",
+	}
+	for _, id := range ids {
+		for _, suffix := range []string{"", "/avatar"} {
+			rec := skinFileGET(t, h, skinFileRoute(id, suffix), access)
+			if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+				t.Fatalf("GET id=%q suffix=%q status = %d, want 400 or 404; body=%q",
+					id, suffix, rec.Code, rec.Body.String())
+			}
+			if bytes.HasPrefix(rec.Body.Bytes(), []byte("\x89PNG")) {
+				t.Fatalf("GET id=%q suffix=%q returned a PNG", id, suffix)
+			}
+		}
+	}
+}
+
+// Backlog A6: a well-formed but unknown id returns 404, not 500.
+func TestSkinFileRoutesReturnNotFoundForMissingID(t *testing.T) {
+	_, h := newSkinFileServer(t)
+	_, out := register(t, h, "skinmissing", "supersecret")
+	access := out["access_token"].(string)
+
+	png, err := base64.StdEncoding.DecodeString(png64x64B64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, multipartSkinRequest(t, png, access))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload status = %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	var uploaded struct {
+		SkinID string `json:"skin_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &uploaded); err != nil {
+		t.Fatalf("decode upload response: %v", err)
+	}
+	owner := strings.SplitN(uploaded.SkinID, "-", 2)[0]
+	missingID := owner + "-00000000-0000-0000-0000-000000000000"
+
+	for _, suffix := range []string{"", "/avatar"} {
+		rec := skinFileGET(t, h, skinFileRoute(missingID, suffix), access)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET missing id suffix=%q status = %d, want 404; body=%q",
+				suffix, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// Backlog A6: malformed ids return 400 or 404, never 500.
+func TestSkinFileRoutesRejectMalformedID(t *testing.T) {
+	_, h := newSkinFileServer(t)
+	_, out := register(t, h, "skinmalformed", "supersecret")
+	access := out["access_token"].(string)
+
+	ids := []string{
+		"abc",
+		"not-a-valid-id",
+		"-00000000-0000-0000-0000-000000000000",
+		"1-",
+		"1-../sample.png",
+	}
+	for _, id := range ids {
+		for _, suffix := range []string{"", "/avatar"} {
+			rec := skinFileGET(t, h, skinFileRoute(id, suffix), access)
+			if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+				t.Fatalf("GET malformed id=%q suffix=%q status = %d, want 400 or 404; body=%q",
+					id, suffix, rec.Code, rec.Body.String())
+			}
+		}
 	}
 }
 

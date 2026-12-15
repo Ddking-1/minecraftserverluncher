@@ -12,6 +12,14 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Frissítés 2026-12-15 (`fix/skin-route-traversal`):** az A6 backlog-tétel
+lefedve, csak tesztekkel, termékkód változtatása nélkül. A
+`server/api/skin_files_route_test.go` route-tesztjei igazolják, hogy a
+hitelesített olvasó végpontok elutasítják a szintetikus érvénytelen ID-kat
+(útvonal-bejárás és hibás alak), és pontos 404-et adnak egy hiányzó, de érvényes
+ID-ra. Ellenőrzés: `go -C server test -count=1 ./api -run '^TestSkinFile'` -> ok.
+Következő tétel: A7 (rate-limit lefedettség).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

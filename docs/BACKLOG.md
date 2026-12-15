@@ -44,6 +44,12 @@ A5. Sanitize `X-Request-Id` (already done) — verify no other header is
     off; no other identity header is trusted.
 A6. Skin file route: add explicit traversal test + ensure 404 (not 500) on
     missing id.
+    **DONE (2026-12-15, `fix/skin-route-traversal`):** covered by route tests
+    only, no product code changed. `server/api/skin_files_route_test.go` proves
+    the authenticated read routes reject synthetic invalid ids (traversal and
+    malformed shapes) and answer an exact 404 for an absent but valid id.
+    Verified with `go -C server test -count=1 ./api -run '^TestSkinFile'` -> ok.
+    A7 is next.
 A7. Rate-limit verification: confirm login + register + upload + tripwire
     endpoints are all covered; add missing ones.
 A8. CSRF: admin web UI uses bearer/token in headers (not cookies) → no CSRF

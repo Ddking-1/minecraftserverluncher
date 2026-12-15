@@ -1,5 +1,14 @@
 # PROGRESS
 
+## 2026-12-15 - Skin route traversal tests (fix/skin-route-traversal)
+
+- A6 lefedve, csak tesztekkel; termékkód nem változott.
+- `server/api/skin_files_route_test.go`: a hitelesített olvasó végpontok
+  elutasítják a szintetikus érvénytelen ID-kat, és pontos 404-et adnak egy
+  hiányzó, de érvényes ID-ra.
+- `go -C server test -count=1 ./api -run '^TestSkinFile'` -> ok.
+- Következő: A7 (rate-limit lefedettség).
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 - All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in
