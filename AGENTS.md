@@ -299,6 +299,17 @@ python tools/cli-pty/run-cli-pty.py \
 
 - `--send` and `--send-delay` are repeatable and pair up in order; the delay is
   measured from process start.
+- **Startup delay matters:** `free-pi-cli` prints `Startup is still in progress`
+  for well over 12 s. A task sent at `--send-delay 12` was swallowed and the CLI
+  answered a stale `PONG` from an earlier session instead of running the task.
+- **`free-pi-cli` resumes the previous session.** Retrying with
+  `--send-delay 35` replayed the old transcript (`Reply with PONG only` / `PONG`)
+  and again ignored the new task, leaving the worktree clean. A fresh task needs
+  a new session (`/new` or `/resume` handling), not just a longer delay. Always
+  verify the captured output contains evidence of the task, not a greeting.
+- **Prefer `freecode` for real edits:** it produced a full task report on the
+  first try, while `free-pi-cli` needed the `/trust` dance and then replayed a
+  stale session twice.
 - `--raw` keeps ANSI escapes; the default strips them so the transcript is
   readable.
 - Exit code 0 means the CLI produced output, 2 means it produced none.
