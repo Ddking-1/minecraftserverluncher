@@ -274,15 +274,15 @@ NEVER run bare interactive TUI commands. Always run on Windows PowerShell using 
 
 | CLI | State | Exact headless command |
 | --- | --- | --- |
-| **Antigravity (`agy`)** | **ENABLED — primary worker** | `& "C:\Users\koppa\AppData\Local\agy\bin\agy.exe" -p "<English task>" --dangerously-skip-permissions` |
+| **Antigravity (`agy`)** | **DISABLED — quota exhausted, do not use** | Was `& "C:\Users\koppa\AppData\Local\agy\bin\agy.exe" -p "<English task>" --dangerously-skip-permissions`. Disabled on 2026-12-15 by user decision: `agy usage` reported `Gemini Models  Weekly Limit Remaining 0%  2026-12-22T20:21:48Z`, `agy models` lists only four Gemini models, and both workers died with `RESOURCE_EXHAUSTED (429) Individual quota reached`. The quota is server-side and cannot be bypassed with `--model`. Do not invoke `agy` again. |
 | **Freepi (`free-pi-cli`)** | **ENABLED — interactive only (TTY required)** | `npx -y free-pi-cli@latest --src google` (Free Unlimited mode). No headless mode: `-p` and `--print` are rejected as unknown arguments, and piping stdin (`printf 'Reply with PONG only\n' \| npx -y free-pi-cli@latest --src google`) produced a 0-byte log and hung until killed. Upstream docs confirm the first-run consent screen and sign-in require a TTY and the CLI exits when stdin is not a terminal. Use it only when the user runs it in a terminal. |
 | `freecode` | DISABLED — interactive only | `freecode run` prints "Freecode supports the interactive terminal only". |
 | `freebuff` | DISABLED — interactive only | Only `login`, `doctor`, `/import`; `freebuff run` is rejected. |
 | `opencode` | DISABLED | Local model broken. |
 
-**Antigravity headless flags that matter** (`agy --help`): `-p`/`--print`/`--prompt` run one prompt non-interactively; `--dangerously-skip-permissions` auto-approves tools; `--add-dir` adds a workspace directory (repeatable); `--mode accept-edits|auto|plan`; `--output-format text|json|stream-json`; `--print-timeout`; `--model`; `--effort`. Verified end to end: `agy -p "Reply with exactly: PONG" --dangerously-skip-permissions` returned `PONG`.
+**Antigravity headless flags that matter** (`agy --help`): `-p`/`--print`/`--prompt` run one prompt non-interactively; `--dangerously-skip-permissions` auto-approves tools; `--add-dir` adds a workspace directory (repeatable); `--mode accept-edits|auto|plan`; `--output-format text|json|stream-json`; `--print-timeout`; `--model`; `--effort`. Verified end to end on 2026-12-15: `agy -p "Reply with exactly: PONG" --dangerously-skip-permissions` returned `PONG`. Kept here only as a record; the CLI is disabled (see the table).
 
-**Parallelism:** run 2–4 `agy` instances at once, each in its own `git worktree` so file sets never collide. Freepi cannot join a headless batch, so when it is the only other CLI available, launch 2–3 parallel `agy -p` workers instead (separate files, tests or bug hunts).
+**Parallelism:** no headless worker CLI is currently usable (`agy` quota-exhausted, Freepi/freecode/freebuff TTY-only). Until one returns, the manager executes the work itself in small token-cheap steps and keeps the full quality loop (diff review, build/test, focused commit, push).
 
 ### 4.1 Mandatory CLI troubleshooting rule (NEVER skip)
 When any CLI returns an error, hangs, rejects a flag, or its correct command is unknown:
