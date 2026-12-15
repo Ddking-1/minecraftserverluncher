@@ -275,22 +275,50 @@ NEVER run bare interactive TUI commands. Always run on Windows PowerShell using 
 | CLI | State | Exact headless command |
 | --- | --- | --- |
 | **Antigravity (`agy`)** | **DISABLED — quota exhausted, do not use** | Was `& "C:\Users\koppa\AppData\Local\agy\bin\agy.exe" -p "<English task>" --dangerously-skip-permissions`. Disabled on 2026-12-15 by user decision: `agy usage` reported `Gemini Models  Weekly Limit Remaining 0%  2026-12-22T20:21:48Z`, `agy models` lists only four Gemini models, and both workers died with `RESOURCE_EXHAUSTED (429) Individual quota reached`. The quota is server-side and cannot be bypassed with `--model`. Do not invoke `agy` again. |
-| **Freepi (`free-pi-cli`)** | **ENABLED — interactive only (TTY required)** | `npx -y free-pi-cli@latest --src google` (Free Unlimited mode). No headless mode: `-p` and `--print` are rejected as unknown arguments, and piping stdin (`printf 'Reply with PONG only\n' \| npx -y free-pi-cli@latest --src google`) produced a 0-byte log and hung until killed. Upstream docs confirm the first-run consent screen and sign-in require a TTY and the CLI exits when stdin is not a terminal. Use it only when the user runs it in a terminal. |
-| `freecode` | DISABLED — interactive only | `freecode run` prints "Freecode supports the interactive terminal only". |
-| `freebuff` | DISABLED — interactive only | Only `login`, `doctor`, `/import`; `freebuff run` is rejected. |
+| **Freepi (`free-pi-cli`)** | **ENABLED via ConPTY** | `python tools/cli-pty/run-cli-pty.py --cmd "npx -y free-pi-cli@latest --src google" --send "<English task>" --send-delay 10 --timeout 600`. No `-p`/`--print` flag and no stdin piping (both rejected or hang), but ConPTY gives it a real TTY with no window. Verified: `PONG`. |
+| `freecode` | **ENABLED via ConPTY** | `python tools/cli-pty/run-cli-pty.py --cmd "freecode" --send "<English task>" --send-delay 10 --timeout 600`. Verified: produced a full task report. |
+| `freebuff` | **ENABLED via ConPTY (limited quota)** | `python tools/cli-pty/run-cli-pty.py --cmd "freebuff" --send "<English task>" --send-delay 10 --timeout 600`. Verified: `PONG`. Emergency / hard bugs only. |
 | `opencode` | DISABLED | Local model broken. |
 
 **Antigravity headless flags that matter** (`agy --help`): `-p`/`--print`/`--prompt` run one prompt non-interactively; `--dangerously-skip-permissions` auto-approves tools; `--add-dir` adds a workspace directory (repeatable); `--mode accept-edits|auto|plan`; `--output-format text|json|stream-json`; `--print-timeout`; `--model`; `--effort`. Verified end to end on 2026-12-15: `agy -p "Reply with exactly: PONG" --dangerously-skip-permissions` returned `PONG`. Kept here only as a record; the CLI is disabled (see the table).
 
-**Parallelism:** no headless worker CLI is currently usable (`agy` quota-exhausted, Freepi/freecode/freebuff TTY-only). Until one returns, the manager executes the work itself in small token-cheap steps and keeps the full quality loop (diff review, build/test, focused commit, push).
+**Parallelism:** no headless worker CLI is currently usable (`agy` quota-exhausted). Use the ConPTY driver in section 4.2 to run 2–3 TTY-only CLIs at once, each on disjoint files or a separate `git worktree`.
 
-### 4.1 Mandatory CLI troubleshooting rule (NEVER skip)
+### 4.1 ConPTY driver for TTY-only CLIs (VERIFIED)
+`tools/cli-pty/run-cli-pty.py` spawns an interactive CLI inside a hidden Windows
+pseudoterminal (`pywinpty` / ConPTY). No window opens, so the user's mouse,
+focus and active window are never touched, and the CLI still sees a real TTY.
+
+```bash
+python tools/cli-pty/run-cli-pty.py \
+  --cmd "npx -y free-pi-cli@latest --src google" \
+  --send "/trust" --send-delay 8 \
+  --send "Exact English task" --send-delay 20 \
+  --timeout 600
+```
+
+- `--send` and `--send-delay` are repeatable and pair up in order; the delay is
+  measured from process start.
+- `--raw` keeps ANSI escapes; the default strips them so the transcript is
+  readable.
+- Exit code 0 means the CLI produced output, 2 means it produced none.
+- Verified on 2026-12-15: `free-pi-cli` answered `PONG`, `freecode` produced a
+  full task report, `freebuff` answered `PONG`.
+- First run of `free-pi-cli` needs the trust decision: send `/trust`, then
+  `\x1b[A` (arrow up) and an empty line to pick **Trust** instead of the
+  default **Do not trust**. Already saved for this repository.
+- The driver only types and reads; it never clicks. It is not a substitute for
+  `windows-window-inspect`, which is for native GUI windows.
+
+**Re-enable rule:** record a CLI's exact `.exe`/`.cmd` path and its verified non-interactive flag in this table before using it. Never run a bare interactive TUI command.
+
+### 4.2 Mandatory CLI troubleshooting rule (NEVER skip)
 When any CLI returns an error, hangs, rejects a flag, or its correct command is unknown:
 1. **Do NOT write the code yourself and do NOT give up.** That is a protocol violation.
 2. **Search the web immediately**: official docs, `--help` of the tool, GitHub issues, changelog. Use web search and fetch the exact page.
 3. **Test the flag you found** with one cheap probe (a `PONG`-style prompt) before trusting it.
 4. **Record the working command** in the table above, with the evidence that it worked.
-5. Only if the search proves the CLI has no headless mode may you fall back to parallel `agy -p` workers.
+5. Only if the search proves the CLI has no headless mode may you fall back to the ConPTY driver in section 4.1.
 
 **Re-enable rule:** record a CLI's exact `.exe`/`.cmd` path and its verified non-interactive flag in this table before using it. Never run a bare interactive TUI command.
 
