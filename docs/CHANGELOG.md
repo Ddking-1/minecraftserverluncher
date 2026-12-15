@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Admin CSRF boundary documentation (2026-12-15, branch `docs/admin-csrf-boundary`)
+
+- `docs/SECURITY.md`: dokumentálva az admin CSRF határ (csak fejléc-alapú
+  hitelesítés, süti nélkül; a backend nem állít CORS fejlécet, same-origin;
+  jövőbeli cookie-authhoz `Secure`, `HttpOnly`, megfelelő `SameSite` és
+  CSRF-védelem a módosító kéréseken). Termékkód nem változott; A8 lefedve,
+  következő tétel az A9.
+
 ### Rate-limit route coverage (2026-12-15, branch `test/route-rate-limit-coverage`)
 
 - `server/api/ratelimit_test.go`: `TestRateLimitRouteCoverage` a valódi

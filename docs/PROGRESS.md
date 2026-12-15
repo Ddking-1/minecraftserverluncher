@@ -1,5 +1,15 @@
 # PROGRESS
 
+## 2026-12-15 - Admin CSRF boundary docs (docs/admin-csrf-boundary)
+
+- A8 lefedve, csak dokumentációval; termékkód nem változott.
+- `docs/SECURITY.md`: az admin auth csak fejlécet fogad (`X-Admin-Token` /
+  `Authorization: Bearer`), sütit nem; a UI fejlécben küldi a tokent; nincs
+  backend CORS fejléc (same-origin, szigorú allow-list a proxyban); jövőbeli
+  cookie-authhoz `Secure`, `HttpOnly`, megfelelő `SameSite` és CSRF-védelem.
+- `git diff --check` -> ok.
+- Következő: A9 (secret hygiene).
+
 ## 2026-12-15 - Rate-limit route coverage (test/route-rate-limit-coverage)
 
 - A7 lefedve, csak tesztekkel; termékkód nem változott.

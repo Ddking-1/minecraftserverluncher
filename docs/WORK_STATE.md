@@ -1,3 +1,16 @@
+## 2026-12-15 - Admin CSRF boundary docs (docs/admin-csrf-boundary)
+
+Status: A8 lefedve, csak dokumentációval; termékkód nem változott. A
+`docs/SECURITY.md` rögzíti, hogy a `resolveAdminCaller`
+(`server/api/admin.go`) csak az `X-Admin-Token` vagy `Authorization: Bearer`
+fejlécet fogadja el (sütit soha), az admin UI
+(`server/web/static/assets/js/data/admin-real.js`) a tokent kifejezetten a kérés
+fejlécében küldi, a backend nem állít CORS fejlécet (same-origin; szigorú
+allow-list csak a proxyban, `*` és credentialed CORS nélkül), és jövőbeli
+cookie-alapú auth esetén `Secure`, `HttpOnly`, megfelelő `SameSite`, valamint a
+módosító kéréseken CSRF-védelem kell. Ellenőrzés: `git diff --check` -> ok.
+Következő tétel: A9 (secret hygiene).
+
 ## 2026-12-15 - Rate-limit route coverage (test/route-rate-limit-coverage)
 
 Status: A7 lefedve, csak tesztekkel; termékkód nem változott. A

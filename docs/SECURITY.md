@@ -26,6 +26,37 @@ and how to report a vulnerability.
   `players.mute`, `skins.approve`, `roles.assign`, `server.manage`,
   `audit.view`. The UI is presentation; the backend is the authority.
 
+## CSRF and CORS boundary
+
+- Admin request authentication is header-only. `resolveAdminCaller` in
+  `server/api/admin.go` accepts either the `X-Admin-Token` header or an
+  `Authorization: Bearer` header; it never reads cookies. The protected route
+  group's `authenticateMiddleware` also consumes only the bearer header. The
+  existing cookies (`alpha_consent`, `alpha_visit`) are consent/analytics state
+  and authorize no admin or account action.
+- The admin web UI supplies its credential explicitly in request headers:
+  `server/web/static/assets/js/data/admin-real.js` sends `X-Admin-Token` (plus
+  `Content-Type: application/json` on JSON mutations) on every `fetch`.
+  Browsers do not attach these authentication headers automatically. A
+  cross-origin script that explicitly sets them needs a successful CORS
+  preflight before the browser sends the request.
+- Because the current admin model uses no auth cookies, CSRF is not applicable
+  today and no CSRF token is required. Keep it that way: do not put an admin or
+  session credential in a cookie without the safeguards below.
+- CORS: the Go backend sets no CORS headers, so browser access is same-origin
+  only. If cross-origin browser access is ever needed, add an explicit
+  allow-list of origins at the reverse proxy (see
+  `docs/SECURITY_AND_DEPLOYMENT.md` §4.2), never
+  `Access-Control-Allow-Origin: *` on authenticated endpoints, restrict methods
+  and headers to what the API uses, and do not enable
+  `Access-Control-Allow-Credentials` for admin routes.
+- Future cookie authentication: if admin or session auth ever moves to cookies,
+  every auth cookie must be `Secure`, `HttpOnly`, and use an appropriate
+  `SameSite` policy, and every state-changing (non-GET) admin/API route must
+  enforce CSRF protection (synchronizer token or a strict Origin/Referer check)
+  before cookie credentials are trusted. That is an architecture change and
+  needs an approved decision first.
+
 ## Hardening in place
 
 - Passwords: bcrypt (cost 12).

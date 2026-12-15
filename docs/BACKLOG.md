@@ -64,6 +64,16 @@ A7. Rate-limit verification: confirm login + register + upload + tripwire
     A8 is next.
 A8. CSRF: admin web UI uses bearer/token in headers (not cookies) → no CSRF
     needed, but document it. Add SameSite/secure notes for any future cookies.
+    **DONE (2026-12-15, `docs/admin-csrf-boundary`):** documentation only, no
+    product code changed. `docs/SECURITY.md` now records the admin CSRF
+    boundary: `resolveAdminCaller` (`server/api/admin.go`) accepts only the
+    `X-Admin-Token` or `Authorization: Bearer` header (never cookies), and
+    `admin-real.js` sends the token explicitly in headers. It also documents the
+    same-origin/restrictive CORS posture (no backend CORS headers; allow-list
+    only at the proxy, never `*` or credentialed CORS for admin) and the rules
+    for any future cookie auth (`Secure`, `HttpOnly`, appropriate `SameSite`,
+    plus CSRF protection on mutations). Verified with `git diff --check` -> ok.
+    A9 is next.
 A9. Secret hygiene: ensure `.env`/`.dev.vars`/secret files are gitignored;
     verify no secrets in repo history (scan).
 A10. Server-side crash-report validation — **DONE (2026-12-09)**:

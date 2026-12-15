@@ -30,6 +30,16 @@ friss, egységnyi limiterrel: az első kérés átjut a limiteren, a második 42
 beállított admin token), ami szintén a limiter mögött van. Ellenőrzés:
 `go -C server test -count=1 ./api -run 'RateLimit'` -> ok. Következő tétel: A8.
 
+**Frissítés 2026-12-15 (`docs/admin-csrf-boundary`):** az A8 backlog-tétel
+lefedve, csak dokumentációval, termékkód változtatása nélkül. A `docs/SECURITY.md`
+rögzíti az admin CSRF határt: a `resolveAdminCaller` (`server/api/admin.go`)
+csak az `X-Admin-Token` vagy `Authorization: Bearer` fejlécet fogadja el, sütit
+soha; az admin UI (`server/web/static/assets/js/data/admin-real.js`) a tokent
+kifejezetten a kérés fejlécében küldi. Ugyanott: a backend nem állít CORS
+fejlécet (same-origin), későbbi cookie-alapú auth esetén `Secure`, `HttpOnly`,
+megfelelő `SameSite` és a módosító kéréseken CSRF-védelem kötelező. Ellenőrzés:
+`git diff --check` -> ok. Következő tétel: A9 (secret hygiene).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.
