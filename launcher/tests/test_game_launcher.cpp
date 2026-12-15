@@ -26,7 +26,6 @@ int main(int argc, char **argv)
     req.javaPath = QStringLiteral("C:/Windows/System32/cmd.exe"); // implausible
     req.classpath = QStringLiteral("jars");
     req.mainClass = QStringLiteral("net.minecraft.client.main.Main");
-    req.sessionToken = QStringLiteral("supersecret-token");
     req.minMemoryMb = 1024;
     req.maxMemoryMb = 4096;
     req.extraJvmArgs = QStringList() << QStringLiteral("-XX:+UseG1GC");
@@ -36,7 +35,7 @@ int main(int argc, char **argv)
     bool started = launcher.start(req);
     check(!started, "implausible java rejected");
 
-    // Arguments never contain the token.
+    // Arguments never contain a credential.
     const QStringList args = launcher.preparedArguments(req);
     bool tokenInArgs = false;
     for (const QString &a : args)
@@ -44,13 +43,11 @@ int main(int argc, char **argv)
             tokenInArgs = true;
     check(!tokenInArgs, "token not on command line");
 
-    // Token only in environment.
+    // No credential is placed in the environment either: the game receives the
+    // single-use join-ticket file path, not a reusable token.
     const QProcessEnvironment env = launcher.preparedEnvironment(req);
-    check(env.value(QStringLiteral("MCSERVER_SESSION_TOKEN")) == QStringLiteral("supersecret-token"),
-          "token in environment");
-    check(!launcher.preparedEnvironment(req).value(QStringLiteral("MCSERVER_SESSION_TOKEN")).isEmpty()
-              || req.sessionToken.isEmpty(),
-          "env token set");
+    check(env.value(QStringLiteral("MCSERVER_SESSION_TOKEN")).isEmpty(),
+          "no session token in environment");
 
     // Valid launch request with real JDK (if present) reaches started.
     const QString java = JavaDetector::getJavaPath();

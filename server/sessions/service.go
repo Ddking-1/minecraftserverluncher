@@ -53,27 +53,45 @@ func (s *Service) Create(accountID, deviceID int64) (*TokenPair, error) {
 
 // Refresh validates a refresh token and issues a new access token and a NEW
 // refresh token (rotation). The old refresh token is invalidated on use so a
-// stolen refresh token is only usable once. The session is revoked if the
-// token is unknown, expired or already revoked.
+// stolen refresh token is only usable once.
+//
+// Reuse detection: the session remembers the digest it rotated away from. If
+// that old digest is presented again, the whole session is revoked. That means
+// a token captured and used by someone else does not quietly keep working while
+// the real client is logged out; the next use by either party kills the
+// session, and the account must sign in again.
 func (s *Service) Refresh(refreshToken string) (*TokenPair, error) {
-	sess, err := s.db.SessionByRefreshHash(auth.HashToken(refreshToken))
+	hash := auth.HashToken(refreshToken)
+	sess, reused, err := s.db.SessionByRefreshOrPreviousHash(hash)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
 			return nil, ErrInvalidRefresh
 		}
 		return nil, err
 	}
+	if reused {
+		// A rotated-away token came back. Either the client or an attacker is
+		// replaying it; revoke the session so neither keeps it alive.
+		_ = s.db.RevokeSession(sess.ID)
+		return nil, ErrInvalidRefresh
+	}
 	if sess.Revoked || time.Now().UTC().After(sess.RefreshExpiresAt) {
 		return nil, ErrInvalidRefresh
 	}
-	// Generate a new refresh token and rotate the stored digest. If the rotate
-	// fails, do not issue new tokens from the (now stale) lookup.
+	// Generate a new refresh token and rotate the stored digest. The update is
+	// conditional on the presented digest, so two concurrent refreshes cannot
+	// both succeed; the loser is treated as reuse.
 	newRefresh, err := auth.NewToken()
 	if err != nil {
 		return nil, err
 	}
-	if err := s.db.RotateRefreshHash(sess.ID, auth.HashToken(newRefresh)); err != nil {
+	rotated, err := s.db.RotateRefreshHash(sess.ID, hash, auth.HashToken(newRefresh))
+	if err != nil {
 		return nil, err
+	}
+	if !rotated {
+		_ = s.db.RevokeSession(sess.ID)
+		return nil, ErrInvalidRefresh
 	}
 	return s.issueAccess(newRefresh)
 }

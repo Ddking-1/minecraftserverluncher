@@ -2,11 +2,18 @@
 #include "LauncherPartLaunch.h"
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QtGlobal>
 
+#include "core/JoinTicketHandoff.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
+#include "minecraft/VersionManifestBuilder.h"
 #include "core/SystemMemory.h"
 #include "core/GamePaths.h"
 #include "core/GameExitDiagnostics.h"
@@ -16,14 +23,16 @@ namespace {
 
 // The session token never goes on the command line: any local process can read
 // another process's arguments. The client is given this fixed, unusable
-// sentinel instead, and the real token travels only in the
-// MCSERVER_SESSION_TOKEN environment variable (the same name
-// core/GameLauncher uses). The launcher's own client integration (the Fabric
-// mod in DECISION-010) is what turns that environment value into a join
-// ticket. Until that mod exists, vanilla-server join authorization is not
-// end-to-end; see DECISION-011.
+// sentinel instead. The real credential is never handed to the game at all:
+// the launcher writes a single-use join ticket to the handoff file (see
+// DECISION-010) and the Fabric client mod answers the proxy's login query with
+// it. Environment blocks, JVM crash dumps and mods can all read variables, so
+// no reusable token is placed there either.
 const char *const kRedactedAccessToken = "<redacted>";
-const char *const kSessionTokenEnv = "MCSERVER_SESSION_TOKEN";
+// The client mod (client-mod/) reads this path during login, answers the
+// proxy's query with the ticket, and deletes the file. The path is passed
+// instead of the ticket so the credential never sits in an environment block.
+const char *const kJoinTicketEnv = "MCSERVER_JOIN_TICKET_FILE";
 
 } // namespace
 
@@ -110,11 +119,30 @@ void LauncherPartLaunch::executeTask()
 
 void LauncherPartLaunch::abort()
 {
+    if (m_detached)
+        return;
     if (m_process) {
         // A user-initiated stop is not a crash: no diagnosis for it.
         m_exitReported = true;
         m_process->kill();
     }
+}
+
+void LauncherPartLaunch::detach()
+{
+    // Quitting the launcher must not take the game down with it (design 8.4:
+    // "Bezárhatod a launchert"). A running QProcess kills its child in its
+    // destructor, so the object is deliberately handed over to no owner: it
+    // lives until the operating system reclaims it when this process exits.
+    // Its signals point at this step, and Qt drops those connections when the
+    // step is destroyed, so the orphan has nothing left to call.
+    if (m_detached || m_process == nullptr)
+        return;
+    m_detached = true;
+    m_exitReported = true; // no diagnosis after the launcher is gone
+    m_process->disconnect(this);
+    m_process->setParent(nullptr);
+    m_process = nullptr;
 }
 
 void LauncherPartLaunch::drainProcessOutput()
@@ -136,8 +164,11 @@ void LauncherPartLaunch::reportProcessExit(int exitCode, QProcess::ExitStatus st
     // Pick up anything the process wrote just before it died.
     drainProcessOutput();
 
-    if (status == QProcess::NormalExit && exitCode == 0)
-        return; // the player closed the game: nothing to report
+    if (status == QProcess::NormalExit && exitCode == 0) {
+        // The player quit the game: back to the idle button.
+        emit gameStopped();
+        return;
+    }
 
     const QString memoryMessage = GameExitDiagnostics::diagnoseExit(
         exitCode, m_outputTail, m_requestedMb, m_totalMb, m_allowedMb);
@@ -165,6 +196,23 @@ QStringList LauncherPartLaunch::buildJvmArgs() const
     args << QStringLiteral("-Xms%1M").arg(minMb);
     args << QStringLiteral("-XX:+UseG1GC");
     args << QStringLiteral("-Djava.library.path=%1").arg(QDir::toNativeSeparators(m_instance->nativesDir()));
+
+    // Loader JVM arguments from the generated manifest (for example Fabric's
+    // -DFabricMcEmu). They are data from a version file, so the same allow-list
+    // is applied here as at manifest build time: no agent, no boot classpath.
+    QFile metadata(m_instance->instanceRoot() + QStringLiteral("/version.json"));
+    if (metadata.open(QIODevice::ReadOnly)) {
+        const QJsonDocument doc = QJsonDocument::fromJson(metadata.read(1024 * 1024));
+        if (doc.isObject()) {
+            QStringList loaderArgs;
+            for (const QJsonValue &value :
+                 doc.object().value(QStringLiteral("jvm_args")).toArray()) {
+                if (value.isString())
+                    loaderArgs.append(value.toString());
+            }
+            args << VersionManifestBuilder::sanitizeJvmArgs(loaderArgs);
+        }
+    }
     return args;
 }
 
@@ -216,8 +264,13 @@ QStringList LauncherPartLaunch::buildCommandLine(QString *error) const
 QProcessEnvironment LauncherPartLaunch::buildEnvironment() const
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    if (m_session && !m_session->access_token.isEmpty())
-        env.insert(QLatin1String(kSessionTokenEnv), m_session->access_token);
+    // The handoff file is written by the launcher right before the launch and
+    // consumed by the mod during login. Point the game at it only when it
+    // exists: a game started without the launcher must not be told to read a
+    // ticket that is not there.
+    const QString handoff = JoinTicketHandoff::handoffPath();
+    if (QFileInfo::exists(handoff))
+        env.insert(QLatin1String(kJoinTicketEnv), QDir::toNativeSeparators(handoff));
     return env;
 }
 
@@ -226,7 +279,7 @@ QStringList LauncherPartLaunch::buildGameArgs() const
     QStringList args;
     args << QStringLiteral("--username") << (m_session ? m_session->username : QStringLiteral("Player"));
     args << QStringLiteral("--uuid") << (m_session ? m_session->uuid : QString());
-    // Unusable on purpose; the real token is in MCSERVER_SESSION_TOKEN.
+    // Unusable on purpose; the join ticket travels through the handoff file.
     args << QStringLiteral("--accessToken") << QLatin1String(kRedactedAccessToken);
     args << QStringLiteral("--version") << QStringLiteral("1.21.11");
     // --versionType is optional and defaults to release; left out on purpose.

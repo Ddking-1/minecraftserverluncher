@@ -240,18 +240,13 @@ int main(int argc, char **argv)
     check(atIndex >= 0 && args.value(atIndex + 1) == QStringLiteral("<redacted>"),
           "--accessToken carries the unusable sentinel");
 
-    // ... but it is in the child environment.
+    // No environment entry carries the token: the game is given the handoff
+    // file path, and the credential stays in the launcher process.
     const QProcessEnvironment env = step.buildEnvironment();
-    check(env.value(QStringLiteral("MCSERVER_SESSION_TOKEN")) == kToken,
-          "env carries the real session token");
-    check(!env.value(QStringLiteral("MCSERVER_SESSION_TOKEN")).isEmpty(),
-          "env token not empty");
-
-    // No other environment entry may carry the token.
+    check(env.value(QStringLiteral("MCSERVER_SESSION_TOKEN")).isEmpty(),
+          "no session token in the child environment");
     for (const QString &key : env.keys()) {
-        if (key == QStringLiteral("MCSERVER_SESSION_TOKEN"))
-            continue;
-        check(!env.value(key).contains(kToken), "token appears only in the session variable");
+        check(!env.value(key).contains(kToken), "token never appears in the environment");
     }
 
     // Nothing the step reports as a log line may leak it either: the pure

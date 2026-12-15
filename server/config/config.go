@@ -33,6 +33,10 @@ type Config struct {
 	// PteroScript is the path of the server-control script invoked by the
 	// admin start endpoint.
 	PteroScript string
+	// LauncherConfigPath is the JSON file listing the public launcher servers
+	// (banner, theme, links). Empty means no server is configured, so the
+	// launcher falls back to its built-in default theme.
+	LauncherConfigPath string
 	// LauncherVersion is the current launcher version reported by the update
 	// manifest.
 	LauncherVersion string
@@ -45,6 +49,14 @@ type Config struct {
 	// UpdateSigningKey signs the update manifest (HMAC-SHA256) so clients can
 	// verify integrity. Never hardcoded; read from the environment.
 	UpdateSigningKey string
+	// InstanceConfigDir holds one signed instance descriptor per server
+	// (<instances>/<server-id>.json). Empty disables the instance endpoint.
+	InstanceConfigDir string
+	// InstanceSigningKey signs the instance descriptor (HMAC-SHA256). It is a
+	// separate key from the update key so a leaked key does not authorise the
+	// other document type. Empty means the endpoint refuses to serve an
+	// unsigned descriptor.
+	InstanceSigningKey string
 	// RateLimitPerMinute is the per-client request budget applied by the API
 	// rate limiter.
 	RateLimitPerMinute int
@@ -55,6 +67,10 @@ type Config struct {
 	// SkinStorageDir is the directory where processed skins and avatars are
 	// persisted. Skins survive a restart only when this is a writable path.
 	SkinStorageDir string
+	// GeoIPDBPath is the optional MMDB file used for the country half of the
+	// join-ticket network check. Empty means "prefix only": the binding still
+	// works, it just cannot tell "another country" from "another network".
+	GeoIPDBPath string
 	// TurnstileSiteKey is the public Cloudflare Turnstile site key (embedded in
 	// the frontend). Empty disables CAPTCHA enforcement.
 	TurnstileSiteKey string
@@ -67,11 +83,11 @@ type Config struct {
 	RequireDeviceID bool
 	// Feature flags (AUTH_FEATURE_*) toggle optional capabilities without
 	// code changes. The capability manifest endpoint exposes these to clients.
-	FeatureInvites       bool
-	FeatureCaptcha       bool
-	FeatureCrashReports  bool
-	FeatureModpacks      bool
-	FeatureOfflineMode   bool
+	FeatureInvites      bool
+	FeatureCaptcha      bool
+	FeatureCrashReports bool
+	FeatureModpacks     bool
+	FeatureOfflineMode  bool
 }
 
 // Default values. These are non-secret operational defaults only.
@@ -98,29 +114,33 @@ const maxRefreshTTL = 30 * 24 * time.Hour
 // invalid.
 func Load() (*Config, error) {
 	cfg := &Config{
-		ListenAddr:         envOr("AUTH_LISTEN_ADDR", defaultListenAddr),
-		DBPath:             envOr("AUTH_DB_PATH", defaultDBPath),
-		AccessTokenTTL:     defaultAccessTTL,
-		RefreshTokenTTL:    defaultRefreshTTL,
-		BcryptCost:         defaultBcryptCost,
-		AdminToken:         os.Getenv("AUTH_ADMIN_TOKEN"),
-		PteroScript:        envOr("AUTH_PTERO_SCRIPT", defaultPteroScript),
-		LauncherVersion:    envOr("AUTH_LAUNCHER_VERSION", defaultLauncherVersion),
-		UpdateBaseURL:      os.Getenv("AUTH_UPDATE_BASE_URL"),
-		UpdateSHA256:       os.Getenv("AUTH_UPDATE_SHA256"),
-		UpdateMandatory:    os.Getenv("AUTH_UPDATE_MANDATORY") == "1",
-		UpdateSigningKey:   os.Getenv("AUTH_UPDATE_SIGNING_KEY"),
-		RateLimitPerMinute: defaultRateLimitPerMin,
-		TrustProxy:         envBool("AUTH_TRUST_PROXY"),
-		SkinStorageDir:     envOr("AUTH_SKIN_STORAGE_DIR", defaultSkinStorageDir),
-		TurnstileSiteKey:   os.Getenv("AUTH_TURNSTILE_SITE_KEY"),
-		TurnstileSecret:    os.Getenv("AUTH_TURNSTILE_SECRET"),
-		RequireDeviceID:    envBool("AUTH_REQUIRE_DEVICE_ID"),
-		FeatureInvites:     envBoolDefault("AUTH_FEATURE_INVITES", true),
-		FeatureCaptcha:     envBoolDefault("AUTH_FEATURE_CAPTCHA", true),
+		ListenAddr:          envOr("AUTH_LISTEN_ADDR", defaultListenAddr),
+		DBPath:              envOr("AUTH_DB_PATH", defaultDBPath),
+		AccessTokenTTL:      defaultAccessTTL,
+		RefreshTokenTTL:     defaultRefreshTTL,
+		BcryptCost:          defaultBcryptCost,
+		AdminToken:          os.Getenv("AUTH_ADMIN_TOKEN"),
+		PteroScript:         envOr("AUTH_PTERO_SCRIPT", defaultPteroScript),
+		LauncherConfigPath:  os.Getenv("AUTH_LAUNCHER_CONFIG"),
+		LauncherVersion:     envOr("AUTH_LAUNCHER_VERSION", defaultLauncherVersion),
+		UpdateBaseURL:       os.Getenv("AUTH_UPDATE_BASE_URL"),
+		UpdateSHA256:        os.Getenv("AUTH_UPDATE_SHA256"),
+		UpdateMandatory:     os.Getenv("AUTH_UPDATE_MANDATORY") == "1",
+		UpdateSigningKey:    os.Getenv("AUTH_UPDATE_SIGNING_KEY"),
+		InstanceConfigDir:   strings.TrimSpace(os.Getenv("AUTH_INSTANCE_CONFIG_DIR")),
+		InstanceSigningKey:  os.Getenv("AUTH_INSTANCE_SIGNING_KEY"),
+		RateLimitPerMinute:  defaultRateLimitPerMin,
+		TrustProxy:          envBool("AUTH_TRUST_PROXY"),
+		SkinStorageDir:      envOr("AUTH_SKIN_STORAGE_DIR", defaultSkinStorageDir),
+		GeoIPDBPath:         strings.TrimSpace(os.Getenv("AUTH_GEOIP_DB")),
+		TurnstileSiteKey:    os.Getenv("AUTH_TURNSTILE_SITE_KEY"),
+		TurnstileSecret:     os.Getenv("AUTH_TURNSTILE_SECRET"),
+		RequireDeviceID:     envBool("AUTH_REQUIRE_DEVICE_ID"),
+		FeatureInvites:      envBoolDefault("AUTH_FEATURE_INVITES", true),
+		FeatureCaptcha:      envBoolDefault("AUTH_FEATURE_CAPTCHA", true),
 		FeatureCrashReports: envBoolDefault("AUTH_FEATURE_CRASH_REPORTS", false),
-		FeatureModpacks:    envBoolDefault("AUTH_FEATURE_MODPACKS", false),
-		FeatureOfflineMode: envBoolDefault("AUTH_FEATURE_OFFLINE_MODE", false),
+		FeatureModpacks:     envBoolDefault("AUTH_FEATURE_MODPACKS", false),
+		FeatureOfflineMode:  envBoolDefault("AUTH_FEATURE_OFFLINE_MODE", false),
 	}
 
 	if v := os.Getenv("AUTH_ACCESS_TOKEN_TTL"); v != "" {
@@ -159,6 +179,14 @@ func Load() (*Config, error) {
 			)
 		}
 		cfg.RateLimitPerMinute = n
+	}
+
+	// The instance endpoint is never allowed to answer with an unsigned
+	// descriptor: an unsigned manifest would let a proxy rewrite the expected
+	// mod set. A half-configured deployment is a startup error, not a silent
+	// downgrade.
+	if cfg.InstanceConfigDir != "" && cfg.InstanceSigningKey == "" {
+		return nil, fmt.Errorf("config: AUTH_INSTANCE_SIGNING_KEY is required when AUTH_INSTANCE_CONFIG_DIR is set")
 	}
 
 	return cfg, nil

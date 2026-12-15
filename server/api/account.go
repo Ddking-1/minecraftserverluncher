@@ -29,7 +29,21 @@ func (s *Server) handleAccountMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": acc.ID, "username": acc.Username, "created_at": acc.CreatedAt.UTC().Format(time.RFC3339)})
+	// The launcher shows the display name on the hub and gates the settings
+	// "Admin" card on this flag. The flag decides presentation only; every
+	// admin action is still authorised by the backend.
+	adminAccess, adminErr := s.hasAdminAccess(acc.ID)
+	if adminErr != nil {
+		adminAccess = false
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":           acc.ID,
+		"username":     acc.Username,
+		"display_name": acc.DisplayName,
+		"email":        acc.Email,
+		"admin":        adminAccess,
+		"created_at":   acc.CreatedAt.UTC().Format(time.RFC3339),
+	})
 }
 
 type passwordChangeRequest struct {
@@ -133,8 +147,11 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	// A session that belongs to another account answers exactly like one that
+	// does not exist. Session ids are sequential, so a distinguishable 403
+	// would let any signed-in user enumerate other accounts' sessions.
 	if srow.AccountID != accountID {
-		writeError(w, http.StatusForbidden, "forbidden")
+		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
 	if err := s.db.RevokeSession(srow.ID); err != nil {

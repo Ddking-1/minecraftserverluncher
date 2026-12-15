@@ -38,6 +38,13 @@ public:
     void downloadAvatar(const QString &skinId,
                         std::function<void(bool success, QPixmap avatar)> callback);
 
+    // Mark an already uploaded skin as the account's active skin:
+    // POST /api/v1/skin-files/{id}/active with the bearer token. The callback
+    // receives (success, error). The backend still decides whether the skin is
+    // accepted (approval workflow); this call only asks for it.
+    void setActiveSkin(const QString &skinId,
+                       std::function<void(bool success, QString error)> callback);
+
 private:
     BackendAuthClient *m_client = nullptr;
 
@@ -45,4 +52,6 @@ private:
                                bool success, QString skinId, QString error);
     static void invokeCallback(std::function<void(bool, QPixmap)> cb,
                                bool success, QPixmap avatar);
+    static void invokeCallback(std::function<void(bool, QString)> cb, bool success,
+                               QString error);
 };

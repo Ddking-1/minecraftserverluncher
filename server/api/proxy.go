@@ -4,10 +4,14 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"minecraftserverluncher/server/auth"
+	"minecraftserverluncher/server/database"
+	"minecraftserverluncher/server/netloc"
 	"minecraftserverluncher/server/sessions"
 )
 
@@ -22,6 +26,11 @@ type proxyAuthRequest struct {
 // handleProxyAuth validates an access token presented by the proxy and reports
 // whether it is currently valid. It never returns the token or any account
 // data; it only returns "ok" or "denied".
+//
+// The launcher no longer uses this endpoint: an access token lives for an hour
+// and authorizing a whole session with it means a replay is only stopped by
+// the identity binding. New clients present a single-use join ticket instead
+// (handleProxyJoin). Kept for older proxies until the fleet is upgraded.
 func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 	if !s.adminAuthorized(w, r) {
 		return
@@ -62,9 +71,142 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
 		return
 	}
-	// A Minecraft-level ban is distinct from a system ban: the account may
-	// still log in to the launcher, but proxy joins are rejected. Return the
-	// stored reason and duration so the proxy can display them to the player.
+	s.writeProxyDecision(w, accountID)
+}
+
+type proxyJoinRequest struct {
+	Ticket string `json:"ticket"`
+	// Username is the name the joining player presents to the proxy. The
+	// ticket was bound to one account and that account's username when it was
+	// issued; the backend consumes it only for a case-insensitive match.
+	Username string `json:"username"`
+	// Address is the player's address as the proxy observed it. The proxy, not
+	// the player, writes this field, so it is the only trustworthy source for
+	// the network the ticket is being spent from. The backend's own RemoteAddr
+	// is the proxy's address and says nothing about the player.
+	Address string `json:"address"`
+	// ConnectionID identifies this proxy connection. The proxy generates it per
+	// connection and repeats it in every heartbeat and the final release; it is
+	// what makes a displaced connection detectable.
+	ConnectionID string `json:"connection_id"`
+	// ServerName is where the player is being sent, for presence diagnostics.
+	ServerName string `json:"server_name"`
+}
+
+// handleProxyJoin consumes a single-use join ticket presented with the joining
+// username. This is the authoritative check for a launcher session: the
+// ticket exists only if the launcher asked for it with a valid access token,
+// it is bound to one account and name, it expires after two minutes and it can
+// be spent once.
+//
+// It additionally enforces two invariants the ticket itself cannot:
+//   - the ticket must be spent from a network close to the one it was issued
+//     to, so a ticket captured abroad is worthless;
+//   - the account may hold only one live game connection, so a second session
+//     cannot silently coexist (the mechanical half of duplication exploits).
+//
+// The response shape is the same as handleProxyAuth's: "ok", or "denied" with
+// an optional ban reason and duration. It never returns account data.
+func (s *Server) handleProxyJoin(w http.ResponseWriter, r *http.Request) {
+	if !s.adminAuthorized(w, r) {
+		return
+	}
+	var req proxyJoinRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	ticket := strings.TrimSpace(req.Ticket)
+	username := strings.TrimSpace(req.Username)
+	connectionID := strings.TrimSpace(req.ConnectionID)
+	if ticket == "" || username == "" || connectionID == "" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+		return
+	}
+	consumed, err := s.db.ConsumeJoinTicket(auth.HashToken(ticket), username)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			// Unknown, expired, already spent or issued for another name. All
+			// four look identical from outside on purpose.
+			writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	accountID := consumed.AccountID
+
+	// Network binding. An unparseable presented address fails closed: without
+	// an address there is no evidence the ticket is being spent where it was
+	// issued, and the whole point of the binding is to refuse in that case.
+	presented := netloc.Parse(req.Address)
+	if !presented.IsValid() {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "denied", "code": "network_unverified"})
+		return
+	}
+	// The ticket stores a coarse prefix rather than the exact address, so it is
+	// compared as a prefix. A ticket that somehow carries no network fails
+	// closed instead of skipping the check.
+	issued := netloc.ParsePrefix(consumed.Network)
+	if !issued.IsValid() {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "denied", "code": "network_unverified"})
+		return
+	}
+	level := netloc.ComparePrefix(issued, presented, consumed.Country, s.countryOf(presented))
+	if !level.AllowsJoin() {
+		// The ticket was minted elsewhere. The spend already burned it, so the
+		// next Play press mints a ticket from the network the player is on now;
+		// the proxy shows the message that says so.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "denied",
+			"code":   "network_changed",
+		})
+		return
+	}
+
+	// Ban rules come before the presence claim: a banned account must not
+	// acquire a claim it would only release again.
+	if resp, denied := s.proxyBanResponse(accountID); denied {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	result, err := s.db.ClaimPresence(
+		accountID, connectionID, "", netloc.PrefixString(presented), s.countryOf(presented),
+		consumed.Takeover,
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	switch result.Outcome {
+	case database.ClaimRefusedLive:
+		// Someone is in game and the launcher did not ask to displace them.
+		// The launcher can re-ask and mint a takeover ticket.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":             "denied",
+			"code":               "session_active",
+			"switches_remaining": result.SwitchesRemaining,
+		})
+		return
+	case database.ClaimRefusedSwitchLimit:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":             "denied",
+			"code":               "switch_limit",
+			"switches_remaining": result.SwitchesRemaining,
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":             "ok",
+		"switches_remaining": result.SwitchesRemaining,
+	})
+}
+
+// proxyBanResponse reports whether the account is banned from Minecraft and, if
+// so, the response body the proxy should send. It never returns account data
+// beyond the stored ban reason.
+func (s *Server) proxyBanResponse(accountID int64) (map[string]any, bool) {
 	if info, ok := s.activeMCBan(accountID); ok {
 		resp := map[string]any{"status": "denied", "source": info.Source}
 		if info.Reason != "" {
@@ -76,15 +218,22 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 		if info.ExpiresAt != nil {
 			resp["expires_at"] = info.ExpiresAt.UTC().Format(time.RFC3339)
 		}
-		writeJSON(w, http.StatusOK, resp)
-		return
+		return resp, true
 	}
-	// Legacy Minecraft-ban flag (set by older admin flows).
 	if banned, err := s.db.IsMinecraftBanned(accountID); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		// Fail closed: an unreadable ban flag must not authorize a join.
+		return map[string]any{"status": "denied", "reason": "temporarily unavailable"}, true
 	} else if banned {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "denied", "reason": "banned from Minecraft"})
+		return map[string]any{"status": "denied", "reason": "banned from Minecraft"}, true
+	}
+	return nil, false
+}
+
+// writeProxyDecision applies the Minecraft-level ban rules to an already
+// authenticated account and writes the proxy response.
+func (s *Server) writeProxyDecision(w http.ResponseWriter, accountID int64) {
+	if resp, denied := s.proxyBanResponse(accountID); denied {
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

@@ -71,18 +71,32 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 
 	counts := map[string]int{}
 	affectedIPAccounts := []int64{}
+	// failures records steps that did not take effect. A ban the admin believes
+	// is active but is not written is worse than a visible error, so the
+	// response never claims success when a write failed.
+	var failures []string
+	fail := func(step string, err error) {
+		if err != nil {
+			failures = append(failures, step)
+		}
+	}
 
 	// account ban
 	for _, t := range req.Targets {
 		if t == "account" {
 			aid := id
-			_, _ = s.db.CreateBan("account", req.Scope, fmt.Sprintf("%d", id), &aid, reason, req.DurationMinutes)
+			if _, err := s.db.CreateBan("account", req.Scope, fmt.Sprintf("%d", id), &aid, reason, req.DurationMinutes); err != nil {
+				// Nothing was banned yet: stop before any other state changes
+				// so a retry cannot leave a half-applied ban behind.
+				writeError(w, http.StatusInternalServerError, "ban could not be saved")
+				return
+			}
 			counts["account"] = 1
 			if req.Scope == "mc" || req.Scope == "both" {
-				_ = s.db.SetMinecraftBanned(id, true)
+				fail("minecraft flag", s.db.SetMinecraftBanned(id, true))
 			}
 			if req.Scope == "platform" || req.Scope == "both" {
-				_ = s.db.RevokeAllSessions(id)
+				fail("session revoke", s.db.RevokeAllSessions(id))
 			}
 		}
 	}
@@ -93,14 +107,17 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 			n := 0
 			for _, d := range devs {
 				aid := id
-				_, _ = s.db.CreateBan("hwid", req.Scope, d.DeviceID, &aid, reason, req.DurationMinutes)
+				if _, err := s.db.CreateBan("hwid", req.Scope, d.DeviceID, &aid, reason, req.DurationMinutes); err != nil {
+					fail("hwid ban", err)
+					continue
+				}
 				if req.Scope == "platform" || req.Scope == "both" {
-					_ = s.db.BanHWID(d.DeviceID)
+					fail("hwid flag", s.db.BanHWID(d.DeviceID))
 				}
 				n++
 			}
 			if req.Scope == "platform" || req.Scope == "both" {
-				_ = s.db.RevokeAllSessions(id)
+				fail("session revoke", s.db.RevokeAllSessions(id))
 			}
 			counts["hwid"] = n
 		}
@@ -118,7 +135,10 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 			n := 0
 			for _, ip := range ips {
 				aid := id
-				_, _ = s.db.CreateBan("ip", req.Scope, ip, &aid, reason, req.DurationMinutes)
+				if _, err := s.db.CreateBan("ip", req.Scope, ip, &aid, reason, req.DurationMinutes); err != nil {
+					fail("ip ban", err)
+					continue
+				}
 				n++
 				// affected accounts
 				accs, _ := s.db.AccountsByIP(ip, req.LookbackDays)
@@ -126,7 +146,7 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 			}
 			if req.Scope == "platform" || req.Scope == "both" {
 				for _, aid := range affectedIPAccounts {
-					_ = s.db.RevokeAllSessions(aid)
+					fail("session revoke", s.db.RevokeAllSessions(aid))
 				}
 			}
 			counts["ip"] = n
@@ -144,6 +164,18 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = s.db.RecordAudit("admin", "players.ban", acc.Username, reason)
+	if len(failures) > 0 {
+		// The ban records exist, but at least one enforcement step failed. The
+		// admin must not be told the account is fully banned.
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error":                "ban partially applied",
+			"failed":               distinctStrings(failures),
+			"counts":               counts,
+			"affected_ip_accounts": dedup,
+			"affected_ip_count":    len(dedup),
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":               "banned",
 		"account":              acc.Username,
@@ -151,6 +183,21 @@ func (s *Server) handleAdminBanUser(w http.ResponseWriter, r *http.Request) {
 		"affected_ip_accounts": dedup,
 		"affected_ip_count":    len(dedup),
 	})
+}
+
+// distinctStrings keeps the failure list readable: one entry per failing step
+// even when a ban loop failed for many devices.
+func distinctStrings(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
 }
 
 func distinctIPsForAccount(db *database.DB, accountID int64, days int) []string {

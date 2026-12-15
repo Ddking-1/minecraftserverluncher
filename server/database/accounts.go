@@ -29,6 +29,10 @@ var ErrConflict = errors.New("conflict")
 // existing callers that treat every duplicate as a conflict keep working.
 var ErrUsernameCaseConflict = fmt.Errorf("%w: username differs only in case", ErrConflict)
 
+// ErrEmailConflict is returned when the e-mail address already belongs to an
+// account. E-mail is optional, so it is only unique when present.
+var ErrEmailConflict = fmt.Errorf("%w: email already registered", ErrConflict)
+
 // ErrForbidden is returned when an operation is not permitted for the
 // current caller (for example, deleting your own admin account).
 var ErrForbidden = errors.New("forbidden")
@@ -61,6 +65,8 @@ type Invite struct {
 type Account struct {
 	ID           int64
 	Username     string
+	Email        string
+	DisplayName  string
 	PasswordHash string
 	CreatedAt    time.Time
 	// IsAdmin (AdminRole row present) is not exposed on Account for now;
@@ -81,10 +87,13 @@ type Device struct {
 
 // Session is a login session bound to an account and (optionally) a device.
 type Session struct {
-	ID               int64
-	AccountID        int64
-	DeviceID         int64 // 0 when not associated
-	RefreshHash      string
+	ID          int64
+	AccountID   int64
+	DeviceID    int64 // 0 when not associated
+	RefreshHash string
+	// PrevRefreshHash is the digest the session rotated away from. Presenting
+	// it again is proof the token was captured: the real client moved on.
+	PrevRefreshHash  string
 	RefreshExpiresAt time.Time
 	Revoked          bool
 	CreatedAt        time.Time
@@ -136,7 +145,7 @@ type DB struct {
 // Open opens (creating if needed) the SQLite database at path and applies
 // the schema.
 func Open(path string) (*DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)", path)
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate", path)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("database: open %s: %w", path, err)
@@ -159,7 +168,7 @@ func Open(path string) (*DB, error) {
 // It is intended for testing and for environments where multiple concurrent
 // readers may be active. SQLite still has a single active writer at a time.
 func OpenPooled(path string) (*DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(wAL)", path)
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(wAL)&_txlock=immediate", path)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("database: open %s: %w", path, err)
@@ -204,6 +213,8 @@ func (db *DB) migrate() error {
 CREATE TABLE IF NOT EXISTS accounts (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     username         TEXT    NOT NULL UNIQUE,
+    email            TEXT    NOT NULL DEFAULT '',
+    display_name     TEXT    NOT NULL DEFAULT '',
     password_hash    TEXT    NOT NULL,
     created_at       TEXT    NOT NULL,
     minecraft_banned INTEGER NOT NULL DEFAULT 0,
@@ -232,6 +243,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     account_id         INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     device_id          INTEGER REFERENCES devices(id) ON DELETE SET NULL,
     refresh_hash       TEXT    NOT NULL,
+    prev_refresh_hash  TEXT    NOT NULL DEFAULT '',
     refresh_expires_at TEXT    NOT NULL,
     revoked            INTEGER NOT NULL DEFAULT 0,
     created_at         TEXT    NOT NULL,
@@ -240,6 +252,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_refresh ON sessions(refresh_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_prev_refresh ON sessions(prev_refresh_hash);
 CREATE INDEX IF NOT EXISTS idx_hwid_bans_device ON hwid_bans(device_id);
 
 CREATE TABLE IF NOT EXISTS access_tokens (
@@ -281,6 +294,59 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_password_resets_hash ON password_resets(token_hash);
+
+-- Short-lived, single-use join tickets. The launcher asks for one after
+-- signing in and the Fabric client mod hands it to the proxy during login.
+-- Only the SHA-256 digest of the ticket is stored; the clear value exists
+-- once, in the issue response.
+--
+-- network/country are the client's coarse location at issue time (a /24 or
+-- /64 prefix, plus an optional ISO country from the geo database). The spend
+-- is refused when the ticket is presented from a network that is neither the
+-- same prefix, the same region nor the same country, so a ticket captured
+-- elsewhere is worth nothing.
+--
+-- takeover records the launcher's answer to "this account is already in
+-- game": may the new launch displace the live connection?
+CREATE TABLE IF NOT EXISTS join_tickets (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    username   TEXT    NOT NULL,
+    token_hash TEXT    NOT NULL UNIQUE,
+    network    TEXT    NOT NULL DEFAULT '',
+    country    TEXT    NOT NULL DEFAULT '',
+    takeover   INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT    NOT NULL,
+    used       INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_join_tickets_account ON join_tickets(account_id);
+CREATE INDEX IF NOT EXISTS idx_join_tickets_expires ON join_tickets(expires_at);
+
+-- One row per account: the live game connection that currently owns the
+-- account. This is what makes a second simultaneous session impossible, which
+-- is the mechanical half of every duplication exploit.
+--
+-- The row is a lease, not a flag. A proxy that dies stops beating and the
+-- claim expires after PresenceLease, so a crashed client cannot lock its
+-- owner out. connection_id is generated by the proxy per connection and is
+-- never derived from the account, so a stale claim cannot be revived by
+-- guessing.
+CREATE TABLE IF NOT EXISTS player_presence (
+    account_id      INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    connection_id   TEXT    NOT NULL,
+    proxy_id        TEXT    NOT NULL DEFAULT '',
+    server_name     TEXT    NOT NULL DEFAULT '',
+    network         TEXT    NOT NULL DEFAULT '',
+    country         TEXT    NOT NULL DEFAULT '',
+    claimed_at      TEXT    NOT NULL,
+    heartbeat_at    TEXT    NOT NULL,
+    takeover_count  INTEGER NOT NULL DEFAULT 0,
+    takeover_window TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_presence_heartbeat ON player_presence(heartbeat_at);
 
 -- RBAC tables
 CREATE TABLE IF NOT EXISTS roles (
@@ -334,6 +400,18 @@ CREATE TABLE IF NOT EXISTS tripwire_events (
 CREATE INDEX IF NOT EXISTS idx_tripwire_events_kind ON tripwire_events(kind);
 CREATE INDEX IF NOT EXISTS idx_tripwire_events_created ON tripwire_events(created_at);
 
+CREATE TABLE IF NOT EXISTS integrity_snapshots (
+    account_id      INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    instance_id     TEXT    NOT NULL,
+    revision        INTEGER NOT NULL DEFAULT 0,
+    snapshot_digest TEXT    NOT NULL DEFAULT '',
+    mod_count       INTEGER NOT NULL DEFAULT 0,
+    finding_count   INTEGER NOT NULL DEFAULT 0,
+    observed_at     TEXT    NOT NULL DEFAULT '',
+    report_count    INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (account_id, instance_id)
+);
+
 CREATE TABLE IF NOT EXISTS skin_file_approvals (
     skin_id     TEXT    PRIMARY KEY,
     approved    INTEGER NOT NULL DEFAULT 1,
@@ -383,6 +461,15 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
 	for _, stmt := range []string{
 		`ALTER TABLE accounts ADD COLUMN minecraft_banned INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE accounts ADD COLUMN approved INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE accounts ADD COLUMN email TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE accounts ADD COLUMN display_name TEXT NOT NULL DEFAULT ''`,
+		// Columns added after the join-ticket and presence tables shipped.
+		// A fresh database gets them from the CREATE above; an existing one
+		// needs the ALTER, and "duplicate column" is the expected no-op.
+		`ALTER TABLE join_tickets ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE join_tickets ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE join_tickets ADD COLUMN takeover INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sessions ADD COLUMN prev_refresh_hash TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.sql.Exec(stmt); err != nil {
 			// Ignore "duplicate column" errors; any other error is fatal.
@@ -495,15 +582,28 @@ func parseTime(s string) (time.Time, error) {
 // The insert is a single conditional statement so two concurrent case-variant
 // registrations cannot both succeed; SQLite evaluates it atomically.
 func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
+	return db.CreateAccountWithProfile(username, passwordHash, "", "")
+}
+
+// CreateAccountWithProfile creates an account with the optional launcher
+// profile fields. Email is unique when present (case-insensitively); an empty
+// email keeps the legacy behaviour where only the username is stored.
+func (db *DB) CreateAccountWithProfile(username, passwordHash, email, displayName string) (*Account, error) {
 	now := nowText()
+	email = strings.TrimSpace(email)
+	displayName = strings.TrimSpace(displayName)
 	res, err := db.sql.Exec(
-		`INSERT INTO accounts (username, password_hash, created_at)
-		 SELECT ?, ?, ?
+		`INSERT INTO accounts (username, password_hash, email, display_name, created_at)
+		 SELECT ?, ?, ?, ?, ?
 		 WHERE NOT EXISTS (
 		   SELECT 1 FROM accounts
 		   WHERE username = ? OR lower(username) = lower(?)
+		 )
+		 AND NOT EXISTS (
+		   SELECT 1 FROM accounts
+		   WHERE ? <> '' AND lower(email) = lower(?)
 		 )`,
-		username, passwordHash, now, username, username,
+		username, passwordHash, email, displayName, now, username, username, email, email,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -527,13 +627,38 @@ func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
 		if exists > 0 {
 			return nil, ErrConflict
 		}
+		if email != "" {
+			if err := db.sql.QueryRow(
+				`SELECT COUNT(*) FROM accounts WHERE lower(email) = lower(?)`, email,
+			).Scan(&exists); err != nil {
+				return nil, fmt.Errorf("database: create account email check: %w", err)
+			}
+			if exists > 0 {
+				return nil, ErrEmailConflict
+			}
+		}
 		return nil, ErrUsernameCaseConflict
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
 		return nil, fmt.Errorf("database: create account id: %w", err)
 	}
-	return &Account{ID: id, Username: username, PasswordHash: passwordHash, CreatedAt: mustParse(now)}, nil
+	return &Account{
+		ID: id, Username: username, Email: email, DisplayName: displayName,
+		PasswordHash: passwordHash, CreatedAt: mustParse(now),
+	}, nil
+}
+
+// AccountByEmail returns the account with the given e-mail address, or
+// ErrNotFound. Matching is case-insensitive because e-mail is not case
+// sensitive in practice and the registration check stores it lower-folded.
+func (db *DB) AccountByEmail(email string) (*Account, error) {
+	row := db.sql.QueryRow(
+		`SELECT id, username, email, display_name, password_hash, created_at
+		 FROM accounts WHERE lower(email) = lower(?) AND email <> ''`,
+		strings.TrimSpace(email),
+	)
+	return scanAccount(row)
 }
 
 // AccountsByUsernameFold returns every account whose username equals name when
@@ -543,7 +668,7 @@ func (db *DB) CreateAccount(username, passwordHash string) (*Account, error) {
 // ambiguous and deny.
 func (db *DB) AccountsByUsernameFold(name string) ([]Account, error) {
 	rows, err := db.sql.Query(
-		`SELECT id, username, password_hash, created_at FROM accounts
+		`SELECT id, username, email, display_name, password_hash, created_at FROM accounts
 		 WHERE lower(username) = lower(?) ORDER BY id`,
 		name,
 	)
@@ -556,7 +681,7 @@ func (db *DB) AccountsByUsernameFold(name string) ([]Account, error) {
 	for rows.Next() {
 		var a Account
 		var created string
-		if err := rows.Scan(&a.ID, &a.Username, &a.PasswordHash, &created); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.Email, &a.DisplayName, &a.PasswordHash, &created); err != nil {
 			return nil, fmt.Errorf("database: scan folded account: %w", err)
 		}
 		a.CreatedAt = mustParse(created)
@@ -621,7 +746,8 @@ func (db *DB) UpdatePassword(accountID int64, passwordHash string) error {
 // ErrNotFound.
 func (db *DB) AccountByUsername(username string) (*Account, error) {
 	row := db.sql.QueryRow(
-		`SELECT id, username, password_hash, created_at FROM accounts WHERE username = ?`,
+		`SELECT id, username, email, display_name, password_hash, created_at
+		 FROM accounts WHERE username = ?`,
 		username,
 	)
 	return scanAccount(row)
@@ -630,7 +756,8 @@ func (db *DB) AccountByUsername(username string) (*Account, error) {
 // AccountByID returns the account with the given id, or ErrNotFound.
 func (db *DB) AccountByID(id int64) (*Account, error) {
 	row := db.sql.QueryRow(
-		`SELECT id, username, password_hash, created_at FROM accounts WHERE id = ?`,
+		`SELECT id, username, email, display_name, password_hash, created_at
+		 FROM accounts WHERE id = ?`,
 		id,
 	)
 	return scanAccount(row)
@@ -639,7 +766,7 @@ func (db *DB) AccountByID(id int64) (*Account, error) {
 func scanAccount(row *sql.Row) (*Account, error) {
 	var a Account
 	var created string
-	if err := row.Scan(&a.ID, &a.Username, &a.PasswordHash, &created); err != nil {
+	if err := row.Scan(&a.ID, &a.Username, &a.Email, &a.DisplayName, &a.PasswordHash, &created); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -754,7 +881,7 @@ func (db *DB) CreateSession(accountID, deviceID int64, refreshHash string, refre
 // or ErrNotFound.
 func (db *DB) SessionByRefreshHash(refreshHash string) (*Session, error) {
 	row := db.sql.QueryRow(
-		`SELECT id, account_id, device_id, refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
+		`SELECT id, account_id, device_id, refresh_hash, prev_refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
 		 FROM sessions WHERE refresh_hash = ?`,
 		refreshHash,
 	)
@@ -764,7 +891,7 @@ func (db *DB) SessionByRefreshHash(refreshHash string) (*Session, error) {
 // SessionByID returns a session by id, or ErrNotFound.
 func (db *DB) SessionByID(id int64) (*Session, error) {
 	row := db.sql.QueryRow(
-		`SELECT id, account_id, device_id, refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
+		`SELECT id, account_id, device_id, refresh_hash, prev_refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
 		 FROM sessions WHERE id = ?`,
 		id,
 	)
@@ -774,7 +901,7 @@ func (db *DB) SessionByID(id int64) (*Session, error) {
 // SessionsByAccount returns every session for an account, newest first.
 func (db *DB) SessionsByAccount(accountID int64) ([]Session, error) {
 	rows, err := db.sql.Query(
-		`SELECT id, account_id, device_id, refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
+		`SELECT id, account_id, device_id, refresh_hash, prev_refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
 		 FROM sessions WHERE account_id = ? ORDER BY created_at DESC, id DESC`,
 		accountID,
 	)
@@ -789,7 +916,7 @@ func (db *DB) SessionsByAccount(accountID int64) ([]Session, error) {
 		var deviceID sql.NullInt64
 		var refreshExpires, created, lastUsed string
 		var revoked int
-		if err := rows.Scan(&s.ID, &s.AccountID, &deviceID, &s.RefreshHash, &refreshExpires, &revoked, &created, &lastUsed); err != nil {
+		if err := rows.Scan(&s.ID, &s.AccountID, &deviceID, &s.RefreshHash, &s.PrevRefreshHash, &refreshExpires, &revoked, &created, &lastUsed); err != nil {
 			return nil, fmt.Errorf("database: scan session row: %w", err)
 		}
 		if deviceID.Valid {
@@ -857,22 +984,49 @@ func (db *DB) TouchSession(id int64) error {
 // RotateRefreshHash replaces the stored refresh-token digest for a session
 // with a new digest, and updates last_used_at. Used for refresh-token rotation
 // so a stolen refresh token is invalidated once used.
-func (db *DB) RotateRefreshHash(sessionID int64, newRefreshHash string) error {
+// SessionByRefreshOrPreviousHash resolves a presented refresh digest either to
+// its current session or to a session that has already rotated away from it.
+// The second case is refresh-token reuse: the digest was valid once, the client
+// moved on, and a copy of the old token is now being replayed.
+//
+// reuse reports that second case. The caller must revoke the session instead of
+// trusting the token, because either the client or an attacker is holding a
+// token that should no longer exist.
+func (db *DB) SessionByRefreshOrPreviousHash(refreshHash string) (*Session, bool, error) {
+	row := db.sql.QueryRow(
+		`SELECT id, account_id, device_id, refresh_hash, prev_refresh_hash, refresh_expires_at, revoked, created_at, last_used_at
+		 FROM sessions
+		 WHERE refresh_hash = ? OR (prev_refresh_hash = ? AND prev_refresh_hash <> '')
+		 ORDER BY CASE WHEN refresh_hash = ? THEN 0 ELSE 1 END
+		 LIMIT 1`,
+		refreshHash, refreshHash, refreshHash,
+	)
+	sess, err := scanSession(row)
+	if err != nil {
+		return nil, false, err
+	}
+	return sess, sess.RefreshHash != refreshHash, nil
+}
+
+// RotateRefreshHash replaces the stored digest only if the session still holds
+// oldRefreshHash. The condition is what makes rotation safe under concurrency:
+// if two requests present the same token, exactly one update matches, and the
+// loser sees ok=false instead of silently minting a second live token.
+func (db *DB) RotateRefreshHash(sessionID int64, oldRefreshHash, newRefreshHash string) (bool, error) {
 	res, err := db.sql.Exec(
-		`UPDATE sessions SET refresh_hash = ?, last_used_at = ? WHERE id = ?`,
-		newRefreshHash, nowText(), sessionID,
+		`UPDATE sessions
+		 SET prev_refresh_hash = refresh_hash, refresh_hash = ?, last_used_at = ?
+		 WHERE id = ? AND refresh_hash = ? AND revoked = 0`,
+		newRefreshHash, nowText(), sessionID, oldRefreshHash,
 	)
 	if err != nil {
-		return fmt.Errorf("database: rotate refresh hash: %w", err)
+		return false, fmt.Errorf("database: rotate refresh hash: %w", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("database: rotate refresh hash rows: %w", err)
+		return false, fmt.Errorf("database: rotate refresh hash rows: %w", err)
 	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return n == 1, nil
 }
 
 // RevokeAllExcept revokes every session of an account except the one with id
@@ -947,7 +1101,7 @@ func scanSession(row *sql.Row) (*Session, error) {
 	var deviceID sql.NullInt64
 	var refreshExpires, created, lastUsed string
 	var revoked int
-	if err := row.Scan(&s.ID, &s.AccountID, &deviceID, &s.RefreshHash, &refreshExpires, &revoked, &created, &lastUsed); err != nil {
+	if err := row.Scan(&s.ID, &s.AccountID, &deviceID, &s.RefreshHash, &s.PrevRefreshHash, &refreshExpires, &revoked, &created, &lastUsed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}

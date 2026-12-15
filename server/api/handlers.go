@@ -61,6 +61,25 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
 		return
 	}
+	// Launcher profile fields. They are optional for the web form, but when
+	// present they must be valid and the e-mail must not be a throwaway address.
+	displayName := strings.TrimSpace(req.DisplayName)
+	// A whitespace-only value is a present-but-invalid name, not an absent one.
+	if req.DisplayName != "" && !validDisplayName(displayName) {
+		writeError(w, http.StatusBadRequest, "display name must be 2-64 characters")
+		return
+	}
+	email := normalizeEmail(req.Email)
+	if email != "" {
+		if !validEmail(email) {
+			writeError(w, http.StatusBadRequest, "invalid email address")
+			return
+		}
+		if isDisposableEmail(email) {
+			writeError(w, http.StatusBadRequest, "temporary email addresses are not accepted")
+			return
+		}
+	}
 	// Anti-bot: per-username rate limit.
 	if s.antiBot != nil && !s.antiBot.allow("register:"+strings.ToLower(username)) {
 		writeError(w, http.StatusTooManyRequests, "too many requests")
@@ -90,8 +109,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	acc, err := s.db.CreateAccount(username, hash)
+	acc, err := s.db.CreateAccountWithProfile(username, hash, email, displayName)
 	if err != nil {
+		if errors.Is(err, database.ErrEmailConflict) {
+			writeError(w, http.StatusConflict, "email already registered")
+			return
+		}
 		if errors.Is(err, database.ErrUsernameCaseConflict) {
 			writeError(w, http.StatusConflict, "username already taken (minecraft names are case-insensitive)")
 			return
@@ -142,7 +165,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many requests")
 		return
 	}
-	acc, err := s.db.AccountByUsername(strings.TrimSpace(req.Username))
+	acc, err := s.findAccountByIdentifier(strings.TrimSpace(req.Username))
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) {
 			// Run a bcrypt comparison against a dummy hash so the response
@@ -209,22 +232,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	_ = s.db.RecordLoginIP(acc.ID, s.clientIP(r))
 
-	// If the user has already accepted cookies, set a session cookie in
-	// addition to the bearer token. The cookie is httpOnly so the JS UI cannot
-	// read it; the UI still sends the bearer token in the Authorization header.
-	if s.ConsultCookieConsent(r) {
-		sessionCookie := &http.Cookie{
-			Name:     "alpha_session",
-			Path:     "/",
-			HttpOnly: true,
-			Secure:   r.TLS != nil,
-			SameSite: http.SameSiteLaxMode,
-			Expires:  time.Now().Add(time.Duration(pair.ExpiresIn) * time.Second),
-			Value:    pair.AccessToken,
-		}
-		http.SetCookie(w, sessionCookie)
-	}
-
+	// No session cookie is set. The launcher and the web UI both send the
+	// bearer token explicitly, and nothing on the server ever read the cookie
+	// that used to be set here. An ambient credential in the browser would only
+	// widen the attack surface: it survives in the cookie jar, travels on
+	// same-site requests the UI never intended to authorize, and has to be
+	// cleared on logout. The access token stays in the response body.
 	writeJSON(w, http.StatusOK, pair)
 }
 
@@ -302,4 +315,14 @@ func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "server started"})
+}
+
+// findAccountByIdentifier resolves the login identifier: an e-mail address when
+// it contains "@", otherwise a username. The error is database.ErrNotFound for
+// both, so the login handler keeps one timing-safe failure path.
+func (s *Server) findAccountByIdentifier(identifier string) (*database.Account, error) {
+	if strings.Contains(identifier, "@") {
+		return s.db.AccountByEmail(identifier)
+	}
+	return s.db.AccountByUsername(identifier)
 }

@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QTimer>
+#include <QUrl>
 
 #if defined(QT_GUI_LIB)
 #include <QPixmap>
@@ -268,6 +269,85 @@ void SkinClient::downloadAvatar(
                    });
 }
 
+void SkinClient::setActiveSkin(
+    const QString &skinId,
+    std::function<void(bool, QString)> callback)
+{
+    if (m_client == nullptr || m_client->backendUrl().isEmpty()) {
+        invokeCallback(std::move(callback), false,
+                       QStringLiteral("no backend configured"));
+        return;
+    }
+    const QString token = m_client->accessToken();
+    if (token.isEmpty()) {
+        invokeCallback(std::move(callback), false, QStringLiteral("not logged in"));
+        return;
+    }
+    if (skinId.isEmpty()) {
+        invokeCallback(std::move(callback), false, QStringLiteral("missing skin id"));
+        return;
+    }
+
+    // The id is backend-assigned, but it still becomes a path segment: encode
+    // it so a hostile value cannot escape the endpoint.
+    const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(skinId));
+    QNetworkRequest request(QUrl(m_client->backendUrl() +
+                                 QStringLiteral("/api/v1/skin-files/") + encoded +
+                                 QStringLiteral("/active")));
+    request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/json"));
+
+    QNetworkReply *reply =
+        m_client->networkAccessManager()->post(request, QByteArrayLiteral("{}"));
+    if (reply == nullptr) {
+        invokeCallback(std::move(callback), false,
+                       QStringLiteral("could not start the request"));
+        return;
+    }
+
+    auto settled = std::make_shared<bool>(false);
+
+    QTimer *timeoutTimer = new QTimer(this);
+    timeoutTimer->setSingleShot(true);
+    timeoutTimer->connect(timeoutTimer, &QTimer::timeout, this,
+                          [this, reply, timeoutTimer, callback, settled]() {
+                              if (*settled)
+                                  return;
+                              *settled = true;
+                              reply->abort();
+                              timeoutTimer->deleteLater();
+                              logNetworkError(reply);
+                              invokeCallback(std::move(callback), false,
+                                             QStringLiteral("request timed out (5s)"));
+                          });
+    timeoutTimer->start(5000);
+
+    reply->connect(reply, &QNetworkReply::finished, this,
+                   [this, reply, timeoutTimer, callback, settled]() {
+                       timeoutTimer->stop();
+                       timeoutTimer->deleteLater();
+                       if (*settled) {
+                           reply->deleteLater();
+                           return;
+                       }
+                       *settled = true;
+                       logNetworkError(reply);
+
+                       const int status =
+                           reply->attribute(QNetworkRequest::HttpStatusCodeAttribute)
+                               .toInt();
+                       (void)reply->readAll();
+                       const bool ok = reply->error() == QNetworkReply::NoError
+                                       && status >= 200 && status < 300;
+                       reply->deleteLater();
+                       invokeCallback(std::move(callback), ok,
+                                      ok ? QString()
+                                         : QStringLiteral("activation failed (HTTP %1)")
+                                               .arg(status));
+                   });
+}
+
 void SkinClient::invokeCallback(
     std::function<void(bool, QString, QString)> cb, bool success,
     QString skinId, QString error)
@@ -283,5 +363,13 @@ void SkinClient::invokeCallback(
 {
     if (cb) {
         cb(success, std::move(avatar));
+    }
+}
+
+void SkinClient::invokeCallback(
+    std::function<void(bool, QString)> cb, bool success, QString error)
+{
+    if (cb) {
+        cb(success, std::move(error));
     }
 }

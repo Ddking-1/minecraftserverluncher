@@ -20,6 +20,7 @@ void LaunchTask::appendStep(LaunchStep *step)
     connect(step, &LaunchStep::readyForLaunch, this, &LaunchTask::onStepReady);
     connect(step, &LaunchStep::failed, this, &LaunchTask::onStepFailed);
     connect(step, &LaunchStep::logLine, this, &LaunchTask::logLine);
+    connect(step, &LaunchStep::gameStopped, this, &LaunchTask::gameStopped);
     m_steps.push_back(step);
 }
 
@@ -38,6 +39,16 @@ void LaunchTask::abort()
     if (m_currentStep >= 0 && m_currentStep < static_cast<int>(m_steps.size()))
         m_steps.at(m_currentStep)->abort();
     setState(State::Aborted);
+}
+
+void LaunchTask::detachRunningProcess()
+{
+    // Only the steps that own a process matter; the base implementation is a
+    // no-op, so this is safe for a pipeline that never started anything.
+    for (LaunchStep *step : m_steps) {
+        if (step != nullptr)
+            step->detach();
+    }
 }
 
 LaunchTask::State LaunchTask::state() const

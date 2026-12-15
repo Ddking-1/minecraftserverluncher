@@ -29,9 +29,13 @@ public:
     explicit FakeLaunchStep(LaunchTask *parent) : LaunchStep(parent) {}
 
     void executeTask() override {}
+    void detach() override { ++detachCalls; }
 
     void reportStarted() { emit readyForLaunch(); }
     void reportLateFailure(const QString &reason) { emit failed(reason); }
+    void reportGameStopped() { emit gameStopped(); }
+
+    int detachCalls = 0;
 };
 
 } // namespace
@@ -146,6 +150,28 @@ int main(int argc, char **argv)
         task.abort();
         step->reportLateFailure(QStringLiteral("killed"));
         check(!failedSeen, "aborted launch reports no failure");
+    }
+
+    // A clean game exit reaches the window (which flips the button back), and
+    // closing the launcher releases the process instead of killing it.
+    {
+        LaunchTask task(nullptr);
+        auto *step = new FakeLaunchStep(&task);
+        task.appendStep(step);
+
+        bool stoppedSeen = false;
+        QObject::connect(&task, &LaunchTask::gameStopped, &task,
+                         [&stoppedSeen]() { stoppedSeen = true; });
+
+        task.start();
+        step->reportStarted();
+        check(!stoppedSeen, "no stop signal while the game is running");
+
+        step->reportGameStopped();
+        check(stoppedSeen, "a clean exit is forwarded to the window");
+
+        task.detachRunningProcess();
+        check(step->detachCalls == 1, "closing the launcher detaches exactly once");
     }
 
     if (failures == 0)

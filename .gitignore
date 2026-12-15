@@ -25,6 +25,11 @@ node_modules/
 velocity/build/
 velocity/.gradle/
 
+# Client mod (Fabric) build output and wrapper runtime state
+client-mod/build/
+client-mod/.gradle/
+client-mod/run/
+
 # Local / IDE / Reference ignored directories
 .abacusai/
 reference/
@@ -63,3 +68,7 @@ alpha/
 
 # Local planning-with-files state (per-agent working memory; not source)
 .planning/
+
+# Optional GeoIP databases (DB-IP Lite, ~120 MB; download per docs/NETWORK_BINDING.md)
+*.mmdb
+*.mmdb.gz

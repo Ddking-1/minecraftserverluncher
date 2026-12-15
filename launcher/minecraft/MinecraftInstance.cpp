@@ -67,6 +67,15 @@ PackProfile *MinecraftInstance::getPackProfile() const
     return m_packProfile.get();
 }
 
+bool MinecraftInstance::isPrepared() const
+{
+    if (m_packProfile->mainClass().isEmpty() || m_packProfile->assetIndexId().isEmpty())
+        return false;
+    // A manifest without libraries has no classpath; the launch would fail one
+    // step later with a confusing message. Keep Play disabled instead.
+    return !m_packProfile->components().isEmpty();
+}
+
 bool MinecraftInstance::load()
 {
     const QString metaPath = instanceRoot() + QStringLiteral("/instance.json");
@@ -104,7 +113,7 @@ bool MinecraftInstance::load()
                 m_maxMemoryMb = qBound(512, gs.maxMemoryMb, 65536);
             if (gs.minMemoryMb > 0)
                 m_minMemoryMb = qBound(256, gs.minMemoryMb, 65536);
-            if (!gs.javaPath.isEmpty())
+            if (m_javaPath.isEmpty() && !gs.javaPath.isEmpty())
                 m_javaPath = gs.javaPath;
         }
     }

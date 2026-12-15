@@ -47,6 +47,11 @@ public:
     BaseInstance *getInstanceById(const QString &id) const;
 
     void addInstance(std::unique_ptr<BaseInstance> instance);
+
+    // Builds a new instance through the factory from metadata written by the
+    // per-server provisioning step. Returns the instance that now owns
+    // rootDir, or nullptr when the factory rejects it.
+    BaseInstance *createInstance(const InstanceMetadata &meta, const QString &rootDir);
     void removeInstance(int index);
 
     // Duplicate the instance at the given index into a new instance directory

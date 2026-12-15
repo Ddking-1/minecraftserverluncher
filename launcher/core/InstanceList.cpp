@@ -133,6 +133,20 @@ void InstanceList::addInstance(std::unique_ptr<BaseInstance> instance)
     emit instancesChanged();
 }
 
+BaseInstance *InstanceList::createInstance(const InstanceMetadata &meta, const QString &rootDir)
+{
+    if (!m_factory || meta.id.isEmpty() || rootDir.isEmpty())
+        return nullptr;
+    auto inst = m_factory(meta, rootDir);
+    if (!inst)
+        return nullptr;
+    inst->setId(meta.id);
+    if (inst->name().isEmpty())
+        inst->setName(meta.name);
+    addInstance(std::move(inst));
+    return at(count() - 1);
+}
+
 void InstanceList::removeInstance(int index)
 {
     if (index < 0 || index >= static_cast<int>(m_instances.size()))

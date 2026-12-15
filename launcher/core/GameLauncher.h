@@ -19,17 +19,13 @@ struct LaunchRequest
     QString workingDir;
     int maxMemoryMb = 0;
     int minMemoryMb = 0;
-    // The backend session token is passed to the JVM via an environment
-    // variable (not a command-line argument) so it does not appear in process
-    // listings.
-    QString sessionToken;
     QStringList extraJvmArgs;
     QStringList gameArgs;
 };
 
-// GameLauncher starts the Minecraft JVM via QProcess. The session token is
-// delivered through the environment only; it is never placed on the command
-// line where another local process could read it.
+// GameLauncher starts the Minecraft JVM via QProcess. No credential is passed
+// to the game: authorization travels through the single-use join-ticket file
+// the Fabric client mod reads during login (DECISION-010).
 class GameLauncher : public QObject
 {
     Q_OBJECT
@@ -44,8 +40,8 @@ public:
     bool isRunning() const;
     void stop();
 
-    // Test hook: expose the prepared environment so tests can assert the
-    // token is only in the environment, never in the argument list.
+    // Test hook: expose the prepared environment and arguments so tests can
+    // assert no credential is placed in either.
     QProcessEnvironment preparedEnvironment(const LaunchRequest &req) const;
     QStringList preparedArguments(const LaunchRequest &req) const;
 
@@ -56,5 +52,4 @@ signals:
 
 private:
     QProcess *m_process = nullptr;
-    QString m_sessionTokenEnvName;
 };

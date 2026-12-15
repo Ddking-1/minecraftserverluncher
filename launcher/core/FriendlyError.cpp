@@ -81,8 +81,7 @@ const char *const kJavaVersion =
                       "Beállításokban, vagy telepíts újat.");
 const char *const kBadCredentials =
     QT_TRANSLATE_NOOP("FriendlyError",
-                      "Hibás a felhasználónév vagy a jelszó, esetleg lejárt a bejelentkezés. "
-                      "Jelentkezz be újra.");
+                      "Hibás a felhasználónév vagy a jelszó.\nPróbáld újra.");
 const char *const kNotLoggedIn =
     QT_TRANSLATE_NOOP("FriendlyError",
                       "Nincs bejelentkezve, vagy lejárt a munkamenet. Jelentkezz be újra.");

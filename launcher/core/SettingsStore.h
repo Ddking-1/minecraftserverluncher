@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 
@@ -19,6 +20,29 @@ struct Settings {
     QString backendUrl;
     QString username;
     bool offlineMode = false;
+
+    // Launcher GUI state. The theme is the player's light/dark choice; the
+    // geometry is QWidget::saveGeometry() and the screen name it was saved on,
+    // so the next start can clamp it into a monitor that still exists.
+    QString theme = QStringLiteral("dark");
+    QByteArray windowGeometry;
+    QString windowScreen;
+
+    // Global interface scale, 100..200 %. 150 % is the designed default, so a
+    // player who never touches the slider gets the intended density.
+    int uiScalePercent = 150;
+
+    // Reduced motion (design 6.7): the duration tokens drop to zero and the 3D
+    // preview stops its idle animation. `reducedMotionSet` tells "the player
+    // chose off" apart from "never chosen", where the launcher follows the
+    // operating system preference (SystemMotion).
+    bool reducedMotion = false;
+    bool reducedMotionSet = false;
+
+    // The server (from GET /api/v1/launcher/config) the player last chose in
+    // the hub. Empty means "the first server of the config". The display name
+    // is not persisted: the config is the single source of truth for identity.
+    QString serverId;
 };
 
 // Documented defaults.

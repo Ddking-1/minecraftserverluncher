@@ -21,6 +21,28 @@ struct AuthResult {
     int expiresIn = 0; // seconds until the access token expires
 };
 
+// Result of asking the backend for a single-use join ticket. The ticket is a
+// bearer credential for exactly one join, so it is never logged and never
+// stored anywhere but the handoff file.
+struct JoinTicketResult {
+    bool success = false;
+    QString error;
+    QString ticket;
+    QString username;
+    int expiresIn = 0; // seconds until the ticket stops working
+};
+
+// Presence of the account on a game server. The launcher asks before it
+// launches so it can ask the player whether to close the other session instead
+// of failing the launch after the fact.
+struct PresenceStatus {
+    bool ok = false;      // the backend answered
+    bool inGame = false;  // a live connection currently holds the account
+    QString serverName;   // where that connection is, when known
+    int switchesRemaining = 0;
+    QString error;
+};
+
 // Async client for the backend auth endpoints (server/api/handlers.go):
 //   POST /api/v1/auth/register
 //   POST /api/v1/auth/login
@@ -53,12 +75,30 @@ public:
 
     void registerAccount(const QString &username, const QString &password,
                          const QString &deviceId, const QString &deviceName, Callback cb);
+    // Launcher registration: the backend stores the display name and e-mail.
+    // The old overload stays for the web/tests and sends neither field.
+    void registerWithProfile(const QString &username, const QString &password,
+                             const QString &displayName, const QString &email,
+                             const QString &deviceId, const QString &deviceName, Callback cb);
     void login(const QString &username, const QString &password,
                const QString &deviceId, const QString &deviceName, Callback cb);
     void refresh(const QString &refreshToken, Callback cb);
     void logout(const QString &refreshToken, Callback cb);
     void logoutAll(const QString &accessToken, Callback cb);
+
+    // Asks the backend for a single-use join ticket for the authenticated
+    // account. The ticket is bound to the account and its username, expires in
+    // two minutes and can be spent once. See DECISION-010.
+    using JoinTicketCallback = std::function<void(const JoinTicketResult &)>;
+    // takeover tells the backend that the player explicitly agreed to displace
+    // an existing game connection. It is never set on the player's behalf.
+    void requestJoinTicket(const QString &accessToken, bool takeover, JoinTicketCallback cb);
     // Removed startServer as it's no longer used in the player launcher client.
+
+    // Reads whether the account is already in game, for the pre-launch
+    // question. A failure is reported as ok=false, never as inGame=true.
+    using PresenceCallback = std::function<void(const PresenceStatus &)>;
+    void requestPresenceStatus(const QString &accessToken, PresenceCallback cb);
 
 private:
     void post(const QString &path, const QByteArray &jsonBody, const QString &bearerToken,

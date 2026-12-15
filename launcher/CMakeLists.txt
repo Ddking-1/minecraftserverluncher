@@ -63,10 +63,38 @@ target_include_directories(test_mod_scanner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_mod_scanner PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME mod_scanner COMMAND test_mod_scanner)
 
+# Instance creation and launch-manifest composition: pure metadata and file
+# logic, no network. The fixtures are the Mojang/Fabric JSON shapes.
+add_executable(test_instance_provisioning tests/test_instance_provisioning.cpp)
+target_include_directories(test_instance_provisioning PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_instance_provisioning PRIVATE
+    launcher_minecraft launcher_core Qt6::Core Qt6::Test)
+add_test(NAME instance_provisioning COMMAND test_instance_provisioning)
+
+# Adoptium-backed per-instance Java runtime: metadata selection, checksum
+# verification, archive extraction and the provisioning record.
+add_executable(test_java_provisioning
+    tests/test_java_provisioning.cpp
+    launch/java/JavaProvisioner.cpp
+    launch/java/JavaVersion.cpp
+    launch/PathGuards.cpp
+)
+target_include_directories(test_java_provisioning PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_java_provisioning PRIVATE
+    Qt6::Core Qt6::CorePrivate Qt6::Network Qt6::Test)
+add_test(NAME java_provisioning COMMAND test_java_provisioning)
+
 add_executable(test_skin_cache tests/test_skin_cache.cpp core/SkinCache.cpp core/SkinModel.cpp)
 target_include_directories(test_skin_cache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_skin_cache PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME skin_cache COMMAND test_skin_cache)
+
+# The local five-slot skin shelf: validation, dedupe, rotation and the atomic
+# index. Core-only and network-free by design.
+add_executable(test_skin_slots tests/test_skin_slots.cpp core/SkinSlotStore.cpp)
+target_include_directories(test_skin_slots PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_skin_slots PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME skin_slots COMMAND test_skin_slots)
 
 add_executable(test_rotating_logger tests/test_rotating_logger.cpp core/RotatingFileLogger.cpp)
 target_include_directories(test_rotating_logger PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -128,6 +156,11 @@ target_include_directories(test_game_paths PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_game_paths PRIVATE Qt6::Core)
 add_test(NAME game_paths COMMAND test_game_paths)
 
+add_executable(test_join_ticket_handoff tests/test_join_ticket_handoff.cpp core/JoinTicketHandoff.cpp)
+target_include_directories(test_join_ticket_handoff PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_join_ticket_handoff PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME join_ticket_handoff COMMAND test_join_ticket_handoff)
+
 add_executable(test_game_launcher tests/test_game_launcher.cpp core/GameLauncher.cpp game/JavaDetector.cpp)
 target_sources(test_game_launcher PRIVATE core/FriendlyError.cpp)
 target_include_directories(test_game_launcher PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -141,82 +174,6 @@ set_target_properties(test_editor_settings_widget PROPERTIES QT_WIX OFF)
 add_test(NAME editor_settings_widget COMMAND test_editor_settings_widget)
 set_tests_properties(editor_settings_widget PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-add_executable(test_main_window
-    tests/test_main_window.cpp
-    resources.qrc
-    gui/MainWindow.cpp
-    gui/MainWindow.h
-    gui/CrashReportDialog.cpp
-    gui/CrashReportDialog.h
-    ui/SkinPreviewWidget.cpp
-    ui/SkinPreviewWidget.h
-    core/SkinClient.cpp
-    core/SettingsStore.cpp
-    core/SystemMemory.cpp
-    core/FriendlyError.cpp
-    auth/BackendAuthClient.cpp
-    auth/SessionManager.cpp
-    auth/TokenStorage.cpp
-    core/HWIDExtractor.cpp
-    # MainWindow resolves a Java runtime through JavaDetector before enabling
-    # Play; the test binary needs the same definition.
-    game/JavaDetector.cpp
-)
-target_include_directories(test_main_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_main_window PRIVATE
-    # MainWindow now owns the launch panel and therefore references LaunchTask
-    # and the launch steps. launcher_minecraft is the single definition of those
-    # symbols (the same library the executable and test_launcher_play link).
-    launcher_minecraft
-    Qt6::Widgets
-    Qt6::Core
-    Qt6::Network
-    Qt6::Test
-)
-if(WIN32)
-    target_link_libraries(test_main_window PRIVATE bcrypt iphlpapi crypt32)
-endif()
-set_target_properties(test_main_window PROPERTIES QT_WIX OFF)
-add_test(NAME main_window COMMAND test_main_window)
-set_tests_properties(main_window PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
-# The Play button, the instance selector and the launch log live in MainWindow;
-# these tests never start a JVM, the pipeline fails before any process exists.
-add_executable(test_launcher_play
-    tests/test_launcher_play.cpp
-    resources.qrc
-    gui/MainWindow.cpp
-    gui/MainWindow.h
-    gui/CrashReportDialog.cpp
-    gui/CrashReportDialog.h
-    ui/SkinPreviewWidget.cpp
-    ui/SkinPreviewWidget.h
-    core/SkinClient.cpp
-    core/SettingsStore.cpp
-    core/SystemMemory.cpp
-    core/FriendlyError.cpp
-    auth/BackendAuthClient.cpp
-    auth/SessionManager.cpp
-    auth/TokenStorage.cpp
-    core/HWIDExtractor.cpp
-    game/JavaDetector.cpp
-)
-target_include_directories(test_launcher_play PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_launcher_play PRIVATE
-    launcher_core
-    launcher_minecraft
-    Qt6::Widgets
-    Qt6::Core
-    Qt6::Network
-    Qt6::Test
-)
-if(WIN32)
-    target_link_libraries(test_launcher_play PRIVATE bcrypt iphlpapi crypt32)
-endif()
-set_target_properties(test_launcher_play PROPERTIES QT_WIX OFF)
-add_test(NAME launcher_play COMMAND test_launcher_play)
-set_tests_properties(launcher_play PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
 add_executable(test_skin_upload_widget tests/test_skin_upload_widget.cpp gui/SkinUploadWidget.cpp)
 target_include_directories(test_skin_upload_widget PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_skin_upload_widget PRIVATE Qt6::Widgets Qt6::Core Qt6::Test)
@@ -224,44 +181,6 @@ set_target_properties(test_skin_upload_widget PROPERTIES QT_WIX OFF)
 add_test(NAME skin_upload_widget COMMAND test_skin_upload_widget)
 set_tests_properties(skin_upload_widget PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# The application shell: sidebar navigation, the account forms and the Java
-# path label. The window is real, so the page stack and the label geometry are
-# checked against actual layout instead of a mock.
-add_executable(test_launcher_shell
-    tests/test_launcher_shell.cpp
-    resources.qrc
-    gui/MainWindow.cpp
-    gui/MainWindow.h
-    gui/CrashReportDialog.cpp
-    gui/CrashReportDialog.h
-    ui/SkinPreviewWidget.cpp
-    ui/SkinPreviewWidget.h
-    core/SkinClient.cpp
-    core/SettingsStore.cpp
-    core/SystemMemory.cpp
-    core/FriendlyError.cpp
-    core/PathDisplay.cpp
-    core/CredentialRules.cpp
-    auth/BackendAuthClient.cpp
-    auth/SessionManager.cpp
-    auth/TokenStorage.cpp
-    core/HWIDExtractor.cpp
-    game/JavaDetector.cpp
-)
-target_include_directories(test_launcher_shell PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_launcher_shell PRIVATE
-    launcher_minecraft
-    Qt6::Widgets
-    Qt6::Core
-    Qt6::Network
-    Qt6::Test
-)
-if(WIN32)
-    target_link_libraries(test_launcher_shell PRIVATE bcrypt iphlpapi crypt32)
-endif()
-set_target_properties(test_launcher_shell PROPERTIES QT_WIX OFF)
-add_test(NAME launcher_shell COMMAND test_launcher_shell)
-set_tests_properties(launcher_shell PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(test_update_manager tests/test_update_manager.cpp core/UpdateManager.cpp core/UpdateManagerHMAC.cpp)
 target_sources(test_update_manager PRIVATE core/FriendlyError.cpp)
@@ -306,6 +225,16 @@ target_include_directories(test_friendly_error PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(test_friendly_error PRIVATE launcher_core Qt6::Core)
 add_test(NAME friendly_error COMMAND test_friendly_error)
 
+# The crash report's client-side log pre-flight: only unambiguous attack
+# payloads are refused, a normal stack trace always passes.
+add_executable(test_log_safety_scanner
+    tests/test_log_safety_scanner.cpp
+    core/LogSafetyScanner.cpp
+)
+target_include_directories(test_log_safety_scanner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_log_safety_scanner PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME log_safety_scanner COMMAND test_log_safety_scanner)
+
 # The game-process launcher and the update checker must also hand the UI a
 # plain Hungarian explanation instead of their raw English text.
 add_executable(test_friendly_error_paths
@@ -322,18 +251,40 @@ add_test(NAME friendly_error_paths COMMAND test_friendly_error_paths)
 
 add_executable(MinecraftLauncher
     main.cpp
-    resources.qrc
-    gui/MainWindow.cpp
-    gui/MainWindow.h
+    gui/SkinView.cpp
+    gui/SkinView.h
+    gui/SkinEditOverlay.cpp
+    gui/SkinEditOverlay.h
+    gui/LauncherWindow.cpp
+    gui/LauncherWindow.h
+    gui/TitleBar.cpp
+    gui/TitleBar.h
+    gui/AuthView.cpp
+    gui/AuthView.h
+    gui/Theme.cpp
+    gui/Theme.h
+    gui/WindowGeometry.cpp
+    gui/WindowGeometry.h
+    gui/ServerConfig.cpp
+    gui/ServerConfig.h
+    gui/HubBackdrop.cpp
+    gui/HubBackdrop.h
     gui/CrashReportDialog.cpp
     gui/CrashReportDialog.h
+    core/LogSafetyScanner.cpp
+    core/LogSafetyScanner.h
+    gui/ConfirmDialog.cpp
+    gui/ConfirmDialog.h
     ui/SkinPreviewWidget.cpp
     ui/SkinPreviewWidget.h
+    core/SystemMotion.cpp
     core/BaseInstance.cpp
     core/InstanceList.cpp
     core/InstancePersistence.cpp
     core/SkinModel.cpp
     core/SkinCache.cpp
+    core/SkinSlotStore.cpp
+    core/SkinSlotStore.h
     core/SettingsStore.cpp
     core/RotatingFileLogger.cpp
     core/FileIntegrity.cpp
@@ -347,10 +298,17 @@ add_executable(MinecraftLauncher
     core/UpdateManagerHMAC.cpp
     minecraft/MinecraftInstance.cpp
     minecraft/PackProfile.cpp
+    # InstanceProvisioner owns a Q_OBJECT. Compiling it here as well (the same
+    # pattern as the two sources above) keeps its meta-object in this target,
+    # so the linker never has to pull the archive's mocs_compilation object and
+    # duplicate every other meta-object.
+    minecraft/InstanceProvisioner.cpp
     minecraft/ModScanner.cpp
     launch/LaunchTask.cpp
     launch/LaunchStep.cpp
     launch/java/JavaVersion.cpp
+    # JavaProvisioner owns a Q_OBJECT too; same reason as InstanceProvisioner.
+    launch/java/JavaProvisioner.cpp
     launch/steps/ClaimAuthSession.cpp
     launch/steps/ExtractNatives.cpp
     launch/steps/LauncherPartLaunch.cpp
@@ -482,7 +440,10 @@ set(LAUNCHER_TEST_TARGETS
     test_backend_contract
     test_settings_store
     test_mod_scanner
+    test_instance_provisioning
+    test_java_provisioning
     test_skin_cache
+    test_skin_slots
     test_rotating_logger
     test_update_checker
     test_file_integrity
@@ -494,10 +455,7 @@ set(LAUNCHER_TEST_TARGETS
     test_game_paths
     test_game_launcher
     test_editor_settings_widget
-    test_main_window
-    test_launcher_play
     test_skin_upload_widget
-    test_launcher_shell
     test_update_manager
     test_friendly_error
     test_friendly_error_paths
@@ -591,3 +549,97 @@ foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_n
         target_compile_options(${_late_test} PRIVATE -Wall -Wextra -Werror)
     endif()
 endforeach()
+
+# GUI foundation of the redesigned launcher (docs/LAUNCHER_GUI_DESIGN.md):
+# design tokens, window sizing rules, the server-config data model and the auth
+# card. Offscreen and network-free, like the rest of the launcher tests.
+add_executable(test_launcher_gui
+    tests/test_launcher_gui.cpp
+    gui/Theme.cpp
+    gui/Theme.h
+    gui/WindowGeometry.cpp
+    gui/WindowGeometry.h
+    gui/ServerConfig.cpp
+    gui/ServerConfig.h
+    gui/HubBackdrop.cpp
+    gui/HubBackdrop.h
+    gui/AuthView.cpp
+    gui/AuthView.h
+)
+target_include_directories(test_launcher_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_launcher_gui PRIVATE Qt6::Widgets Qt6::Core Qt6::Network Qt6::Test)
+if(MSVC)
+    target_compile_options(test_launcher_gui PRIVATE /W4 /WX)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
+    target_compile_options(test_launcher_gui PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME launcher_gui COMMAND test_launcher_gui)
+set_tests_properties(launcher_gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The application shell: one auth entry screen, one hub composition and the
+# settings overlay. These tests run the real window offscreen and never start a
+# JVM; the launch pipeline is covered by test_launcher_play's replacement
+# (launch/* tests) plus test_launcher_window's disabled-play case.
+add_executable(test_launcher_window
+    tests/test_launcher_window.cpp
+    gui/SkinView.cpp
+    gui/SkinView.h
+    gui/SkinEditOverlay.cpp
+    gui/SkinEditOverlay.h
+    gui/LauncherWindow.cpp
+    gui/LauncherWindow.h
+    gui/TitleBar.cpp
+    gui/TitleBar.h
+    gui/AuthView.cpp
+    gui/AuthView.h
+    gui/Theme.cpp
+    gui/Theme.h
+    gui/WindowGeometry.cpp
+    gui/WindowGeometry.h
+    gui/ServerConfig.cpp
+    gui/ServerConfig.h
+    gui/HubBackdrop.cpp
+    gui/HubBackdrop.h
+    gui/CrashReportDialog.cpp
+    gui/CrashReportDialog.h
+    core/LogSafetyScanner.cpp
+    core/LogSafetyScanner.h
+    gui/ConfirmDialog.cpp
+    gui/ConfirmDialog.h
+    ui/SkinPreviewWidget.cpp
+    ui/SkinPreviewWidget.h
+    core/SkinClient.cpp
+    core/SkinSlotStore.cpp
+    core/SettingsStore.cpp
+    core/SystemMemory.cpp
+    core/SystemMotion.cpp
+    core/FriendlyError.cpp
+    core/PathDisplay.cpp
+    auth/BackendAuthClient.cpp
+    auth/SessionManager.cpp
+    auth/TokenStorage.cpp
+    core/HWIDExtractor.cpp
+    game/JavaDetector.cpp
+)
+target_include_directories(test_launcher_window PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui
+)
+target_link_libraries(test_launcher_window PRIVATE
+    launcher_minecraft
+    Qt6::Widgets
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+)
+if(WIN32)
+    target_link_libraries(test_launcher_window PRIVATE bcrypt iphlpapi crypt32)
+endif()
+if(MSVC)
+    target_compile_options(test_launcher_window PRIVATE /W4 /WX)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
+    target_compile_options(test_launcher_window PRIVATE -Wall -Wextra -Werror)
+endif()
+set_target_properties(test_launcher_window PROPERTIES QT_WIX OFF)
+add_test(NAME launcher_window COMMAND test_launcher_window)
+set_tests_properties(launcher_window PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

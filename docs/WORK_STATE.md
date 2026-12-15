@@ -1,3 +1,583 @@
+## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
+
+Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full
+launcher suite is green (`ctest --test-dir build` -> 40/40 passed). The
+remediation table lives in `docs/audit-slices/java-provisioning-audit.md`.
+Worker CLIs: `agy` is disabled until 2026-12-22 (quota exhausted); the TTY-only
+CLIs run through `tools/cli-pty/run-cli-pty.py` (hidden ConPTY). `freecode`
+produced the working patch, `free-pi-cli` replayed a stale session twice.
+
+## 2026-12-15 - Java auto-provisioning + worker-CLI protocol (feat/instance-provisioning)
+
+Status: documentation updated for phase 5 (`JavaProvisioner`) and the revised
+worker-CLI protocol; launcher integration and tests are owned by a parallel
+worker on this branch.
+
+Done:
+- Worker-CLI protocol (`AGENTS.md`): Antigravity (`agy -p ...
+  --dangerously-skip-permissions`) is enabled as the primary headless worker
+  across parallel `git worktree`s; `free-pi-cli` is recorded as interactive-only
+  (TTY required); rule 4.1 mandates web/`--help` troubleshooting and a cheap
+  probe before marking a CLI unavailable.
+- Java auto-provisioning (`launcher/launch/java/JavaProvisioner.{h,cpp}`):
+  fetches Adoptium Temurin metadata, verifies full-file SHA-256 before
+  extraction, validates every archive entry with `PathGuards`, probes
+  `java -version` in staging, activates per-instance `runtime/` with
+  `runtime-backup/` rollback, and writes `runtime.json`. On any failure, the
+  previous runtime stays untouched until the new one is probed.
+- Updated `docs/INSTANCE_PROVISIONING.md` (section 5.1, phase 5, status table,
+  and failure behaviour).
+
+## 2026-12-15 - Manager protocol + skill audit tooling (feat/instance-provisioning)
+
+Status: tooling only, no product code touched. `AGENTS.md` now carries the
+manager/multi-CLI protocol and a verified worker-CLI table: `agy`/`antigravity`
+and `freepi` are absent from this machine, `freecode` and `freebuff` are
+interactive-only, so all four are disabled and the manager does the work itself
+with the file tools and `bash`. The official NVIDIA
+`nvidia/skillspector@skill-inspector` skill is installed at
+`.agents/skills/skill-inspector` and is the mandatory audit before any external
+skill is used. Next: phase 5, Java auto-provisioning.
+
+## 2026-12-10 - Per-server instance provisioning COMPLETE (feat/instance-provisioning)
+
+Status: implemented and green. `go build ./...`, `go vet ./...` and
+`go test ./...` pass in `server`; the launcher builds and CTest is 39/39
+(including the new `test_instance_provisioning` 11/11); the dev backend mirrors
+both new endpoints and was verified live.
+
+Done:
+- Launcher: `minecraft/VersionManifestBuilder`, `minecraft/JarFingerprint`,
+  `minecraft/IntegritySnapshot`, `minecraft/InstanceProvisioner`,
+  `core/ServerInstance`; `MinecraftInstance::isPrepared`,
+  `InstanceList::createInstance`, `LauncherPartLaunch` jvm-arg merge, and
+  `LauncherWindow` provisioning/Play gating on the active server's instance.
+- Backend: signed `GET /api/v1/launcher/servers/{id}/instance`,
+  `POST /api/v1/integrity/report` with the per-account budget, the
+  `integrity_snapshots` table, and `AUTH_INSTANCE_CONFIG_DIR` /
+  `AUTH_INSTANCE_SIGNING_KEY` (half-configured is a startup error).
+- Dev backend: descriptor signing and the integrity report, with the same
+  limits; verified 200 / 429+Retry-After / 404.
+- Tests: `launcher/tests/test_instance_provisioning.cpp` (fixtures in
+  `instance_provisioning_fixtures.h` because moc silently drops the meta-object
+  when large raw strings precede the class), `server/api/instances_test.go`,
+  `server/api/integrity_test.go`.
+
+Build notes that cost time and are worth keeping:
+- moc 6.6.3 emits nothing when JSON raw strings precede the `Q_OBJECT` class;
+  keep fixtures out of the test translation unit.
+- Compiling a `Q_OBJECT` source in both a library and the executable duplicates
+  `qt_static_metacall`; list the source only once (here `InstanceProvisioner.cpp`
+  is compiled into `MinecraftLauncher`, which is why the archive is not linked
+  twice).
+
+Open / next task:
+- The launcher does not yet *consume* the signed descriptor: `LauncherWindow`
+  still passes the 1.21.11 / 0.19.2 defaults into provisioning (the endpoint is
+  served and tested, the fetch+verify client step is the next phase). Wiring it
+  is the smallest next milestone and replaces those two literals with the
+  descriptor's `components` and `mods`.
+- Java auto-provisioning (Adoptium) and the in-game Fabric reporter are
+  designed only. The reporter needs a real client and proxy, neither available
+  on this machine; presence/takeover/in-game reports can only be unit-tested.
+- Jar content checks do not stop a ghost client or OS-level automation; that is
+  a backend/proxy/anti-cheat concern, stated in the threat model.
+- Manual: configure `AUTH_INSTANCE_CONFIG_DIR` and `AUTH_INSTANCE_SIGNING_KEY`
+  and drop the per-server descriptors for a real deployment.
+
+## 2026-12-10 - Network binding + single-session hardening COMPLETE, pending a real proxy run (feat/session-network-hardening)
+
+Status: implemented and green in every component on this machine. `go build
+./...` and `go test ./...` in `server`, `gradlew compileJava --offline` in
+`velocity`, `cmake --build build-test1` and `ctest` 38/38 in the launcher.
+
+Done:
+- `server/netloc` (pure, unit tested) and optional `server/geoip` (DB-IP Lite
+  City, CC BY 4.0, no account). Prefix-only is a supported configuration;
+  `AUTH_GEOIP_DB` points at the MMDB and a bad path is a fatal startup error.
+- Tickets are bound to the coarse prefix at issue and checked at spend, so a
+  ticket captured elsewhere is refused (`network_changed`). Only the prefix is
+  stored, never the exact address.
+- `player_presence` lease (20 s, heartbeat 5 s) enforces one live game
+  connection per account. A live claim is displaced only by explicit `takeover`
+  from the launcher, budgeted at 5 per 10 minutes; the displaced connection is
+  disconnected on its next heartbeat.
+- Refresh reuse detection: rotation is conditional and remembers the previous
+  digest; replaying it revokes the session.
+- Launcher: presence check before launch, red destructive confirm for "close
+  the other session", `takeover=true` only after confirmation. The access token
+  is no longer placed in the JVM environment.
+- Fixed a live MITM hole in `BackendAuthClient::post` (`ignoreSslErrors`).
+- Smaller holes closed in the same pass: no unread `alpha_session` cookie on
+  login; foreign session ids answer 404 like missing ones; tripwire details are
+  sanitised and capped, and trusted-proxy addresses must parse as IPs; the
+  anti-bot map is bounded; expired tokens and sessions are swept hourly;
+  partially failed admin bans are reported as errors; the token file is
+  owner-only; `Close` stops background work before closing the database.
+
+Known limits:
+- No Velocity proxy and no game client here: the heartbeat/takeover path is
+  unit-tested only.
+- The launcher cannot create a game instance, so the launch button (and thus the
+  takeover dialog) is still unreachable from the UI.
+- The proxy must report the player's address; a NAT or a lying plugin defeats
+  the network half. Documented in `docs/NETWORK_BINDING.md`.
+- GeoIP needs a per-deployment download and the DB-IP attribution; without it
+  the country level simply never matches.
+
+## 2026-12-09 - Join-ticket transport COMPLETE, pending one real end-to-end run (feat/join-ticket-transport)
+
+Status: the transport half of DECISION-010 is implemented and unit-tested in
+all four components. Every build and test that exists on this machine is green:
+`go build ./...` and `go test ./...` in `server`, `gradlew test --offline` in
+`velocity`, `gradlew build` in `client-mod` (compiled against real Minecraft
+1.21.11), `cmake --build build -j 4` and `ctest` 38/38 in the launcher.
+
+Done:
+- `server/database/join_tickets.go` + the `join_tickets` table. A ticket is
+  stored only as a SHA-256 digest, bound to account id, username and a
+  two-minute expiry. Issuing invalidates the account's earlier unused ticket.
+  Consuming is a single conditional UPDATE, so "check" and "spend" are one
+  atomic step: replay, expiry and wrong-name use cannot slip between them.
+- `POST /api/v1/join-ticket` (bearer auth, `Cache-Control: no-store`) is the only
+  place the clear ticket exists. `POST /api/v1/proxy/join` (admin token) spends
+  it and applies the existing ban rules, which moved into `writeProxyDecision`
+  and are shared with the legacy `/api/v1/proxy/auth`.
+- Velocity: the check moved from `PostLoginEvent` to `PreLoginEvent`, because
+  only `LoginPhaseConnection.sendLoginPluginMessage` can ask the client before
+  the login completes, and Velocity waits for the answer. 5-second timeout; a
+  missing mod, wrong version, malformed ticket, backend denial or timeout all
+  deny. `JoinTicketPayload` is the wire format.
+- `client-mod/`: Fabric 1.21.11 project. The mod reads the handoff file, checks
+  expiry and that the name matches the game's session, deletes the file and
+  answers. It decides nothing.
+- Launcher: `core/JoinTicketHandoff` writes the file atomically, owner-only;
+  `BackendAuthClient::requestJoinTicket`; the launch button requests one ticket
+  per launch and refuses to start the game when the request or the write fails.
+  `LauncherPartLaunch` passes the file path, never the ticket.
+
+Known limits:
+- No Velocity instance and no game client exist on this machine, so the login
+  query has never carried a real answer, and the mod jar has never been loaded
+  by a game. Documented in `docs/TOKEN_TRANSPORT.md` under "What is not
+  verified" and in BACKLOG A11. This is the exact next manual test.
+- The launcher still cannot create a game instance, so the launch button stays
+  disabled and the handoff write cannot be reached from the UI yet. The writer
+  and the environment wiring are unit-tested instead (`join_ticket_handoff`,
+  and the existing launch-command tests).
+- `POST /api/v1/proxy/auth` stays until every proxy runs the new plugin.
+
+## 2026-12-09 - Server-side crash-report validation COMPLETE (feat/server-crash-report-validation)
+
+Status: the server half of DECISION-020 is implemented and verified on this
+branch. `go build ./...` and `go vet ./api` are clean; `go test ./...` passes
+(all packages, including the new `server/api/crash_report_test.go`). The real
+launcher was not needed for this round: the endpoint contract is covered by
+handler tests, and the client sends the same four fields it already sent.
+
+Done:
+- `server/api/crash_report.go`: `handleCrashReport` decodes a fixed
+  `crashReportRequest` (unknown keys dropped), trims the message, rejects an
+  empty report, enforces 4000/256k rune limits and a 2 MiB body cap, and scans
+  the log with the same seven rule groups as the client. Statuses: 400 / 413 /
+  422 / 202.
+- A rejected line is not logged (`event=crash_report_rejected` with the rule
+  name, line and account id only). An accepted report logs `%q`-escaped,
+  control-character-stripped fields plus `log_bytes` / `log_lines`; the
+  excerpt is still capped at 2048 characters.
+- `sanitizeLogField` and the handler moved from `forgot.go`; the now-unused
+  `sortedKeys` helper is gone.
+- Tests: `server/api/crash_report_test.go` — 17 rule hits, safe normal logs
+  (stack trace, ANSI colours, `curl` without a pipe), 10 handler validation
+  cases, a log-leak assertion and the oversized-body path.
+
+Known limits:
+- No crash-report database table or admin UI exists, so "escape before
+  storing/rendering" has no target yet. A future store/view must use
+  `html/template` or `html.EscapeString`; this is recorded in DECISION-020 and
+  BACKLOG A10.
+- The scanner remains a filter for unambiguous shapes, not an HTML sanitizer.
+
+## 2026-12-08 - Skin pose, motion, news and crash-report safety COMPLETE (feat/launcher-gui-motion-and-confirmations)
+
+Status: the round is finished on this branch. `cmake --build build -j 4` is
+clean (`-Werror`) and `ctest --test-dir build` is 37/37 offscreen, including the
+new `log_safety_scanner` target (5 cases). The real window was driven with the
+mock backend: auth -> hub, settings overlay, dark/light crossfade captured
+mid-transition, the news overlay (today = time only, older = short date), and
+the crash dialog in all three states (empty, log shown, attack line rejected).
+
+Done:
+- `gui/SkinView`: `kRestYawDegrees = -15.0f`, `kProjectCenterX = 0.44`,
+  `kProjectCenterY = 0.60`; the nameplate is a billboard (`foreshorten = 1.0`,
+  squeeze/tilt removed, `plateTop` clamp); `restYawDegrees()` static getter.
+- `gui/LauncherWindow`: overlays are children of `centralWidget()` and the
+  title bar is raised after open; `fadeOverlayIn` 140 ms / `fadeOverlayOut`
+  120 ms with `m_overlayFadeToken`; `m_settingsOpen` logical state;
+  `showScreen` and `setThemeMode` snapshot crossfades (200/220 ms);
+  skin-editor close fades its snapshot over the hub.
+- News overlay rebuilt as widgets: `QScrollArea#newsScroll`,
+  `QWidget#newsList`, `QVBoxLayout`, `QLabel#newsEntryTitle/Date/Body`,
+  `QFrame#newsSeparator` (1 px, 80%, centred), card height from `sizeHint` +
+  96 lp chrome. `published_at` parsed; invalid date hides the date line.
+- Light hub: `scrim` alpha 64 (25%), `HubBackdrop` light vignette 36; overlay
+  veil stays 148. Verified in the real window.
+- `gui/AuthView`: `passwordScore` 0-4 (8 chars, uppercase, special, 12 chars),
+  `isAcceptablePassword` = 8 + uppercase + digit; 4 segments and three fixed
+  criteria labels; placeholder and error text updated.
+- `core/FriendlyError`: `kBadCredentials` = "Hibás a felhasználónév vagy a
+  jelszó.\nPróbáld újra."; `test_friendly_error` expectations updated.
+- Update check: `m_updateCheckLabel` state line, 30 s cooldown countdown on the
+  button, 20 s result timeout; `main.cpp` calls `setUpdateCheckAvailable(true)`
+  when a signing key exists.
+- Crash report: `core/LogSafetyScanner` + `test_log_safety_scanner`;
+  `CrashReportDialog` empty-report guard, log viewer toggle (no file picker,
+  "Még nincs napló ezen a gépen."), scan + automatic log uncheck, explicit
+  palette (`QDialog#crashDialog`). Theme QSS for `crashStatus`, `crashLogHint`,
+  `crashLogView`, `crashReportDisclosure`.
+- `tools/dev-backend/server.mjs`: `newsPayload()` sends `published_at` (today
+  and three days ago).
+- `launcher/CMakeLists.txt`: scanner sources in the launcher and window test
+  targets; new `log_safety_scanner` test.
+
+Tests:
+- `cmake --build build -j 4` clean; `ctest` 37/37 offscreen.
+- Live: 1600x950 dark hub, settings overlay, theme crossfade frame, news
+  overlay, crash dialog empty/log/attack. No manual check of the light hub
+  photo after the 25% scrim change (only the pixel check of the scrim value).
+
+Not done / known limits:
+- True hardware DPI/4K was not re-measured (only `QT_SCALE_FACTOR`).
+- The Go backend (`server/`) cannot be built here (no Go toolchain); the
+  server-side crash-report scan is a documented TODO (`docs/BACKLOG.md` A10).
+
+## 2026-12-08 - Global scale, skin fix and light-theme pass COMPLETE (feat/launcher-gui-motion-and-confirmations)
+
+Status: the round is finished on this branch. The code builds and
+`ctest --test-dir build` is 36/36 offscreen (`test_launcher_window` 34 cases,
+`test_launcher_gui` 20 cases). The real window was driven with the mock backend
+in both themes: hub layout, skin rotation/pitch/outer layer/nameplate, global
+scale at 150% and 200%, registration strength meter and ready button, news
+overlay and a maximized 1920x1080 client.
+
+Done:
+- `gui/SkinView`: `project()` now uses `kCameraDistance - point.z` (the old
+  `z + distance` inverted depth), camera 96, `focal = height * 2.4`, camera
+  line 0.575. The outer layer is 1.125× instead of additively inflated and
+  gets a 0.02 depth bias. Head rest pitch is -9°. Nameplate is anchored to the
+  rotated head, squeezes/tilts/shortens with yaw/pitch, has a square pixel
+  frame and a 2× nearest-neighbour Consolas label; the plate wraps the
+  upscaled text. `sizeHint` 280x430, uiScale clamp 0.55-2.1.
+- `gui/LauncherWindow`: hub grid margins 12 lp; skin stage 240x400 (also in
+  `applyTier`); play column added with a 3-column span and `AlignHCenter` so it
+  is centred; `topActions` holds the 36x36 theme toggle and the settings cog;
+  `QStatusBar` removed, `showStatus()` writes into `m_launchStatusLabel`.
+- Global UI scale: `uiScaleSlider` (100-200, step 5) + value label in the
+  Appearance card; `m_settings.uiScalePercent`, `applyUiScale()`/`applyTier()`,
+  `saveSettings()` on every change; `SettingsStore` persists `ui_scale_percent`.
+- Fullscreen edge: `WM_NCCALCSIZE` with `IsZoomed` adjusts the client rect to
+  the monitor `rcWork`; the maximized window measured a 1920x1080 client with
+  no offset.
+- News: `buildNewsOverlay()`/`showNewsOverlay()`; `QTextBrowser#newsBody`,
+  X/Esc close, resize repositions, 680x540 x uiScale; the rail teaser is only
+  the first item, cut on a word boundary with `…`.
+- `gui/Theme`: `themeToggleIcon()`, solid `settingsIcon()` and `eyeIcon()`
+  QPainter drawings on a 2× DPR canvas (no second `painter.scale`); shared QSS
+  for `#settingsButton`/`#themeToggleButton`/`#authThemeToggle`, the eye
+  button, `#newsOverlay`/`#newsCard`/`#newsCloseButton`, the ready
+  `#registerButton[ready="true"]` state and light `#titleBarLabel`.
+- Light tokens: `scrim` 186 (73%), `overlayVeil` 148 (58%), `glassPanel` 222;
+  dark glass 228. The light fallback backdrop is a new daylight pixel-art
+  landscape (`HubBackdrop`).
+- `gui/AuthView`: in-field eye button (30 lp text margin, 18 lp icon,
+  `m_eyeButtons` + `refreshChromeIcons()`), password fields the same width as
+  the username; `buildPasswordField()` used for login, register and repeat;
+  six-segment strength with the minimum 10 chars + uppercase + digit, then
+  optional 12/special/16; pop animation; blur/submit-only errors; `authNudge`;
+  ready button with ✓; auth footer theme toggle.
+- `gui/HubBackdrop`: light day palette (sky, sun, clouds, hills, grass, dirt).
+
+Tests:
+- `test_launcher_window` 34 cases, `test_launcher_gui` 20 cases, `ctest`
+  36/36 offscreen. Password expectations in the tests use 10-character values.
+- `cmake --build build -j 4` clean (`-Werror`).
+
+Not done / known limits:
+- True hardware DPI/4K was not re-measured; only the device pixel ratio on this
+  machine and the real 1920x1080 maximized client were checked.
+- The light backdrop still sits under the dev server's 72% scrim by design; the
+  art is visible but intentionally soft.
+- Go backend (`server/`) was not built: no Go toolchain here.
+- One logout -> register transition closed the running launcher once; it did
+  not reproduce on the next start, and no crash log/dump was written.
+
+## 2026-12-08 - Reduced motion and destructive confirmations COMPLETE (feat/launcher-gui-motion-and-confirmations)
+
+Status: the round is finished on this branch. The code builds, `test_launcher_window`
+is 34 cases and `ctest --test-dir build` is 36/36 offscreen. The real window was
+driven through UI Automation with the mock backend and captured at 1600x950
+(dark + light), 960x540, and at simulated 125%, 150% and 200% scaling
+(`QT_SCALE_FACTOR`), including the armed/unarmed modal and the two-step launcher
+deletion flow.
+
+Done:
+- `core/SystemMotion`: reads Windows' "Animation effects" switch
+  (`SPI_GETCLIENTAREAANIMATION`), true when unknown. Used only until the player
+  makes a choice.
+- `core/SettingsStore`: `reducedMotion` + `reducedMotionSet`; the
+  `reduced_motion` key is written only once a concrete choice exists.
+- `gui/SkinView::setReducedMotion()`: freezes the walk phase, drops inertia,
+  spin and the idle return, makes `advanceAnimation()` a no-op and
+  `needsTimer()` false. Manual drag still works.
+- `gui/SkinEditOverlay::setReducedMotion()` forwards to its preview.
+- `gui/LauncherWindow`: "Csökkentett mozgás" checkbox in Megjelenés,
+  `isReducedMotion()`/`setReducedMotion()`/`applyReducedMotion()` persists and
+  pushes into both previews; first start adopts the OS value.
+- `gui/ConfirmDialog`: in-window destructive modal (scrim inside the settings
+  overlay, `QEventLoop` based `ask()`). Guards: exact trimmed typed-text match,
+  3 s arm delay with a live countdown (the hint line stays so the card does not
+  shrink), Esc / outside-card cancel, Tab focus trap via an event filter.
+- `gui/LauncherWindow` destructive actions: "Profil törlése" removes local data
+  only (token, remembered username, cached skins, status) and says the account
+  stays on the server (DECISION-016). "Launcher törlése" is two steps (warning,
+  then typed `TÖRLÉS`) and removes `launcher.json`, `launcher.log`, `tokens/`
+  and `skins/` before quitting. Logout-while-launching now uses the same modal.
+- `gui/AuthView`: bottom-right settings gear with `settingsRequested`, so a
+  first-run/offline player can reach the backend URL and the offline switch
+  from the auth screen.
+- `gui/Theme`: QSS for the confirm dialog, `QPushButton[destructive="true"]`
+  (hover/pressed/disabled) and a full `QCheckBox` block (colour, 16 px bordered
+  indicator, checked = `accentFill`, focus border `accent`). The native dark
+  palette used to draw white label text on the light card.
+- Destructive buttons sit on their own right-aligned row in the Fiók and
+  Launcher cards so 960 px does not crowd them.
+
+Tests:
+- New: `authScreenReachesSettingsWithoutSession`,
+  `skinViewReducedMotionParksTheCharacter`,
+  `reducedMotionSettingIsPersistedAndApplied`,
+  `confirmDialogGuardsDestructiveAction`, `destructiveSettingsActionsExist`.
+- `cmake --build build -j 4` clean; `ctest` 36/36 offscreen.
+
+Not done / known limits:
+- True hardware DPI was not verified: that needs the Windows display scaling
+  changed and a 4K panel; only `QT_SCALE_FACTOR` simulation was possible.
+- The Go backend was not built or tested here (no Go toolchain). No
+  self-service account deletion exists, hence the local-only profile action.
+- Real drag & drop from Explorer is still unverified by hand.
+- Screenshots are evidence of layout, not of feel; the reduced-motion stop and
+  the modal timing should be spot-checked by the user.
+
+Next step if the task continues: keep the branch, do not start the next feature
+without a new request.
+
+---
+
+## 2026-12-08 - GUI polish pass COMPLETE (feat/launcher-gui-polish)
+
+Status: the polish pass is finished on this branch. The code builds, CTest is
+36/36 (offscreen, 29 of them in `test_launcher_window`), and every screen was
+launched and captured on real Windows at 1600x950, at the default 1177x576 and
+at 960x540, including the light theme. First half is commit `6ba8c2e`; the
+visual-review fixes below are the follow-up commit.
+
+Done in `6ba8c2e`:
+- `gui/TitleBar`: the three caption buttons are self-painted QPushButtons with
+  the five states, plus `TitleBar::windowButtonsRect()`.
+- `gui/LauncherWindow` `WM_NCHITTEST`: HTCLIENT over the button strip, the rest
+  of the bar HTCAPTION, borders keep their resize values.
+- `gui/Theme`: base `QPushButton` rule, one thin arrow-less scrollbar, theme
+  `overlayVeil`/`glassPanel` tokens, transparent `#hub`/`#launcherScreens`, and
+  `styleSheet(palette, uiScale)` with a damped scale.
+- `gui/LauncherWindow`: central `uiScale()` clamp(1.0 + 0.42*(s-1), 0.92, 1.45)
+  at a 1024x576 base, applied to the sheet (>= 0.04 change), the play button,
+  the 360x500 skin stage and the skin editor.
+- `gui/HubBackdrop::fallbackImage()`: an original painted blocky landscape.
+- `gui/SkinView`: vanilla 64x64 outer layer with alpha preserved and a depth
+  tie bias, pitch + yaw drag with damped spin-down, painted nametag, `.png`
+  drop emitting `skinDropped`.
+- `gui/SkinEditOverlay`: 3x preview, no horizontal scrollbar,
+  `openWithSkin()`/`loadSkinFile()` for the drop path, `setUiScale()`.
+
+Visual-review fixes (this commit):
+- `gui/AuthView`: the auth card no longer stretches to the tallest stacked
+  page. `refreshPageGeometry()` activates the visible page, measures its
+  layout, sets the stack minimum and gives the scroll area an explicit height
+  (`min(visibleHint, available - chrome)`), so the card grows with the window
+  instead of leaving filler space, and the registration form scrolls inside
+  the card. `setUiScale(qreal)` (0.85-1.5) is threaded through
+  `Theme::styleSheet`; a `StyleChange` event refits after the sheet is polished.
+- Auth password toggle: `👁` emoji (a colour font that ignored the theme) is
+  now the plain "Mutat"/"Elrejt" text in the `class="eye"` rule.
+- `gui/Theme`: the base button padding/min-height was stretching fixed-size
+  square buttons, leaving the settings gear and both overlay X buttons empty.
+  `#settingsButton`, `#settingsCloseButton` and `#skinEditCloseButton` reset
+  `padding`/`min-height` and set an appropriate glyph size.
+- Hub: the Java line is "Java 21 kész." with the full path in the tooltip
+  (design 4.2 keeps technical detail off the hub); the play-column hint/status/
+  Java labels take the full column width before wrapping, so the "Nincs játék
+  példány..." sentence is no longer clipped; `serverDetailLabel` does not wrap,
+  so "· local-dev" is visible; the nametag anchors on the head's top-face centre
+  with a real gap, so it never overlaps the head.
+- Settings overlay: `updateSettingsCardGeometry()` measures the content at the
+  real viewport width and sets the card/scroll height, removing the horizontal
+  scrollbar and the clipped RAM explanation; the admin card is inserted through
+  the real content member instead of `findChild<QScrollArea*>()`.
+- Skin editor: `updatePreviewSize()` now sizes the card explicitly (width
+  760 x scale clamped to the window; height = chrome + preview + below-content,
+  capped to the available height) because a centred card otherwise collapses
+  to `QScrollArea::sizeHint()` and the preview hangs out behind a scrollbar.
+  The preview gets only what is left after the real below-content height
+  (`contentBelowPreviewHeight()` walks the layout, including the empty slot
+  row's spacing, plus 8 px slack). No scrollbar at 1600x950, 1177x576 or
+  960x540; the card and X render in both themes.
+- `ui/SkinPreviewWidget`: the avatar label stays hidden until a pixmap arrives
+  (an empty 64x64 block was dead space) and the upload button is inline.
+
+Tests:
+- `test_launcher_window` now has 29 cases; new: `authCardFitsTheVisibleForm`,
+  `skinEditorFitsTheCardAroundThePreview` (preview inside the card, no
+  vertical scrollbar at 1600x950, shrinks at 960x540) and
+  `skinEditorAcceptsPngDropLikeTheHub` (editor drop, rejected non-PNG, and the
+  hub `skinDropped` -> editor forwarding).
+- `ctest --test-dir build` = 36/36.
+
+Not done / known limits:
+- A real OS-level drag & drop (from Explorer) was not performed by hand; the
+  handler and forwarding paths are covered by tests.
+- 125-200% DPI, 4K, reduced motion and the 7.3.4 destructive modals remain.
+- The Go backend cannot be built or tested locally (no toolchain).
+
+
+## 2026-12-08 - Hub + skins + launch states complete (feat/launcher-gui-foundation)
+
+Status: the hub is data-driven and the skin surface is finished; the GUI work
+in `docs/LAUNCHER_GUI_PLAN.md` is closed apart from the two features that have
+no honest data source.
+
+What exists now:
+- Package A: config fetch/apply (`gui/ServerConfig`), `gui/HubBackdrop`
+  (cover fill, blur, scrim floor, vignette), banner image with tier heights,
+  multi-server selector with persisted `serverId`, four links plus overflow,
+  validated accent override, server play label, `min_launcher_version` gate,
+  settings server card.
+- Package B: `gui/SkinView` per-face vanilla UV texturing (64x64 and legacy
+  64x32, mirrored left limbs), hover hairline, 0.35 deg/lp drag, click-vs-drag,
+  3 s idle + 1.2 s smoothstep return; `gui/SkinEditOverlay` and
+  `core/SkinSlotStore` (five content-addressed slots); `SkinClient::setActiveSkin`;
+  offline switch; the 8.4 phase machine with a 2 lp indeterminate bar.
+- Launch correctness: the task survives a successful start (a destroyed
+  `QProcess` kills its child), `gameStopped()` returns the button to idle, and
+  `detachRunningProcess()` lets the launcher exit without stopping the game.
+- Privacy: the crash dialog enumerates host name, OS, message and the appended
+  launch log, and the log can be left out (7.3.4).
+- Suites: `launcher_gui` 19, `launcher_window` 23, `skin_slots` 5; 36 CTest
+  targets all green.
+
+Known gaps:
+- `GET /api/v1/news` is a stub and there is no server-status endpoint; both rail
+  cards stay neutral. Reduced motion is not implemented (Qt 6.6 has no portable
+  preference). The destructive-action modals of 7.3.4 are not built yet.
+- Go tests for the sanitizer changes could not run locally (no Go toolchain).
+
+Decision state: unchanged; Q6-Q10 remain open and non-blocking.
+
+Next step: the 7.3.4 destructive modals (profile deletion, launcher deletion)
+or a real news/status data source, whichever the owner prioritises.
+
+## 2026-12-08 - New shell, hub and settings overlay (superseded)
+
+Status: the window is replaced. `gui/LauncherWindow` is the product shell:
+`AuthView` as the only entry screen, the hub composition (7.2), settings as an
+overlay (7.3) and a custom 32 lp title bar on a frameless window that keeps the
+native resize frame. `MainWindow`, `test_main_window`, `test_launcher_play`,
+`test_launcher_shell`, `launcher.qss` and `resources.qrc` are gone. Everything
+uses the token stylesheet; the old accent is no longer in the tree.
+
+What exists now:
+- `gui/LauncherWindow`: auth, hub, overlay, launch pipeline, session restore,
+  `/account/me` profile (display name + admin), RAM setting, crash report,
+  news, theme, geometry persistence.
+- `gui/TitleBar`: 32 lp bar, 44x32 buttons, drag, double-click maximize.
+- Native frame: `WM_NCCALCSIZE`, `WM_NCHITTEST`, `WM_GETMINMAXINFO` under
+  `Q_OS_WIN`; other platforms fall back to plain Qt behaviour.
+- `registerWithProfile` on the auth client and session manager.
+- Suites: `launcher_gui` (15 cases) and `launcher_window` (10 cases).
+
+Known gaps:
+- The hub character is a QPainter projection (`gui/SkinView`), not a GL scene;
+  it rotates, walks and reads colours from the skin, but it does not map the
+  texture per face.
+- `GET /api/v1/launcher/config` is not consumed by the window yet; banner,
+  server list and theme still come from local instances and the backend URL.
+- Offline mode has no UI switch; it is honoured from the settings file only.
+
+Decision state: Q1-Q5 answered in DECISION-014; the frameless route B and the
+lazy admin card are recorded in DECISION-015. Q6-Q10 remain open and do not
+block the current work (alpha checkbox, skin-click panel, Enter-to-play, where
+news/crash reporting live, server-versus-instance identity).
+
+Next step: compose the hub (7.2) from the existing instance list and launch
+pipeline, move settings into the overlay of 7.3, apply the token stylesheet,
+then delete the old pages and their page-shaped tests. The native frameless
+title bar (5.2) and the 3D skin viewer (7.2.4) follow.
+
+## 2026-12-07 - Launcher GUI design specification + visual mockup (docs/launcher-gui-design)
+
+Status: DESIGN COMPLETE, IMPLEMENTATION NOT STARTED. Nothing in the launcher or
+the backend was changed. The deliverable is a written specification plus a
+browser mockup; ten questions (Q1-Q10) need the owner's answers before code work
+begins.
+
+What exists now:
+- `docs/LAUNCHER_GUI_DESIGN.md`, 1564 lines. Chapters: how to read the document
+  (marks for VEGLEGES / FELULIRVA / NYITOTT / ELTERES), the problem, a
+  conversation-versus-repository comparison table, a chronological decision log
+  D1-D44, principles, window handling (custom frame, DPI, multi-monitor, saved
+  geometry), design tokens for both themes with measured contrast ratios, the
+  three screens (auth, hub, settings overlay), the interaction state machine
+  (8 states including "pressed then dragged out"), the component inventory,
+  responsiveness tiers, the server configuration data model, repo-specific
+  implementation notes, Q1-Q10, an acceptance checklist and sources.
+- `docs/mockups/launcher-gui-mockup.html`, a standalone HTML mockup with the dark
+  and light themes, the auth and register views, the hub, the compact tier, the
+  loading state of the play button, the password strength meter and
+  drag-to-rotate skin. Deep links: `?view=auth`, `?view=register`,
+  `?theme=light`, `?compact=1`, `?state=loading`, plus `?tall=1` for reviewing
+  the full register form. It is design reference only and must never be shipped
+  inside the launcher.
+
+Rendering check (not a substitute for the real Qt build): the mockup was
+rendered with headless Chrome at 1400x900 in five configurations (hub, auth,
+register, compact tier, light theme) and inspected. Background, corner
+placement, the 44x32 window buttons, the play button states, the password meter
+and the compact tier all render as specified. The register form is taller than
+the 16:9 window, so it scrolls inside its card - that is the specified
+behaviour (7.1), not a defect.
+
+Key numbers fixed by the specification:
+- Window: 32 lp title bar, 44x32 lp window buttons, 480x300 lp minimum, first
+  open 1024x576 lp on the monitor under the cursor, saved geometry restored with
+  at least 160x48 lp still visible.
+- Dark theme accent: fill `#276B4C` (white text 6.4:1), accent text `#63BD92`
+  (8.0:1). The current QSS accent `#3F8F6E` gives 3.9:1 with white text, below
+  WCAG AA, and is replaced for that reason.
+- Play button: 280x56 lp regular, 200x48 lp compact, 320x60 lp wide; server
+  configurable label, colours and (later) animated texture.
+
+Differences from the repository that the answers must resolve:
+- The conversation said "Go 6.6.3"; the launcher is C++/Qt 6.6.3 and Go is the
+  backend language. Q1.
+- Registration demands full name and e-mail; `registerRequest` and the
+  `accounts` table have neither. Q2.
+- Where the server list and theme come from is undefined. Q3.
+- Username rules differ: web 3-16 `[A-Za-z0-9_]`, backend 3-32 `[A-Za-z0-9_-]`.
+  Q4.
+
+Next step: get answers to Q1-Q10, then create an implementation branch and start
+with the window shell (custom frame + title bar) and the token set, since every
+screen depends on both.
+
 ## 2026-12-07 - CI green again: launcher workflow on Option A (fix/ci-launcher-option-a)
 
 Status: GREEN. Measured on GitHub: the launcher build passes on the hosted
@@ -1689,3 +2269,25 @@ Known limits:
 - Headless worker startup (`opencode run --model freecode/free`) still fails on this machine with `Database is not empty and has no session table`. Workers therefore start in a separate interactive `freecode` window. The opencode.db was not touched.
 
 Next step: none for this task. If headless workers are wanted later, that is a separate task and should first determine whether the opencode database is corrupt or on an older schema.
+
+## 2026-12-08 - Local development backend for the launcher (feat/launcher-gui-foundation)
+
+Status: GREEN for the launcher GUI flow; the mock was verified live and the running launcher uses it.
+
+- Added `tools/dev-backend/server.mjs` and `tools/dev-backend/README.md`: a Node
+  built-ins-only mock of the launcher HTTP contract, bound to `127.0.0.1:8787`.
+- Implements register/login/refresh/logout/logout-all, account/me,
+  launcher/config, news, capabilities, updates/manifest, crash-reports, and the
+  skin-files family (multipart PNG upload, avatar, active, delete).
+- Seeds `teszt` / `Teszt1234`; state is in-memory by design.
+- On this machine `launcher.json` now points at `http://127.0.0.1:8787`. That file
+  lives outside git. No C++ change and no credential bypass were added.
+- Verified live: login 200 with tokens, account/me 200, config 200, news 200,
+  refresh rotates both tokens, wrong password 401, 64x64 PNG multipart upload
+  201, avatar 200, active 200, logout 200. The running launcher fetched the
+  config and rendered the login card with the server accent.
+- Checks: `node --check tools/dev-backend/server.mjs`; the endpoint smoke tests
+  above; the existing CTest suite is unchanged.
+- Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
+  opaque unsigned tokens, loopback only, state lost on restart.
+- Branch: feat/launcher-gui-foundation.

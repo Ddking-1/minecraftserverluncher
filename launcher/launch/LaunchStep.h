@@ -27,6 +27,11 @@ public:
     // Called by LaunchTask when the step has finished and the launch ended.
     virtual void finalize() {}
 
+    // Called when the launcher is about to exit while this step still owns a
+    // running child process. The default does nothing; a step that started a
+    // process must release it so quitting the launcher does not kill the game.
+    virtual void detach() {}
+
 signals:
     // Append a line to the launch log.
     void logLine(const QString &line);
@@ -34,6 +39,9 @@ signals:
     void readyForLaunch();
     // Emitted when the step failed; the launch is aborted.
     void failed(const QString &reason);
+    // Emitted when a process this step started ended on its own (the player
+    // quit the game). A crash or a failed start reports through failed().
+    void gameStopped();
 
 protected:
     LaunchTask *m_parent;

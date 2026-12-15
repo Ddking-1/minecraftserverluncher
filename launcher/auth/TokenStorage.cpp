@@ -121,7 +121,15 @@ bool TokenStorage::save(const AuthSession &session) const
         return false;
     if (file.write(data) != data.size())
         return false;
-    return file.commit();
+    if (!file.commit())
+        return false;
+    // Owner-only permissions. With DPAPI the blob is already bound to this
+    // Windows user, but the plaintext fallback is a refresh token in a JSON
+    // file: on a multi-user machine or a shared data directory any account
+    // could otherwise read and replay it. Windows inherits the profile ACL;
+    // other platforms honour the mode.
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return true;
 }
 
 bool TokenStorage::load(const QString &username, AuthSession &out) const

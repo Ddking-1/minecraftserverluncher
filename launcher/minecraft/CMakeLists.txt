@@ -7,6 +7,14 @@ add_library(launcher_minecraft STATIC
     MinecraftInstance.cpp
     PackProfile.h
     PackProfile.cpp
+    VersionManifestBuilder.h
+    VersionManifestBuilder.cpp
+    InstanceProvisioner.h
+    InstanceProvisioner.cpp
+    JarFingerprint.h
+    JarFingerprint.cpp
+    IntegritySnapshot.h
+    IntegritySnapshot.cpp
     # Classpath construction for the launch command line (GamePaths is the
     # single implementation; it refuses jars outside the library dir).
     ../core/GamePaths.h
@@ -34,6 +42,8 @@ add_library(launcher_minecraft STATIC
     ../launch/java/JavaInstall.h
     ../launch/java/JavaVersion.h
     ../launch/java/JavaVersion.cpp
+    ../launch/java/JavaProvisioner.h
+    ../launch/java/JavaProvisioner.cpp
 )
 target_include_directories(launcher_minecraft PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # ExtractNatives.cpp uses Qt's private QZipReader (Qt 6.6 has no public zip

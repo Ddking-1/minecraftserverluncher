@@ -29,6 +29,25 @@ void SessionManager::login(const QString &username, const QString &password,
                     });
 }
 
+void SessionManager::registerWithProfile(const QString &username, const QString &password,
+                                         const QString &displayName, const QString &email,
+                                         const QString &deviceId, const QString &deviceName,
+                                         Callback cb)
+{
+    m_client->registerWithProfile(username, password, displayName, email, deviceId, deviceName,
+                                  [this, username, cb](const AuthResult &res) {
+                                      if (!res.success) {
+                                          if (cb)
+                                              cb(false, res.error);
+                                          return;
+                                      }
+                                      applyTokens(username, QString(), res.accessToken,
+                                                  res.refreshToken, res.expiresIn);
+                                      if (cb)
+                                          cb(true, QString());
+                                  });
+}
+
 void SessionManager::registerAccount(const QString &username, const QString &password,
                                      const QString &deviceId, const QString &deviceName,
                                      Callback cb)

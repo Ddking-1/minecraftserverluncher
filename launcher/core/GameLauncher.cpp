@@ -8,8 +8,6 @@
 #include <QProcess>
 
 namespace {
-const char *const kTokenEnv = "MCSERVER_SESSION_TOKEN";
-
 // Reject JVM/game arguments that could be used for injection: embedded
 // newlines/NULs or dangerous agent/error-hook switches.
 bool isSafeArg(const QString &arg)
@@ -34,7 +32,7 @@ bool isSafeArg(const QString &arg)
 } // namespace
 
 GameLauncher::GameLauncher(QObject *parent)
-    : QObject(parent), m_sessionTokenEnvName(QLatin1String(kTokenEnv))
+    : QObject(parent)
 {
 }
 
@@ -61,10 +59,9 @@ QStringList GameLauncher::preparedArguments(const LaunchRequest &req) const
 
 QProcessEnvironment GameLauncher::preparedEnvironment(const LaunchRequest &req) const
 {
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    if (!req.sessionToken.isEmpty())
-        env.insert(m_sessionTokenEnvName, req.sessionToken);
-    return env;
+    Q_UNUSED(req);
+    // Deliberately minimal: no credential is passed through the environment.
+    return QProcessEnvironment::systemEnvironment();
 }
 
 bool GameLauncher::start(const LaunchRequest &req)

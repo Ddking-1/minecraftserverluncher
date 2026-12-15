@@ -41,6 +41,13 @@ The server reads all configuration from environment variables. No secrets are ha
 | `AUTH_UPDATE_MANDATORY` | Set to `1` to force clients to update before launching. Default off. |
 | `AUTH_UPDATE_SIGNING_KEY` | HMAC-SHA256 signing key for the update manifest. **Must be a strong random value.** Never commit it. |
 
+### Optional (instance descriptors)
+
+| Variable | Description |
+| --- | --- |
+| `AUTH_INSTANCE_CONFIG_DIR` | Directory holding one signed instance descriptor per server (`<id>.json`). Empty disables `GET /api/v1/launcher/servers/{id}/instance` (503). |
+| `AUTH_INSTANCE_SIGNING_KEY` | HMAC-SHA256 key that signs the instance descriptor. **Separate key from `AUTH_UPDATE_SIGNING_KEY`**, so a leaked key cannot authorise the other document type. Setting the directory without this key is a startup error. |
+
 ### Sample `.env`
 
 ```sh
@@ -65,6 +72,11 @@ AUTH_PTERO_SCRIPT=/opt/freebuff/scripts/ptero_control.py
 
 # Update manifest signing key (generate once, keep secret).
 AUTH_UPDATE_SIGNING_KEY="SpQr5tY6wM3zX9vAbC1dEfG4hJ7kLnO0pQrS2uV5wX8yZ1bN3mO6cA9dE2fG4hJ7"
+
+# Signed per-server instance descriptors (optional). Use a key independent of
+# the update key; both must be set together or not at all.
+AUTH_INSTANCE_CONFIG_DIR=/var/lib/freebuff/instances
+AUTH_INSTANCE_SIGNING_KEY="L4mQ8pR2sT6uV0wX1yZ3aB5cD7eF9gH2iJ4kL6mN8oP0qR1sT3uV5wX7yZ9aB1cD3eF5g"
 ```
 
 ---

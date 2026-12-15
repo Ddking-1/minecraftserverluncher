@@ -31,6 +31,9 @@ public:
 
     // Create a new account. The backend issues a session on success, so a
     // freshly registered player is already logged in.
+    void registerWithProfile(const QString &username, const QString &password,
+                             const QString &displayName, const QString &email,
+                             const QString &deviceId, const QString &deviceName, Callback cb);
     void registerAccount(const QString &username, const QString &password,
                          const QString &deviceId, const QString &deviceName, Callback cb);
 
