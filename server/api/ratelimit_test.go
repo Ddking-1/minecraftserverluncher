@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -105,5 +106,54 @@ func TestRateLimiterGCLeak(t *testing.T) {
 	// Use enough keys and time to trigger potential cleanup backlog.
 	for i := 0; i < 50; i++ {
 		l.Allow(string(rune('a' + i)))
+	}
+}
+
+func serveRateLimitedRoute(t *testing.T, h http.Handler, method, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRateLimitRouteCoverage(t *testing.T) {
+	routes := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"login", http.MethodPost, "/api/v1/auth/login"},
+		{"register", http.MethodPost, "/api/v1/auth/register"},
+		{"skin_put", http.MethodPut, "/api/v1/skins/default"},
+		{"skin_upload", http.MethodPost, "/api/v1/skins/upload/default"},
+		{"skin_file_upload", http.MethodPost, "/api/v1/skin-files"},
+		{"integrity_report", http.MethodPost, "/api/v1/integrity/report"},
+		{"admin_tripwires", http.MethodGet, "/api/admin/tripwires"},
+	}
+
+	for _, route := range routes {
+		t.Run(route.name, func(t *testing.T) {
+			srv := newTestServer(t)
+			defer srv.Close()
+
+			srv.limiter.Stop()
+			srv.limiter = NewRateLimiter(Config{RequestsPerMinute: 1})
+			h := srv.Handler()
+
+			first := serveRateLimitedRoute(t, h, route.method, route.path)
+			if first.Code == http.StatusTooManyRequests {
+				t.Fatalf("first request was limited: got %d", first.Code)
+			}
+
+			second := serveRateLimitedRoute(t, h, route.method, route.path)
+			if second.Code != http.StatusTooManyRequests {
+				t.Fatalf("second request = %d, want 429", second.Code)
+			}
+			if got := second.Header().Get("Retry-After"); got == "" {
+				t.Fatal("429 response is missing Retry-After")
+			}
+		})
 	}
 }

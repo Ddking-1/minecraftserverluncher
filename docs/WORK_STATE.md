@@ -1,3 +1,15 @@
+## 2026-12-15 - Rate-limit route coverage (test/route-rate-limit-coverage)
+
+Status: A7 lefedve, csak tesztekkel; termékkód nem változott. A
+`server/api/ratelimit_test.go` `TestRateLimitRouteCoverage` tesztje a valódi
+`Handler()`-en keresztül hajtja a login, register, skin PUT, skin upload,
+skin-files upload, integrity report és admin tripwires útvonalakat,
+altesztenként friss egységnyi limiterrel: az első kérés átjut a limiteren, a
+második 429-et és `Retry-After` fejlécet ad. Az admin útvonal a szándékos 404
+kaput adja (nincs beállított admin token), ami szintén a limiter mögött van.
+Ellenőrzés: `go -C server test -count=1 ./api -run 'RateLimit'` -> ok.
+Következő tétel: A8 (CSRF dokumentálás).
+
 ## 2026-12-15 - Skin route traversal tests (fix/skin-route-traversal)
 
 Status: A6 lefedve, csak tesztekkel; termékkód nem változott. A

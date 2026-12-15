@@ -20,6 +20,16 @@ hitelesített olvasó végpontok elutasítják a szintetikus érvénytelen ID-ka
 ID-ra. Ellenőrzés: `go -C server test -count=1 ./api -run '^TestSkinFile'` -> ok.
 Következő tétel: A7 (rate-limit lefedettség).
 
+**Frissítés 2026-12-15 (`test/route-rate-limit-coverage`):** az A7 backlog-tétel
+lefedve, csak tesztekkel, termékkód változtatása nélkül. A
+`server/api/ratelimit_test.go` `TestRateLimitRouteCoverage` tesztje a valódi
+`Handler()`-en keresztül hajtja a login, register, skin PUT, skin upload,
+skin-files upload, integrity report és admin tripwires útvonalakat, altesztenként
+friss, egységnyi limiterrel: az első kérés átjut a limiteren, a második 429-et és
+`Retry-After` fejlécet ad. Az admin útvonal a szándékos 404 kaput adja (nincs
+beállított admin token), ami szintén a limiter mögött van. Ellenőrzés:
+`go -C server test -count=1 ./api -run 'RateLimit'` -> ok. Következő tétel: A8.
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

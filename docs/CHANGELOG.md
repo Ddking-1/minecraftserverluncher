@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Rate-limit route coverage (2026-12-15, branch `test/route-rate-limit-coverage`)
+
+- `server/api/ratelimit_test.go`: `TestRateLimitRouteCoverage` a valódi
+  `Handler()`-en keresztül igazolja, hogy a login, register, skin PUT, skin
+  upload, skin-files upload, integrity report és admin tripwires útvonalak a
+  közös limiter mögött vannak (első kérés átjut, második 429 + `Retry-After`).
+  Termékkód nem változott; A7 lefedve, következő tétel az A8.
+
 ### Skin route traversal tests (2026-12-15, branch `fix/skin-route-traversal`)
 
 - `server/api/skin_files_route_test.go`: route-tesztek igazolják, hogy a

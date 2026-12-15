@@ -52,6 +52,16 @@ A6. Skin file route: add explicit traversal test + ensure 404 (not 500) on
     A7 is next.
 A7. Rate-limit verification: confirm login + register + upload + tripwire
     endpoints are all covered; add missing ones.
+    **DONE (2026-12-15, `test/route-rate-limit-coverage`):** covered by route
+    tests only, no product code changed. `server/api/ratelimit_test.go`
+    (`TestRateLimitRouteCoverage`) drives login, register, skin PUT, skin upload,
+    skin-file upload, integrity report and admin tripwires through the real
+    `Handler()` with a fresh single-unit limiter per subtest: the first request
+    passes the limiter, the second returns 429 with `Retry-After`. The admin
+    route answers the deliberate 404 gate (no admin token configured), which is
+    still past the limiter. Verified with
+    `go -C server test -count=1 ./api -run 'RateLimit'` -> ok.
+    A8 is next.
 A8. CSRF: admin web UI uses bearer/token in headers (not cookies) → no CSRF
     needed, but document it. Add SameSite/secure notes for any future cookies.
 A9. Secret hygiene: ensure `.env`/`.dev.vars`/secret files are gitignored;

@@ -1,5 +1,15 @@
 # PROGRESS
 
+## 2026-12-15 - Rate-limit route coverage (test/route-rate-limit-coverage)
+
+- A7 lefedve, csak tesztekkel; termékkód nem változott.
+- `server/api/ratelimit_test.go` `TestRateLimitRouteCoverage`: login, register,
+  skin PUT, skin upload, skin-files upload, integrity report és admin tripwires
+  a valódi `Handler()`-en át, altesztenként friss egységnyi limiterrel; az első
+  kérés átjut, a második 429 + `Retry-After`.
+- `go -C server test -count=1 ./api -run 'RateLimit'` -> ok.
+- Következő: A8 (CSRF dokumentálás).
+
 ## 2026-12-15 - Skin route traversal tests (fix/skin-route-traversal)
 
 - A6 lefedve, csak tesztekkel; termékkód nem változott.
