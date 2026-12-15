@@ -1,3 +1,12 @@
+## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
+
+Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full
+launcher suite is green (`ctest --test-dir build` -> 40/40 passed). The
+remediation table lives in `docs/audit-slices/java-provisioning-audit.md`.
+Worker CLIs: `agy` is disabled until 2026-12-22 (quota exhausted); the TTY-only
+CLIs run through `tools/cli-pty/run-cli-pty.py` (hidden ConPTY). `freecode`
+produced the working patch, `free-pi-cli` replayed a stale session twice.
+
 ## 2026-12-15 - Java auto-provisioning + worker-CLI protocol (feat/instance-provisioning)
 
 Status: documentation updated for phase 5 (`JavaProvisioner`) and the revised

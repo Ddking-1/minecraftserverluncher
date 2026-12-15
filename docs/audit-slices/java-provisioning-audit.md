@@ -16,6 +16,24 @@ Audit scope:
 - Test: `ctest --test-dir build-audit -R java_provisioning --output-on-failure` — **NOT RUN / BLOCKED** by the `test_java_provisioning` build failure.
 - Note: `cmake --build build-audit --target launcher_minecraft` **PASSED** (confirming `JavaProvisioner.cpp` compiles when `Qt6::CorePrivate` is linked).
 
+## Remediation Status (2026-12-15)
+
+All ten findings are fixed on `feat/instance-provisioning` and verified by the
+full launcher suite (`ctest --test-dir build` → 40/40 passed).
+
+| Finding | Status | Fix |
+|---|---|---|
+| `JP-01` | Fixed | `cancel()` and `~JavaProvisioner()` null the reply before aborting; `finished` handlers match the reply pointer and a generation counter. |
+| `JP-02` | Fixed | The probe runs inside `runtime-staging` before `runtime/` is touched; a `runtime-backup` swap restores the previous runtime on any failure. |
+| `JP-03` | Fixed | `setTransferTimeout`, streaming `readyRead` writes into a `QFile`, limits enforced while downloading. |
+| `JP-04` | Fixed | `Qt6::CorePrivate` linked for `test_java_provisioning`. |
+| `JP-05` | Fixed | Symlink entries rejected, short `fileData()` reads fail, POSIX executable bit set. |
+| `JP-06` | Fixed | `https`-only `package.link`, `QJsonParseError`, non-negative size, URL-encoded query values. |
+| `JP-07` | Fixed | `isProvisioned` validates `javaExe` with `PathGuards::pathInside` and compares architecture/imageType; `writeRecord` propagates write errors. |
+| `JP-08` | Fixed | `probeRuntime` rejects a directory, uses `QProcess::nullDevice()` for stdin, checks the exit code and one bounded wait. |
+| `JP-09` | Fixed | Zip-slip test asserts the failure, plus coverage for cancel, rollback, limits and the provisioning record. |
+| `JP-10` | Fixed | `metadataUrl` uses the host OS instead of a hardcoded `windows`. |
+
 ## Summary by Severity
 
 | Severity | Count | Findings |

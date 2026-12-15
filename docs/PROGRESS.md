@@ -1,5 +1,15 @@
 # PROGRESS
 
+## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
+
+- All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in
+  `docs/audit-slices/java-provisioning-audit.md`.
+- Full launcher suite green: `ctest --test-dir build` -> 40/40 passed.
+- Worker CLIs: `agy` disabled (quota exhausted until 2026-12-22); `free-pi-cli`,
+  `freecode` and `freebuff` driven through the hidden ConPTY driver
+  `tools/cli-pty/run-cli-pty.py`. `freecode` produced the working patch;
+  `free-pi-cli` replayed a stale session twice and changed nothing.
+
 ## 2026-12-15 - Java auto-provisioning + worker-CLI protocol (feat/instance-provisioning)
 
 - Worker-CLI protocol (`AGENTS.md`): re-enabled Antigravity (`agy -p ...
