@@ -1,3 +1,19 @@
+## 2026-12-15 - Secret hygiene partial (chore/secret-hygiene)
+
+Status: A9 részben lefedve, NEM kész; termékkód nem változott. Az ignore-fél
+igazolt: a `git check-ignore` elfogadja a gyökér és a `server/` `.env`,
+`.dev.vars` és `runner.env` fájljait, a `git ls-files` pedig egyiket sem találja
+követettként. A history-scan nem teljes: a Gitleaks v8.24.3 helyi, redaktált
+`git --all` futása 305 commitot vizsgált és 14 találatot adott 3 commitban
+(4 generic-api-key, 1 curl-auth-header, 9 jwt); hamis pozitív és valódi
+hitelesítő adat között a különbség nincs igazolva, és history-rewrite nincs
+engedélyezve. Ellenőrzés: `git diff --check` -> ok.
+
+Nyitott (tulajdonosi feladat): a 14 találat átnézése, és minden valódi
+hitelesítő adat rutin rotációja/visszavonása. Az érintett fájlok és értékek
+szándékosan nem szerepelnek itt. Következő független tétel: B1; az A11 valódi
+kliens/szerver E2E továbbra is külön nyitott.
+
 ## 2026-12-15 - Admin CSRF boundary docs (docs/admin-csrf-boundary)
 
 Status: A8 lefedve, csak dokumentációval; termékkód nem változott. A

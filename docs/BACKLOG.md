@@ -76,6 +76,17 @@ A8. CSRF: admin web UI uses bearer/token in headers (not cookies) → no CSRF
     A9 is next.
 A9. Secret hygiene: ensure `.env`/`.dev.vars`/secret files are gitignored;
     verify no secrets in repo history (scan).
+    **PARTIAL 2026-12-15 (`chore/secret-hygiene`), NOT DONE:** the ignore half
+    is verified — `git check-ignore` accepts the root and `server/` `.env`,
+    `.dev.vars` and `runner.env`, and `git ls-files` finds none of them tracked.
+    The history scan is incomplete: Gitleaks v8.24.3, run locally and redacted,
+    `git --all` covered 305 commits and reported 14 matches across 3 commits
+    (4 generic-api-key, 1 curl-auth-header, 9 jwt). Whether those are false
+    positives or real credentials is NOT confirmed, and no history rewrite is
+    authorized. Remaining owner task: review the 14 matches and rotate/revoke
+    any real credential as routine hygiene. Matched files and values are
+    deliberately not reproduced here. Next independent item: B1; A11 real
+    client/server E2E stays separately outstanding.
 A10. Server-side crash-report validation — **DONE (2026-12-09)**:
     `server/api/crash_report.go` repeats the launcher's scanner rules on the
     incoming `logs` string (shell commands, OSC 52 / screen-clear escapes,

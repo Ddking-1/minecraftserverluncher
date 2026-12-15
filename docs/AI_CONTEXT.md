@@ -12,6 +12,19 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Frissítés 2026-12-15 (`chore/secret-hygiene`):** az A9 backlog-tétel
+**részben** lefedve, NEM kész; termékkód nem változott. Az ignore-fél igazolva:
+a `git check-ignore` elfogadja a gyökér és a `server/` `.env`, `.dev.vars` és
+`runner.env` fájljait, a `git ls-files` pedig egyiket sem találja követettként.
+A history-scan nem teljes: a Gitleaks v8.24.3 helyi, redaktált `git --all`
+futása 305 commitot vizsgált és 14 találatot adott 3 commitban (4
+generic-api-key, 1 curl-auth-header, 9 jwt). Hogy ezek hamis pozitívok vagy
+valódi hitelesítő adatok, NEM igazolt, és history-rewrite nincs engedélyezve.
+Maradó tulajdonosi feladat: a 14 találat átnézése és a valódi hitelesítő adatok
+rutin rotációja/visszavonása. Az érintett fájlok és értékek szándékosan nem
+szerepelnek a dokumentációban. Ellenőrzés: `git diff --check` -> ok. Következő
+független tétel: B1; az A11 valódi kliens/szerver E2E továbbra is külön nyitott.
+
 **Frissítés 2026-12-15 (`fix/skin-route-traversal`):** az A6 backlog-tétel
 lefedve, csak tesztekkel, termékkód változtatása nélkül. A
 `server/api/skin_files_route_test.go` route-tesztjei igazolják, hogy a
