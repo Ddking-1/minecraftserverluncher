@@ -16,7 +16,10 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QtGlobal>
+
+#include <cmath>
 
 // Qt 6.6 exposes no public zip reader and the project must not grow a zip
 // dependency for this. The include stays in this .cpp so no other translation
@@ -53,12 +56,18 @@ bool isHexSha256(const QString &value)
     return true;
 }
 
+bool isHttpsUrl(const QUrl &url)
+{
+    return url.isValid() && !url.isRelative()
+           && url.scheme() == QLatin1String("https") && !url.host().isEmpty();
+}
+
 bool isSafeUrl(const QUrl &url)
 {
-    if (!url.isValid())
-        return false;
-    if (url.scheme() == QLatin1String("https"))
+    if (isHttpsUrl(url))
         return true;
+    if (!url.isValid() || url.isRelative())
+        return false;
     const QString host = url.host();
     const bool loopback = host == QLatin1String("127.0.0.1")
                           || host == QLatin1String("localhost")
@@ -90,33 +99,50 @@ QString locateJavaHome(const QString &stagingDir)
     return QString();
 }
 
-QString readProvisionedExecutable(const QString &instanceRoot, int javaMajor)
+QString readProvisionedExecutable(const QString &instanceRoot, int javaMajor,
+                                  const QString &architecture, const QString &imageType)
 {
-    if (instanceRoot.isEmpty() || javaMajor <= 0)
+    if (instanceRoot.isEmpty() || javaMajor <= 0 || architecture.isEmpty()
+        || imageType.isEmpty())
         return QString();
 
-    QFile record(QDir(instanceRoot).filePath(QStringLiteral("runtime.json")));
+    const QString root = QDir::cleanPath(instanceRoot);
+    QFile record(QDir(root).filePath(QStringLiteral("runtime.json")));
     if (!record.open(QIODevice::ReadOnly))
         return QString();
     const QByteArray raw = record.read(kRecordLimit + 1);
     if (raw.size() > kRecordLimit)
         return QString();
 
-    const QJsonDocument doc = QJsonDocument::fromJson(raw);
-    if (!doc.isObject())
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
         return QString();
     const QJsonObject object = doc.object();
     if (object.value(QStringLiteral("javaMajor")).toInt() != javaMajor)
+        return QString();
+    if (object.value(QStringLiteral("architecture")).toString() != architecture
+        || object.value(QStringLiteral("imageType")).toString() != imageType)
         return QString();
 
     const QString javaExe = object.value(QStringLiteral("javaExe")).toString();
     if (!PathGuards::isSafeRelativePath(javaExe))
         return QString();
 
-    const QString resolved = QDir::cleanPath(QDir(instanceRoot).filePath(javaExe));
-    const QString runtimeDir = QDir::cleanPath(JavaProvisioner::runtimeRoot(instanceRoot));
+    const QString resolved = QDir::cleanPath(QDir(root).filePath(javaExe));
+    if (!PathGuards::pathInside(root, resolved))
+        return QString();
+    const QString runtimeDir = QDir::cleanPath(JavaProvisioner::runtimeRoot(root));
     if (!PathGuards::pathInside(runtimeDir, resolved))
         return QString();
+    const QString expected = QDir::cleanPath(JavaProvisioner::javaExecutable(runtimeDir));
+#ifdef Q_OS_WIN
+    if (resolved.compare(expected, Qt::CaseInsensitive) != 0)
+        return QString();
+#else
+    if (resolved != expected)
+        return QString();
+#endif
     if (!QFileInfo(resolved).isFile())
         return QString();
     return resolved;
@@ -183,19 +209,23 @@ QString JavaProvisioner::metadataUrl(int javaMajor, const QString &architecture,
 {
     const QString arch = architecture.isEmpty() ? hostArchitecture() : architecture;
     const QString image = imageType.isEmpty() ? QStringLiteral("jre") : imageType;
-    return QStringLiteral("https://api.adoptium.net/v3/assets/latest/%1/hotspot"
-                          "?architecture=%2&image_type=%3&os=%4&vendor=eclipse")
-        .arg(javaMajor)
-        .arg(QString::fromLatin1(QUrl::toPercentEncoding(arch)),
-             QString::fromLatin1(QUrl::toPercentEncoding(image)),
-             hostOs());
+    QUrl url(QStringLiteral("https://api.adoptium.net/v3/assets/latest/%1/hotspot")
+                 .arg(javaMajor));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("architecture"), arch);
+    query.addQueryItem(QStringLiteral("image_type"), image);
+    query.addQueryItem(QStringLiteral("os"), hostOs());
+    query.addQueryItem(QStringLiteral("vendor"), QStringLiteral("eclipse"));
+    url.setQuery(query);
+    return url.toString();
 }
 
 JavaProvisioner::Package JavaProvisioner::selectPackage(const QByteArray &metadata, int javaMajor)
 {
     Package result;
-    const QJsonDocument document = QJsonDocument::fromJson(metadata);
-    if (!document.isArray())
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(metadata, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray())
         return result;
 
     const QJsonArray assets = document.array();
@@ -212,11 +242,17 @@ JavaProvisioner::Package JavaProvisioner::selectPackage(const QByteArray &metada
         const QString checksum =
             normalizedHex(package.value(QStringLiteral("checksum")).toString());
         const QString link = package.value(QStringLiteral("link")).toString();
-        const qint64 size = package.value(QStringLiteral("size")).toInteger(-1);
-        if (link.isEmpty() || !isSafeUrl(QUrl(link)) || !isHexSha256(checksum))
+        const QJsonValue sizeValue = package.value(QStringLiteral("size"));
+        if (link.isEmpty() || !isHttpsUrl(QUrl(link)) || !isHexSha256(checksum))
             continue;
-        if (size < 0 || size > kArchiveLimit)
+        if (!sizeValue.isDouble())
             continue;
+        const double rawSize = sizeValue.toDouble();
+        if (!std::isfinite(rawSize) || rawSize <= 0.0
+            || rawSize > static_cast<double>(kArchiveLimit)
+            || rawSize != std::floor(rawSize))
+            continue;
+        const qint64 size = static_cast<qint64>(rawSize);
 
         result.link = link;
         result.checksum = checksum;
@@ -292,6 +328,8 @@ bool JavaProvisioner::extractArchive(const QString &archivePath, const QString &
             return fail(QStringLiteral("unsupported archive entry: %1").arg(name));
         if (info.isSymLink)
             return fail(QStringLiteral("symbolic links are not allowed in archive: %1").arg(name));
+        if (!info.isDir && !info.isFile)
+            return fail(QStringLiteral("unsupported archive entry: %1").arg(name));
         if (!PathGuards::isSafeRelativePath(name))
             return fail(QStringLiteral("unsafe archive entry: %1").arg(name));
         if (name.contains(QLatin1Char('\\')))
@@ -330,18 +368,35 @@ bool JavaProvisioner::extractArchive(const QString &archivePath, const QString &
             out.close();
             return fail(QStringLiteral("short write for %1").arg(name));
         }
-        out.close();
 
-        if (info.permissions != QFileDevice::Permissions()) {
-            out.setPermissions(info.permissions | QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QFileDevice::Permissions permissions = info.permissions;
+        if (permissions != QFileDevice::Permissions())
+            permissions |= QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+#ifndef Q_OS_WIN
+        const bool underBin = name.startsWith(QLatin1String("bin/"))
+                              || name.contains(QLatin1String("/bin/"));
+        if (underBin
+            || (permissions & (QFileDevice::ExeOwner | QFileDevice::ExeGroup
+                               | QFileDevice::ExeOther))) {
+            permissions |= QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                           | QFileDevice::ExeOwner;
         }
+#endif
+        if (permissions != QFileDevice::Permissions()
+            && !out.setPermissions(permissions)) {
+            out.close();
+            return fail(QStringLiteral("cannot set permissions for %1").arg(name));
+        }
+        out.close();
     }
     return true;
 }
 
 bool JavaProvisioner::isProvisioned(const QString &instanceRoot, int javaMajor)
 {
-    return !readProvisionedExecutable(instanceRoot, javaMajor).isEmpty();
+    return !readProvisionedExecutable(instanceRoot, javaMajor, hostArchitecture(),
+                                      QStringLiteral("jre"))
+                .isEmpty();
 }
 
 bool JavaProvisioner::probeRuntime(const QString &javaExe, JavaVersion *version)
@@ -359,14 +414,14 @@ bool JavaProvisioner::probeRuntime(const QString &javaExe, JavaVersion *version)
     QProcess process;
     process.setProgram(javaExe);
     process.setArguments({QStringLiteral("-version")});
+    process.setStandardInputFile(QProcess::nullDevice());
     process.start();
-    if (!process.waitForStarted(kProbeTimeoutMs))
-        return false;
     if (!process.waitForFinished(kProbeTimeoutMs)) {
         process.kill();
-        process.waitForFinished(2000);
         return false;
     }
+    if (process.error() == QProcess::FailedToStart)
+        return false;
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
         return false;
 
@@ -404,7 +459,9 @@ void JavaProvisioner::start(const Request &request)
         return;
     }
 
-    const QString existingExe = readProvisionedExecutable(m_request.instanceRoot, m_request.javaMajor);
+    const QString existingExe = readProvisionedExecutable(
+        m_request.instanceRoot, m_request.javaMajor, m_request.architecture,
+        m_request.imageType);
     if (!existingExe.isEmpty()) {
         emit finished(m_request.instanceRoot, existingExe);
         return;
@@ -496,7 +553,7 @@ void JavaProvisioner::onMetadata(bool ok, const QByteArray &body, const QString 
 void JavaProvisioner::downloadArchive()
 {
     const QUrl url(m_package.link);
-    if (!isSafeUrl(url)) {
+    if (!isHttpsUrl(url) || !isHexSha256(m_package.checksum)) {
         finishWithError(QStringLiteral("unsafe java archive url"));
         return;
     }
