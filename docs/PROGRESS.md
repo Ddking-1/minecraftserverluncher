@@ -1,5 +1,16 @@
 # PROGRESS
 
+## 2026-12-15 - Manager protocol + skill audit tooling (feat/instance-provisioning)
+
+- `AGENTS.md`: manager/multi-CLI protocol section, plus a verified worker-CLI
+  table. `agy`/`antigravity` and `freepi` are not installed on this machine;
+  `freecode` and `freebuff` are interactive-only, so all four are disabled and
+  the manager executes the work itself.
+- Installed the official NVIDIA `nvidia/skillspector@skill-inspector` skill into
+  `.agents/skills/skill-inspector` (project scope, `SKILL.md` only) as the
+  mandatory pre-use audit for any external skill.
+- No product code changed in this commit.
+
 ## 2026-12-10 - Per-server instance provisioning (feat/instance-provisioning)
 
 - One game instance per server id, provisioned and verified against a signed

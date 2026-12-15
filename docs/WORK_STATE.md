@@ -1,3 +1,14 @@
+## 2026-12-15 - Manager protocol + skill audit tooling (feat/instance-provisioning)
+
+Status: tooling only, no product code touched. `AGENTS.md` now carries the
+manager/multi-CLI protocol and a verified worker-CLI table: `agy`/`antigravity`
+and `freepi` are absent from this machine, `freecode` and `freebuff` are
+interactive-only, so all four are disabled and the manager does the work itself
+with the file tools and `bash`. The official NVIDIA
+`nvidia/skillspector@skill-inspector` skill is installed at
+`.agents/skills/skill-inspector` and is the mandatory audit before any external
+skill is used. Next: phase 5, Java auto-provisioning.
+
 ## 2026-12-10 - Per-server instance provisioning COMPLETE (feat/instance-provisioning)
 
 Status: implemented and green. `go build ./...`, `go vet ./...` and

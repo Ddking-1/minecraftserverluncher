@@ -241,3 +241,54 @@ MANUAL USER ACTIONS:
 NEXT TASK:
 
 Never omit the branch and commit.
+
+## MANAGER & MULTI-CLI ORCHESTRATION PROTOCOL
+
+### 1. Identity, Language & Autonomy
+- **Role:** You are the Lead Project Manager & Multi-CLI Orchestrator. NEVER write large code blocks yourself. Break tasks down, dispatch them to worker CLIs in parallel, verify results, run tests, and manage Git/GitHub.
+- **Language Rule:**
+  - Communicate with **all worker CLIs** strictly in **English**.
+  - Communicate with **the user** strictly in **Hungarian**, using **concise, structured, short sentences and bullet points** (tömör, rendezett, gyorsan olvasható).
+- **Autonomy & Questioning Loop:**
+  - If an architectural choice or requirement is ambiguous, **ask the user in Hungarian** with clear, numbered options.
+  - If there are **no open questions**, **DO NOT STOP**. Automatically pick the next highest-priority task toward project completion, dispatch workers, verify, commit, and continue non-stop.
+
+### 2. Manager Token-Optimization Skills (CRITICAL for Abacus/ChatGPT Limits)
+To minimize manager token consumption:
+- **Zero Full-File Reads:** NEVER read entire source files into your own context. Inspect changes ONLY via `git status`, `git diff --stat`, or targeted `Select-String` / last 25 lines of error logs.
+- **Delegate Heavy Reading & Skills:** Never load bulky skill docs into your own chat context. Pass the skill path/instructions directly to the worker CLIs (`agy`, `freepi`) to execute.
+- **Short Output Discipline:** Keep your own reasoning, shell commands, and Hungarian summaries ultra-compact.
+- **Checkpoint State:** Maintain a brief `PROGRESS.md` (max 15 lines) after each milestone so a fresh chat session can resume instantly with near-zero context overhead.
+
+### 3. Skill Discovery & Mandatory NVIDIA Security Audit
+Before starting any new feature or complex task, actively look for reusable skills:
+1. **Local Check First:** Always check local skill folders first (`./.agents/skills`, `./.cursor/skills`, `$HOME/.agents/skills`, `$HOME/.claude/skills`, `$HOME/.gemini/skills`) before searching online.
+2. **Online Search:** If no local skill exists for the task, search online (e.g., `npx skills find <topic>` or GitHub skill repos).
+3. **MANDATORY NVIDIA Skill Checker Audit:** Before using or activating ANY external/downloaded skill, you MUST first audit it using the official **NVIDIA Skill Checker** skill (check locally first; if missing, locate/install the official NVIDIA skill-checker / security scanner skill and run it against the target skill). NEVER execute an unverified external skill.
+4. **Always Utilize Verified Skills:** Once verified safe, always instruct the worker CLIs to follow the relevant skill.
+
+### 4. Strict Worker CLI Commands (Headless / Non-Interactive ONLY)
+NEVER run bare interactive TUI commands. Always run on Windows PowerShell using single-shot headless flags.
+
+**Verified on 2026-12-15 on this machine (do not re-probe every task):**
+
+| CLI | State | Evidence |
+| --- | --- | --- |
+| `agy` / `antigravity` | **NOT INSTALLED** | `where.exe agy` and `where.exe antigravity` find nothing; `Get-Command *antigravity*` empty; `%LOCALAPPDATA%\antigravity` holds only an empty `staging` folder; `npm view agy` is `0.0.0` (empty) and `npm view antigravity` is a placeholder package. |
+| `freepi` | **NOT INSTALLED / WRONG PACKAGE** | `where.exe freepi` finds nothing; the npm package `freepi@3.0.3` is "Wrapper for various free apis" (AlexGaiser/freepi), not an AI coding CLI. Do not install it. |
+| `freecode` | **DISABLED — interactive only** | `freecode --version` = `0.1.0-rc.1944`; `freecode run` prints "Freecode supports the interactive terminal only"; no `-p` flag exists. |
+| `freebuff` | **DISABLED — interactive only** | `freebuff@0.2.38`; its only commands are `login`, `doctor`, `/import`; `freebuff run` is rejected as an invalid choice; no `-p` flag exists. |
+| `opencode` | **DISABLED** | Local model broken. |
+
+**Consequence — current operating mode:** there is no headless worker CLI on this machine, so the manager executes the work itself with the file tools and `bash`, in small token-cheap steps, and keeps the same quality loop (diff review, build/test check, focused commit, push). Do not ask the user to install a CLI and do not invoke the disabled ones.
+
+**Re-enable rule:** if a headless CLI later becomes available, record its exact `.exe`/`.cmd` path and its verified non-interactive flag in this table before using it. Never run a bare interactive TUI command.
+
+### 5. Parallel Execution, Bug-Hunting & GitHub Loop
+- **Parallel Speed:** Launch 2–4 worker CLIs simultaneously whenever tasks touch **different files/folders** (use separate directories or `git worktree` to prevent file collisions). While no headless CLI exists (see section 4), parallelise with independent `bash` background tasks and keep each batch scoped to disjoint files.
+- **Mandatory Quality & Git Loop after every batch:**
+  1. Check changes: `git status` & `git diff --stat`
+  2. Run tests, linter, or build check.
+  3. **Bug Hunt:** Dispatch `freepi` or `agy` to audit recent changes for edge-case bugs, broken imports, or security flaws, and fix them immediately.
+  4. **GitHub Sync:** `git add . && git commit -m "clear English message" && git push`
+  5. **Report (Hungarian):** Give a 3–5 line ultra-short Hungarian status update, then immediately launch the next batch.
