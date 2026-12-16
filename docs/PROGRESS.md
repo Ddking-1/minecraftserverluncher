@@ -1,5 +1,21 @@
 # PROGRESS
 
+## 2026-12-16 - Join-ticket transport E2E status (test/join-ticket-transport-e2e)
+
+- A11 real client-server E2E: **BLOCKED / NOT RUN**. Targeted probes found Java
+  25 and both appdata directories, but `.minecraft` is empty (no versions/mods/
+  libraries), no Minecraft/Fabric jars, no launcher instances/versions/runtime,
+  no Velocity proxy distribution, and no java/javaw process or listener on
+  25565/25566/25577/8089. Built plugin and client-mod jars exist in the repo
+  but need a proxy and game to load. No downloads/installs; no substitute E2E.
+- Feasible unit/integration checks (not real E2E): Go join-ticket API tests
+  pass (`./api -run 'JoinTicket|ProxyJoin|ProxyAuth'` 15/15), Go database
+  join-ticket tests pass (6/6), launcher CTest `join_ticket_handoff` passes
+  (1/1), `client-mod` offline test passes (4/4), `velocity` offline tests 18/20
+  with 2 pre-existing failures in `BackendAuthClientTest`.
+- Manual prerequisites and smallest steps recorded in `docs/BACKLOG.md` A11 and
+  `docs/TOKEN_TRANSPORT.md`.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 - All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in

@@ -12,6 +12,25 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-16 (`test/join-ticket-transport-e2e`):** backlog item A11
+(real join-ticket transport E2E) is **BLOCKED / NOT RUN** on this machine.
+Targeted probes found Java 25 and the `.minecraft` / `MinecraftServerLauncher`
+directories, but `%APPDATA%\.minecraft` is empty (no `versions/`, `mods/`,
+`libraries/`), there are no Minecraft/Fabric jars, the launcher appdata has no
+`instances/`, `versions/` or `runtime/`, no Velocity proxy distribution is
+present, and there is no `java`/`javaw` process or listener on
+25565/25566/25577/8089. Built repo jars
+(`velocity/build/libs/minecraftserverlauncher-velocity-0.1.0.jar`,
+`client-mod/build/libs/launcher-join-ticket-0.1.0.jar`) exist but cannot load
+without a proxy and game. No downloads/installs and no substitute E2E.
+Unit/integration checks instead: Go join-ticket API tests pass (15 join/proxy
+tests), Go database join-ticket tests pass (6), launcher CTest
+`join_ticket_handoff` passes (1/1), `client-mod` offline test passes (4/4),
+`velocity` offline tests 18/20 with 2 pre-existing failures in
+`BackendAuthClientTest` (2-arg `validateJoinTicket` rejects empty
+`connectionId` before HTTP). Manual steps for a real run are in
+`docs/BACKLOG.md` A11 and `docs/TOKEN_TRANSPORT.md`.
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

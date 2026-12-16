@@ -73,6 +73,33 @@ A11. Join-ticket transport (DECISION-010) — **DONE (2026-12-09, unit-tested,
     the login query end to end; nothing on this machine provides either. The
     legacy `POST /api/v1/proxy/auth` stays for proxies that have not been
     upgraded.
+    **E2E status (2026-12-16, `test/join-ticket-transport-e2e`): BLOCKED / NOT
+    RUN.** Targeted probes found Java 25 (Microsoft OpenJDK 25.0.5.1) and the
+    `.minecraft` and `MinecraftServerLauncher` directories, but
+    `%APPDATA%\.minecraft` is empty (no `versions/`, `mods/`, `libraries/`),
+    there are no Minecraft version, Fabric loader or mod jars, the launcher
+    appdata has no `instances/`, `versions/` or `runtime/` directories, no
+    Velocity proxy distribution is present, and there is no `java`/`javaw`
+    process or listener on 25565/25566/25577/8089. The previously built plugin
+    jar (`velocity/build/libs/minecraftserverlauncher-velocity-0.1.0.jar`) and
+    client-mod jar (`client-mod/build/libs/launcher-join-ticket-0.1.0.jar`)
+    exist in the repo, but nothing can load them. No download/install was
+    attempted and no substitute E2E was fabricated. **Smallest manual steps for
+    a later real run:** (1) place a Velocity 4.2+ proxy distribution with the
+    built plugin jar in `plugins/`, configured for the backend URL and admin
+    token; (2) prepare one Minecraft 1.21.11 + Fabric 0.19.2 instance with the
+    client-mod jar and Fabric API in `mods/`; (3) start the backend with a
+    join-ticket signing/admin config; (4) launch through the launcher with a
+    logged-in test account and observe the login-phase query, accept, replay
+    denial and wrong-name denial. **Feasible checks run instead (unit/integration
+    only, NOT real E2E):** Go join-ticket API tests pass (10 join/proxy tests,
+    `go test ./api -run 'JoinTicket|ProxyJoin|ProxyAuth'`); Go database
+    join-ticket tests pass (6 tests, `go test ./database -run JoinTicket`);
+    launcher CTest `join_ticket_handoff` passes (1/1); `client-mod` offline
+    tests pass (4/4); `velocity` offline tests 18/20 pass with 2 pre-existing
+    failures in `BackendAuthClientTest` (the 2-arg `validateJoinTicket` overload
+    now rejects empty `connectionId` before HTTP, so the loopback expectations
+    never run).
 
 ## B. Stability / correctness (applying now)
 

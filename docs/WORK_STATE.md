@@ -1,3 +1,22 @@
+## 2026-12-16 - Join-ticket transport E2E status (test/join-ticket-transport-e2e)
+
+Status: A11 real client-server E2E is BLOCKED / NOT RUN. Observed on this
+machine with targeted checks: Java 25 present; `%APPDATA%\.minecraft` exists
+but is empty (no `versions/`, `mods/`, `libraries/`); no Minecraft/Fabric jars;
+`%APPDATA%\MinecraftServerLauncher\MinecraftLauncher` has skins/tokens/config
+but no `instances/`, `versions/`, `runtime/`; no Velocity proxy distribution;
+no `java`/`javaw` process and no listener on 25565/25566/25577/8089. Built
+plugin jar (`velocity/build/libs/minecraftserverlauncher-velocity-0.1.0.jar`)
+and client-mod jar (`client-mod/build/libs/launcher-join-ticket-0.1.0.jar`)
+exist in the repo but cannot be loaded without a proxy and game. No downloads or
+installs; no substitute E2E. Unit/integration checks only: Go API join/proxy
+tests 15/15 pass, Go database join-ticket tests 6/6 pass, launcher CTest
+`join_ticket_handoff` 1/1 pass, client-mod offline test 4/4 pass, velocity
+offline tests 18/20 with 2 pre-existing failures in `BackendAuthClientTest`
+(2-arg `validateJoinTicket` rejects empty `connectionId` before HTTP). Next
+manual action: follow the checklist in `docs/BACKLOG.md` A11 /
+`docs/TOKEN_TRANSPORT.md`.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full
@@ -2291,3 +2310,15 @@ Status: GREEN for the launcher GUI flow; the mock was verified live and the runn
 - Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
   opaque unsigned tokens, loopback only, state lost on restart.
 - Branch: feat/launcher-gui-foundation.
+
+## A11 JELENTÉS - 2026-12-16
+
+STATUS: A11 valós kliens-szerver E2E BLOCKED / NOT RUN; a hiányzó előfeltételek dokumentálva, helyette csak unit/integrációs ellenőrzések futottak.
+BRANCH: test/join-ticket-transport-e2e
+COMMIT: Document join ticket transport E2E blocker
+FILES: docs/AI_CONTEXT.md; docs/BACKLOG.md; docs/CHANGELOG.md; docs/PROGRESS.md; docs/TOKEN_TRANSPORT.md; docs/WORK_STATE.md.
+TESTS: `go -C server test -count=1 ./api -run 'JoinTicket|ProxyJoin|ProxyAuth' -v` -> 15/15 PASS; `go -C server test -count=1 ./database -run 'JoinTicket' -v` -> 6/6 PASS; `ctest --test-dir build -R '^join_ticket_handoff$' --output-on-failure` -> 1/1 passed; `client-mod ./gradlew.bat test --offline` -> 4/4 pass; `velocity ./gradlew.bat test --offline` -> 18/20 pass, 2 pre-existing `BackendAuthClientTest` failure (`ticketCallUsesTheJoinEndpointAndAdminHeader`, `denialCarriesTheBanReason`); `git diff --check` -> ok.
+SECURITY NOTES: security check nem változott és nem gyengült; a 2 velocity hiba a 2-arg `validateJoinTicket` szigorúbb, üres `connectionId`-t HTTP előtt elutasító viselkedéséből fakad, nem lazításból. Nem történt letöltés/telepítés és nem készült helyettesítő E2E.
+DOCUMENTATION: A11 blokkolt státusz, megfigyelt hiányzó előfeltételek és a valós futtatás legkisebb manuális lépései rögzítve a BACKLOG.md-ban és a TOKEN_TRANSPORT.md-ben.
+MANUAL USER ACTIONS: Velocity 4.2+ proxy + plugin jar, Minecraft 1.21.11 + Fabric 0.19.2 instance a client-mod jarral, backend join-ticket konfig, majd egy valós launch a login-phase query megfigyeléséhez.
+NEXT TASK: a C-szekció tételek PENDING USER APPROVAL, nem alkalmazhatók; a B2-B5 és A11 státusz rögzítve.

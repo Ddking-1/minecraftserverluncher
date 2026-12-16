@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Join-ticket transport E2E status (2026-12-16, branch `test/join-ticket-transport-e2e`)
+
+- A11 documented as BLOCKED / NOT RUN for real client-server E2E: environment
+  probes found Java 25 but no Minecraft/Fabric jars, empty `.minecraft`, no
+  launcher instances, no Velocity proxy distribution, and no running java/proxy
+  or listeners on 25565/25566/25577/8089. No downloads/installs and no
+  fabricated substitute E2E. Feasible unit/integration checks recorded: Go
+  join-ticket API/database tests pass, launcher `join_ticket_handoff` CTest
+  passes, client-mod offline test passes, Velocity offline tests 18/20 with 2
+  pre-existing `BackendAuthClientTest` failures. `docs/BACKLOG.md` A11 and
+  `docs/TOKEN_TRANSPORT.md` list the missing prerequisites and smallest manual
+  steps for a later real run.
+
 ### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
 
 - Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from

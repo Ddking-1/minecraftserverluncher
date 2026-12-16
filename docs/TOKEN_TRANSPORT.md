@@ -119,6 +119,48 @@ login is refused.
   game exit. If a launch is interrupted in a way that skips both, the ticket
   still expires after two minutes and the next launch overwrites the file.
 
+## E2E status (2026-12-16)
+
+Real client-server E2E is **BLOCKED / NOT RUN** on this machine. Targeted
+checks observed:
+
+- Present: Java 25 (`Microsoft OpenJDK 25.0.5.1`), `%APPDATA%\.minecraft` and
+  `%APPDATA%\MinecraftServerLauncher` directories, and built repo jars
+  `velocity/build/libs/minecraftserverlauncher-velocity-0.1.0.jar` and
+  `client-mod/build/libs/launcher-join-ticket-0.1.0.jar`.
+- Missing: `%APPDATA%\.minecraft` is empty (no `versions/`, `mods/`,
+  `libraries/`); no Minecraft 1.21.11 / Fabric 0.19.2 / Fabric API jars; the
+  launcher appdata has no `instances/`, `versions/` or `runtime/`; no Velocity
+  4.2+ proxy distribution; no `java`/`javaw` process and no listener on
+  25565/25566/25577/8089.
+
+No Minecraft client, Velocity distribution or other large dependency was
+downloaded or installed, and no substitute E2E was fabricated.
+
+Smallest manual steps for a later real run:
+
+1. Install a Velocity 4.2+ proxy distribution, put the built plugin jar into
+   its `plugins/` directory, and configure the backend URL and admin token.
+2. Prepare one Minecraft 1.21.11 + Fabric 0.19.2 instance with the built
+   client-mod jar and Fabric API in its `mods/` directory.
+3. Start the backend with a join-ticket capable config and a logged-in test
+   account.
+4. Launch through the launcher and observe the login-phase query: accept,
+   replay denial, wrong-name denial, and expired/missing-mod refusal.
+
+Checks run instead (unit/integration only, not real E2E):
+
+- `go -C server test -count=1 ./api -run 'JoinTicket|ProxyJoin|ProxyAuth' -v`
+  -> 15/15 pass.
+- `go -C server test -count=1 ./database -run 'JoinTicket' -v` -> 6/6 pass.
+- `ctest --test-dir launcher/build-test1 -R '^join_ticket_handoff$'` -> 1/1
+  pass.
+- `client-mod`: `./gradlew.bat test --offline` -> 4/4 pass.
+- `velocity`: `./gradlew.bat test --offline` -> 18/20 pass; 2 pre-existing
+  failures in `BackendAuthClientTest` (`ticketCallUsesTheJoinEndpointAndAdminHeader`,
+  `denialCarriesTheBanReason`) because the 2-arg `validateJoinTicket` overload
+  now rejects an empty `connectionId` before any HTTP request.
+
 ## What is verified
 
 - `server`: `go build ./...` and `go test ./...` pass, including the new
