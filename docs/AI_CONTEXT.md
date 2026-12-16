@@ -12,6 +12,21 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-16 (`test/update-manifest-hmac-e2e`):** backlog item B5 is
+covered. `launcher/tests/test_update_manager.cpp` now serves an independent
+fixed HMAC-SHA256 vector generated with the Go backend canonical form
+(`version|url|sha256|mandatory` as 1/0) as the real
+`/api/v1/updates/manifest` JSON over loopback HTTP. The explicit test-only key is
+`b5-test-only-update-signing-key` (never a real secret) and the vector is not
+produced by the C++ `hmacManifestSignature` helper, so Go/Qt canonicalization
+drift is caught. The test asserts the valid backend signature emits
+`updateInfo` with exact version/url/sha256/mandatory, while a tampered signed
+field or bad signature emits `checkFailed` exactly once without `updateInfo`.
+Production code is unchanged. Checks: `cmake --build launcher/build-test1
+--target test_update_manager` -> exit 0; focused CTest `update_manager` -> 1/1
+passed; `go -C server test -count=1 ./api -run 'Update'` -> pass. Next item:
+A11 (join-ticket transport end-to-end verification).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

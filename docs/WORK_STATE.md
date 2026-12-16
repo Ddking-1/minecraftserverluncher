@@ -1,3 +1,17 @@
+## 2026-12-16 - Update manifest HMAC end-to-end test (test/update-manifest-hmac-e2e)
+
+Status: B5 covered. `launcher/tests/test_update_manager.cpp` serves a fixed,
+independently generated HMAC-SHA256 vector (Go backend canonical form
+`version|url|sha256|mandatory` as 1/0) over loopback HTTP as the real
+`/api/v1/updates/manifest` JSON; the explicit test-only key is
+`b5-test-only-update-signing-key`. Valid signature emits `updateInfo` with
+exact fields; tampered signed field and bad signature each emit `checkFailed`
+once without `updateInfo`. Production code unchanged, no new dependency.
+Checks: `cmake --build launcher/build-test1 --target test_update_manager` ->
+exit 0; focused CTest `update_manager` -> 1/1 passed;
+`go -C server test -count=1 ./api -run 'Update'` -> pass. Next item: A11
+(join-ticket transport end-to-end verification).
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full
@@ -2291,3 +2305,15 @@ Status: GREEN for the launcher GUI flow; the mock was verified live and the runn
 - Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
   opaque unsigned tokens, loopback only, state lost on restart.
 - Branch: feat/launcher-gui-foundation.
+
+## B5 JELENTÉS - 2026-12-16
+
+STATUS: B5 implementálva; a bug-hunt által talált endpoint/path és részleges HTTP-kérés teszt rés javítva, újratesztelve.
+BRANCH: test/update-manifest-hmac-e2e
+COMMIT: Test update manifest HMAC end to end
+FILES: launcher/tests/test_update_manager.cpp; docs/AI_CONTEXT.md; docs/BACKLOG.md; docs/CHANGELOG.md; docs/PROGRESS.md; docs/WORK_STATE.md.
+TESTS: `cmake --build build --target test_update_manager MinecraftLauncher` -> ok; `ctest --test-dir build -R '^update_manager$' --output-on-failure` -> 1/1 passed az auditjavítás után is; `go -C server test -count=1 ./api -run '^TestUpdatesManifest'` -> ok; `go -C server vet ./...` -> ok; `git diff --check` -> ok. A rögzített HMAC vektor független Go újraszámítása egyezik.
+SECURITY NOTES: érvényes Go-kompatibilis aláírás elfogadva; módosított aláírt mező és hibás aláírás elutasítva. A GET metódus és `/api/v1/updates/manifest` útvonal is ellenőrzött. Termékkód és security check változatlan; csak explicit tesztkulcs szerepel.
+DOCUMENTATION: B5 lefedve, teszthatár és A11 következő tétel rögzítve.
+MANUAL USER ACTIONS: a task branch mergelése a jóváhagyás után.
+NEXT TASK: A11 valós kliens-szerver E2E, ha a környezet engedi.

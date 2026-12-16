@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Update manifest HMAC end-to-end test (2026-12-16, branch `test/update-manifest-hmac-e2e`)
+
+- `launcher/tests/test_update_manager.cpp`: independent fixed HMAC-SHA256
+  vector generated with the Go backend canonical form
+  (`version|url|sha256|mandatory` as 1/0), served as the real
+  `/api/v1/updates/manifest` JSON over loopback HTTP and verified by
+  `UpdateManager`; valid signature emits `updateInfo` with exact fields, while
+  a tampered signed field and a bad signature are rejected through
+  `checkFailed` without `updateInfo`. Test-only key, no production changes or
+  new dependencies. B5 covered; next item is A11.
+
 ### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
 
 - Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from

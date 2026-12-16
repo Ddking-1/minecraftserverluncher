@@ -82,6 +82,19 @@ B2. Idempotent shutdown of rate-limiter cleanup goroutine (already done) —
 B3. Async queue: bounded result retention (already done) — add metric.
 B4. Launcher: null-pointer guards in SkinPreviewWidget (already done).
 B5. Update manifest HMAC verification end-to-end test.
+    **DONE (2026-12-16, `test/update-manifest-hmac-e2e`):** covered by
+    `launcher/tests/test_update_manager.cpp` using an independent fixed
+    HMAC-SHA256 vector generated with the Go backend canonical form
+    (`version|url|sha256|mandatory` as 1/0), explicit test-only key
+    `b5-test-only-update-signing-key`, served as the real
+    `/api/v1/updates/manifest` JSON over loopback HTTP and consumed by
+    `UpdateManager`. Valid backend signature emits `updateInfo` with exact
+    fields; tampered signed field and bad signature each emit `checkFailed`
+    once without `updateInfo`. No production change; no new dependency.
+    Verified: `cmake --build launcher/build-test1 --target test_update_manager`
+    -> exit 0; focused CTest `update_manager` -> 1/1 passed;
+    `go -C server test -count=1 ./api -run 'Update'` -> pass. Next item: A11
+    (join-ticket transport end-to-end verification).
 
 ## C. Feature candidates (PENDING USER APPROVAL — NOT applied yet)
 

@@ -1,5 +1,20 @@
 # PROGRESS
 
+## 2026-12-16 - Update manifest HMAC end-to-end test (test/update-manifest-hmac-e2e)
+
+- B5 covered: `launcher/tests/test_update_manager.cpp` now uses an independent
+  fixed HMAC-SHA256 vector generated with the Go backend canonical form
+  (`version|url|sha256|mandatory` as 1/0) under the explicit test-only key
+  `b5-test-only-update-signing-key`; the vector is served as the real
+  `/api/v1/updates/manifest` JSON over loopback HTTP.
+- Valid backend signature -> `updateInfo` with exact fields; tampered signed
+  field or bad signature -> `checkFailed` once, no `updateInfo`. Production
+  code unchanged; no new dependency.
+- Checks: `cmake --build launcher/build-test1 --target test_update_manager`
+  -> exit 0; focused CTest `update_manager` -> 1/1 passed;
+  `go -C server test -count=1 ./api -run 'Update'` -> pass.
+- Next: A11 (join-ticket transport end-to-end verification).
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 - All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in

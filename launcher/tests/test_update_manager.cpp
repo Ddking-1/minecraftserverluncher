@@ -32,6 +32,93 @@ static QString expectedSignature(const QString &key,
     return hmacManifestSignature(key, version, url, sha256, mandatory);
 }
 
+static QByteArray manifestJson(const QString &version,
+                               const QString &url,
+                               const QString &sha256,
+                               bool mandatory,
+                               const QString &signature)
+{
+    QJsonObject u;
+    u.insert(QStringLiteral("version"), version);
+    u.insert(QStringLiteral("url"), url);
+    u.insert(QStringLiteral("sha256"), sha256);
+    if (mandatory)
+        u.insert(QStringLiteral("mandatory"), true);
+    u.insert(QStringLiteral("signature"), signature);
+    QJsonObject root;
+    root.insert(QStringLiteral("update"), u);
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+struct ManifestResult {
+    int updateInfoCount = 0;
+    int checkFailedCount = 0;
+    QByteArray requestLine;
+    QString version;
+    QString url;
+    QString sha256;
+    QString reason;
+    bool mandatory = false;
+};
+
+// Serves exactly one manifest response over loopback and returns what
+// UpdateManager reported for it.
+static ManifestResult requestManifest(const QByteArray &body, const QString &signingKey)
+{
+    ManifestResult result;
+    QByteArray received;
+    bool responded = false;
+
+    QTcpServer server;
+    check(server.listen(QHostAddress::LocalHost, 0), "listen");
+    QObject::connect(&server, &QTcpServer::newConnection, &server,
+                     [&server, &received, &responded, body]() {
+        QTcpSocket *sock = server.nextPendingConnection();
+        QObject::connect(sock, &QTcpSocket::readyRead, sock,
+                         [sock, &received, &responded, body]() {
+            received += sock->readAll();
+            if (responded || !received.contains("\r\n\r\n"))
+                return;
+            responded = true;
+            sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                        + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+            sock->disconnectFromHost();
+        });
+    });
+
+    UpdateManager updater;
+    updater.setEndpoints(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()),
+                         QStringLiteral("0.1.0"));
+    updater.setSigningKey(signingKey);
+
+    bool finished = false;
+    QEventLoop loop;
+    QObject::connect(&updater, &UpdateManager::updateInfo, &loop,
+                     [&](const QString &v, const QString &url, const QString &sha, bool mandatory) {
+                         ++result.updateInfoCount;
+                         result.version = v;
+                         result.url = url;
+                         result.sha256 = sha;
+                         result.mandatory = mandatory;
+                         finished = true;
+                         loop.quit();
+                     });
+    QObject::connect(&updater, &UpdateManager::checkFailed, &loop, [&](const QString &reason) {
+        ++result.checkFailedCount;
+        result.reason = reason;
+        finished = true;
+        loop.quit();
+    });
+
+    updater.checkForUpdate();
+    QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+    loop.exec();
+    check(finished, "manifest request completed");
+    const int lineEnd = received.indexOf("\r\n");
+    result.requestLine = lineEnd < 0 ? received : received.left(lineEnd);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -82,54 +169,50 @@ int main(int argc, char **argv)
 
     // --- End HMAC verification unit tests ---
 
-    // Local server that serves a valid manifest with HMAC signature.
-    QTcpServer server;
-    check(server.listen(QHostAddress::LocalHost, 0), "listen");
-    QObject::connect(&server, &QTcpServer::newConnection, &server, [&server, &signingKey]() {
-        QTcpSocket *sock = server.nextPendingConnection();
-        QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock, &signingKey]() {
-            sock->readAll();
-            QJsonObject u;
-            u.insert(QStringLiteral("version"), QStringLiteral("0.2.0"));
-            u.insert(QStringLiteral("url"), QStringLiteral("https://cdn.example.com/x.exe"));
-            u.insert(QStringLiteral("sha256"), QStringLiteral("aabb"));
-            u.insert(QStringLiteral("mandatory"), true);
-            QString sig = hmacManifestSignature(signingKey,
-                                                 QStringLiteral("0.2.0"),
-                                                 QStringLiteral("https://cdn.example.com/x.exe"),
-                                                 QStringLiteral("aabb"),
-                                                 true);
-            u.insert(QStringLiteral("signature"), sig);
-            QJsonObject root;
-            root.insert(QStringLiteral("update"), u);
-            const QByteArray body = QJsonDocument(root).toJson(QJsonDocument::Compact);
-            sock->write("HTTP/1.1 200 OK\r\nContent-Length: "
-                        + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
-            sock->disconnectFromHost();
-        });
-    });
+    // --- End-to-end compatibility with the Go backend canonical form ---
+    // Fixed HMAC-SHA256 generated independently with the Go backend's
+    // canonical string (version|url|sha256|mandatory as 1/0), not with
+    // hmacManifestSignature. Explicit test-only key; never a real secret.
+    const QString backendKey = QStringLiteral("b5-test-only-update-signing-key");
+    const QString backendVersion = QStringLiteral("1.2.3");
+    const QString backendUrl =
+        QStringLiteral("https://cdn.example.com/MinecraftServerLauncher-1.2.3-setup.exe");
+    const QString backendSha256 =
+        QStringLiteral("aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999");
+    const QString backendSignature =
+        QStringLiteral("58af8638295d607d50e77b258e98edc1d211982fe31b01fcb166250c5330c83f");
 
-    UpdateManager updater;
-    updater.setEndpoints(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()), QStringLiteral("0.1.0"));
-    // Without the signing key every manifest is rejected as unverified.
-    updater.setSigningKey(signingKey);
+    // Valid backend signature is accepted with the exact manifest fields.
+    ManifestResult valid =
+        requestManifest(manifestJson(backendVersion, backendUrl, backendSha256, true,
+                                     backendSignature),
+                        backendKey);
+    check(valid.updateInfoCount == 1 && valid.checkFailedCount == 0,
+          "valid backend vector emits updateInfo only");
+    check(valid.requestLine.startsWith("GET /api/v1/updates/manifest "),
+          "backend vector requested GET /api/v1/updates/manifest");
+    check(valid.version == backendVersion, "backend vector version");
+    check(valid.url == backendUrl, "backend vector url");
+    check(valid.sha256 == backendSha256, "backend vector sha256");
+    check(valid.mandatory, "backend vector mandatory");
 
-    bool got = false;
-    QEventLoop loop;
-    QObject::connect(&updater, &UpdateManager::updateInfo, &loop, [&](const QString &v, const QString &url, const QString &sha, bool mandatory) {
-        got = true;
-        check(v == QStringLiteral("0.2.0"), "manifest version");
-        check(url == QStringLiteral("https://cdn.example.com/x.exe"), "manifest url");
-        check(sha == QStringLiteral("aabb"), "manifest sha256");
-        check(mandatory, "manifest mandatory");
-        loop.quit();
-    });
-    QObject::connect(&updater, &UpdateManager::checkFailed, &loop, [&](const QString &) { loop.quit(); });
+    // Tampering with a signed field while keeping the signature is rejected.
+    ManifestResult tampered =
+        requestManifest(manifestJson(backendVersion, QStringLiteral("https://evil.example.com/x.exe"),
+                                     backendSha256, true, backendSignature),
+                        backendKey);
+    check(tampered.updateInfoCount == 0 && tampered.checkFailedCount == 1,
+          "tampered signed field rejected via checkFailed");
+    check(!tampered.reason.isEmpty(), "tampered field failure reason present");
 
-    updater.checkForUpdate();
-    QTimer::singleShot(15000, &loop, &QEventLoop::quit);
-    loop.exec();
-    check(got, "updateInfo emitted");
+    // A bad signature is rejected through checkFailed without updateInfo.
+    ManifestResult badSig =
+        requestManifest(manifestJson(backendVersion, backendUrl, backendSha256, true,
+                                     QStringLiteral("0000000000000000000000000000000000000000000000000000000000000000")),
+                        backendKey);
+    check(badSig.updateInfoCount == 0 && badSig.checkFailedCount == 1,
+          "bad signature rejected via checkFailed");
+    check(!badSig.reason.isEmpty(), "bad signature failure reason present");
 
     if (failures == 0)
         std::printf("update_manager: all checks passed\n");
