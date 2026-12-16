@@ -81,6 +81,20 @@ B2. Idempotent shutdown of rate-limiter cleanup goroutine (already done) —
     verify in tests.
 B3. Async queue: bounded result retention (already done) — add metric.
 B4. Launcher: null-pointer guards in SkinPreviewWidget (already done).
+    **DONE (2026-12-16, `test/skin-preview-null-guards`):** covered by two
+    focused Qt offscreen regression tests in
+    `launcher/tests/test_launcher_window.cpp`
+    (`skinPreviewWithoutAuthClientShowsLoginRequired`,
+    `skinPreviewWithEmptyAccessTokenShowsLoginRequired`): clicking upload
+    without a `BackendAuthClient` or with an empty access token must not crash
+    or open a file dialog, must show the login-required status text, and must
+    emit `skinUploadFinished` exactly once with `success=false`, empty skin id
+    and non-empty error. Production code (`launcher/ui/SkinPreviewWidget.cpp`)
+    was not changed. Verified: `cmake --build launcher/build-test1 --target
+    test_launcher_window` -> exit 0; focused CTest `launcher_window` with
+    `QT_QPA_PLATFORM=offscreen` -> 1/1 passed; direct QtTest run of the two
+    new slots -> 4 passed, 0 failed. Not visually verified (offscreen only).
+    B5 is next.
 B5. Update manifest HMAC verification end-to-end test.
 
 ## C. Feature candidates (PENDING USER APPROVAL — NOT applied yet)

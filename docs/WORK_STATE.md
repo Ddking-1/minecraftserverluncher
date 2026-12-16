@@ -1,3 +1,18 @@
+## 2026-12-16 - SkinPreviewWidget null-guard regression tests (test/skin-preview-null-guards)
+
+Status: B4 covered. `launcher/tests/test_launcher_window.cpp` gained two
+offscreen QTest slots:
+`skinPreviewWithoutAuthClientShowsLoginRequired` and
+`skinPreviewWithEmptyAccessTokenShowsLoginRequired`. They click the upload
+button and assert that no crash or file dialog happens, the word-wrapped status
+label shows the login-required error, and `skinUploadFinished` fires exactly
+once with `success=false`, empty skin id and non-empty error. Production code
+(`launcher/ui/SkinPreviewWidget.cpp`) is unchanged. Checks:
+`cmake --build launcher/build-test1 --target test_launcher_window` -> exit 0;
+focused CTest `launcher_window` with `QT_QPA_PLATFORM=offscreen` -> 1/1
+passed; direct QtTest run of the two new slots -> 4 passed, 0 failed. Offscreen
+only, not visually verified. Next item: B5.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full
@@ -2291,3 +2306,15 @@ Status: GREEN for the launcher GUI flow; the mock was verified live and the runn
 - Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
   opaque unsigned tokens, loopback only, state lost on restart.
 - Branch: feat/launcher-gui-foundation.
+
+## B4 JELENTÉS - 2026-12-16
+
+STATUS: B4 regressziós tesztekkel lefedve; független audit nem talált hibát, termékkód változatlan.
+BRANCH: test/skin-preview-null-guards
+COMMIT: Test SkinPreviewWidget null guards
+FILES: launcher/tests/test_launcher_window.cpp; docs/AI_CONTEXT.md; docs/BACKLOG.md; docs/CHANGELOG.md; docs/PROGRESS.md; docs/WORK_STATE.md.
+TESTS: `cmake --build build --target test_launcher_window MinecraftLauncher` -> ok; `ctest --test-dir build -R '^launcher_window$' --output-on-failure` -> 1/1 passed; worker direct QtTest -> 4 passed, 0 failed; `git diff --check` -> ok.
+SECURITY NOTES: a null/üres-token guard változatlan és most tesztelt; nincs biztonsági gyengítés. Csak offscreen viselkedés ellenőrzött, vizuális ellenőrzés nem történt.
+DOCUMENTATION: B4 lefedve, teszthatár és B5 következő tétel rögzítve.
+MANUAL USER ACTIONS: a task branch mergelése a jóváhagyás után.
+NEXT TASK: B5 update manifest HMAC end-to-end teszt.

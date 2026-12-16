@@ -12,6 +12,20 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-16 (`test/skin-preview-null-guards`):** backlog item B4 is
+covered by regression tests. `launcher/tests/test_launcher_window.cpp` has two
+new offscreen QTest slots: `skinPreviewWithoutAuthClientShowsLoginRequired`
+(no `BackendAuthClient`) and `skinPreviewWithEmptyAccessTokenShowsLoginRequired`
+(empty access token). Both click the upload button and assert: no crash, no
+file dialog, status label equals the emitted error, and `skinUploadFinished`
+is emitted exactly once with `success=false`, empty skin id and non-empty error.
+Production code (`launcher/ui/SkinPreviewWidget.cpp`) is unchanged. Checks:
+`cmake --build launcher/build-test1 --target test_launcher_window` -> exit 0;
+focused CTest `launcher_window` (`QT_QPA_PLATFORM=offscreen`) -> 1/1 passed;
+direct QtTest run of the two new slots -> 4 passed, 0 failed. Offscreen only,
+no visual verification. Next item: B5 (update manifest HMAC verification
+end-to-end test).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

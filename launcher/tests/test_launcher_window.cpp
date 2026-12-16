@@ -27,6 +27,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 
+#include "auth/BackendAuthClient.h"
 #include "core/SettingsStore.h"
 #include "core/SkinSlotStore.h"
 #include "gui/AuthView.h"
@@ -35,6 +36,7 @@
 #include "gui/LauncherWindow.h"
 #include "gui/SkinEditOverlay.h"
 #include "gui/SkinView.h"
+#include "ui/SkinPreviewWidget.h"
 
 class TestLauncherWindow : public QObject
 {
@@ -85,6 +87,8 @@ private slots:
     void validAccentIsAppliedAndRejectedFallsBack();
     void settingsServerCardShowsConfigState();
     void crashReportListsWhatIsSent();
+    void skinPreviewWithoutAuthClientShowsLoginRequired();
+    void skinPreviewWithEmptyAccessTokenShowsLoginRequired();
 
 private:
     static QString slotRoot()
@@ -1132,6 +1136,66 @@ void TestLauncherWindow::crashReportListsWhatIsSent()
     QVERIFY(disclosure->text().contains(QStringLiteral("DESKTOP-TEST")));
     QVERIFY(disclosure->text().contains(QStringLiteral("Windows 11 Pro")));
     QVERIFY(!disclosure->text().contains(QStringLiteral("indítási naplójával")));
+}
+
+void TestLauncherWindow::skinPreviewWithoutAuthClientShowsLoginRequired()
+{
+    // No auth client: clicking upload must not enter the file dialog (which
+    // would block offscreen) and must report the login requirement once.
+    SkinPreviewWidget widget;
+    auto *button = widget.findChild<QPushButton *>();
+    QVERIFY(button != nullptr);
+    QLabel *statusLabel = nullptr;
+    for (QLabel *label : widget.findChildren<QLabel *>()) {
+        if (label->wordWrap()) {
+            statusLabel = label;
+            break;
+        }
+    }
+    QVERIFY(statusLabel != nullptr);
+
+    QSignalSpy spy(&widget, &SkinPreviewWidget::skinUploadFinished);
+
+    button->click();
+
+    QCOMPARE(spy.count(), 1);
+    const QList<QVariant> args = spy.takeFirst();
+    QCOMPARE(args.at(0).toBool(), false);
+    QVERIFY(args.at(1).toString().isEmpty());
+    const QString error = args.at(2).toString();
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(statusLabel->text(), error);
+}
+
+void TestLauncherWindow::skinPreviewWithEmptyAccessTokenShowsLoginRequired()
+{
+    BackendAuthClient auth;
+    auth.setAccessToken(QString());
+    SkinPreviewWidget widget;
+    widget.setAuthClient(&auth);
+
+    auto *button = widget.findChild<QPushButton *>();
+    QVERIFY(button != nullptr);
+    QLabel *statusLabel = nullptr;
+    for (QLabel *label : widget.findChildren<QLabel *>()) {
+        if (label->wordWrap()) {
+            statusLabel = label;
+            break;
+        }
+    }
+    QVERIFY(statusLabel != nullptr);
+
+    QSignalSpy spy(&widget, &SkinPreviewWidget::skinUploadFinished);
+
+    button->click();
+
+    QCOMPARE(spy.count(), 1);
+    const QList<QVariant> args = spy.takeFirst();
+    QCOMPARE(args.at(0).toBool(), false);
+    QVERIFY(args.at(1).toString().isEmpty());
+    const QString error = args.at(2).toString();
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(statusLabel->text(), error);
 }
 
 QTEST_MAIN(TestLauncherWindow)

@@ -1,5 +1,22 @@
 # PROGRESS
 
+## 2026-12-16 - SkinPreviewWidget null-guard regression tests (test/skin-preview-null-guards)
+
+- B4 covered: two new Qt offscreen tests in
+  `launcher/tests/test_launcher_window.cpp`
+  (`skinPreviewWithoutAuthClientShowsLoginRequired`,
+  `skinPreviewWithEmptyAccessTokenShowsLoginRequired`) verify the existing
+  guard in `launcher/ui/SkinPreviewWidget.cpp`: no crash, no file dialog,
+  login-required status text, and exactly one `skinUploadFinished(false, "",
+  error)` emission.
+- Production code unchanged; no new test target (extended the existing
+  `test_launcher_window` offscreen target).
+- Checks: `cmake --build launcher/build-test1 --target test_launcher_window`
+  -> exit 0; focused CTest `launcher_window` with `QT_QPA_PLATFORM=offscreen`
+  -> 1/1 passed; direct QtTest run of the two new slots -> 4 passed, 0 failed.
+  Offscreen only, not visually verified.
+- Next: B5.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 - All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in

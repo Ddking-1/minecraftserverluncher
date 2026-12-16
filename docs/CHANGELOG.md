@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### SkinPreviewWidget null-guard regression tests (2026-12-16, branch `test/skin-preview-null-guards`)
+
+- `launcher/tests/test_launcher_window.cpp`: two new offscreen Qt tests
+  (`skinPreviewWithoutAuthClientShowsLoginRequired`,
+  `skinPreviewWithEmptyAccessTokenShowsLoginRequired`) verify the existing
+  null/empty-token guard in `SkinPreviewWidget::onUploadClicked` (no crash, no
+  file dialog, login-required status, single `skinUploadFinished(false, "",
+  error)` emission). No production changes. B4 covered; next item is B5.
+
 ### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
 
 - Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from
