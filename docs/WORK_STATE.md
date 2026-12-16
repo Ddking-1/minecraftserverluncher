@@ -1,3 +1,16 @@
+## 2026-12-16 - Async queue retention metric (feat/async-queue-retention-metric)
+
+Status: B3 lefedve. A `server/api/queue.go` `skinQueue`-ján a meglévő mutex
+alatt védett `TTLEvictions` és `CapacityEvictions` számlálók, pillanatképhez a
+`retentionStats()` metódus (nincs új HTTP végpont, külső függőség vagy
+háttérlekérdezés). A tesztek két hibát tártak fel: a kapacitás-prune csak egy
+lezárt elemet törölt, és az `enqueue` beszúrás előtt prune-olt (így
+`maxJobResults+1` elem is maradhatott); a `pruneLocked` most a korlátig törli a
+legrégebbi lezárt elemeket, az `enqueue` pedig beszúrás után prune-ol. Ellenőrzés:
+`go -C server test -count=1 ./api` -> ok; `go -C server test -count=1 ./api -run
+'^TestSkinQueue' -race` -> ok; `go -C server vet ./api` -> tiszta. Következő
+tétel: B4.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full
@@ -2291,3 +2304,15 @@ Status: GREEN for the launcher GUI flow; the mock was verified live and the runn
 - Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
   opaque unsigned tokens, loopback only, state lost on restart.
 - Branch: feat/launcher-gui-foundation.
+
+## B3 JELENTÉS - 2026-12-16
+
+STATUS: B3 implementálva és független bug-hunt auditon ellenőrizve; megerősített nyitott hiba nincs.
+BRANCH: feat/async-queue-retention-metric
+COMMIT: Add async queue retention metrics
+FILES: server/api/queue.go; server/api/queue_test.go; docs/AI_CONTEXT.md; docs/BACKLOG.md; docs/CHANGELOG.md; docs/PROGRESS.md; docs/WORK_STATE.md.
+TESTS: `go -C server build ./...` -> ok; `go -C server vet ./...` -> ok; `go -C server test -count=1 ./api ./auth` -> ok; `go -C server test -count=1 ./api -run '^TestSkinQueue' -race` -> ok; `git diff --check` -> ok.
+SECURITY NOTES: új HTTP végpont, külső függőség és háttérlekérdezés nincs; biztonsági ellenőrzés nem gyengült. A nem terminált eredmények továbbra sem evictálhatók.
+DOCUMENTATION: metrika-szemantika, két javított retention hiba, teszthatár és B4 következő tétel rögzítve.
+MANUAL USER ACTIONS: a task branch mergelése a jóváhagyás után.
+NEXT TASK: B4 SkinPreviewWidget null-pointer guardok ellenőrzése.

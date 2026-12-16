@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Async queue retention metric (2026-12-16, branch `feat/async-queue-retention-metric`)
+
+- `server/api/queue.go`: szálbiztos `TTLEvictions` és `CapacityEvictions`
+  számlálók a `skinQueue`-n, `retentionStats()` pillanatképpel; a kapacitás-prune
+  a korlátig törli a legrégebbi lezárt elemeket, és az `enqueue` beszúrás után
+  prune-ol (korábban egy törlés hívásonként, illetve `maxJobResults+1` elem is
+  maradhatott). `server/api/queue_test.go`: determinisztikus retention tesztek.
+  B3 lefedve, következő tétel a B4.
+
 ### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
 
 - Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from

@@ -1,5 +1,19 @@
 # PROGRESS
 
+## 2026-12-16 - Async queue retention metric (feat/async-queue-retention-metric)
+
+- B3 lefedve: minimális, szálbiztos retention metrika a `skinQueue`-n
+  (`TTLEvictions`, `CapacityEvictions`, `retentionStats()`), új végpont és
+  függőség nélkül.
+- `server/api/queue.go`: a `pruneLocked` most a korlátig törli a legrégebbi
+  lezárt elemeket (korábban csak egyet), és az `enqueue` beszúrás után prune-ol
+  (korábban `maxJobResults+1` elem is maradhatott).
+- `server/api/queue_test.go`: determinisztikus tesztek TTL evictionre,
+  kapacitás evictionre, enqueue korlátra és párhuzamos stats-olvasásra.
+- `go -C server test -count=1 ./api` -> ok; `-race` a `TestSkinQueue` tesztekre
+  -> ok; `go -C server vet ./api` -> tiszta.
+- Következő: B4.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 - All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in

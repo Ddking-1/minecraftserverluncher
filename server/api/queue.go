@@ -40,14 +40,23 @@ const (
 	resultTTL = 15 * time.Minute
 )
 
+// queueRetentionStats is a snapshot of the result store's retention counters.
+type queueRetentionStats struct {
+	Retained          int
+	TTLEvictions      uint64
+	CapacityEvictions uint64
+}
+
 // skinQueue is the in-memory task queue and result store.
 type skinQueue struct {
-	jobs      chan SkinJob
-	mu        sync.Mutex
-	results   map[string]*JobResult
-	nextID    uint64
-	process   func(SkinJob) error
-	closeOnce sync.Once
+	jobs            chan SkinJob
+	mu              sync.Mutex
+	results         map[string]*JobResult
+	nextID          uint64
+	evictedTTL      uint64
+	evictedCapacity uint64
+	process         func(SkinJob) error
+	closeOnce       sync.Once
 }
 
 // newSkinQueue creates and starts the worker pool. process is the persistence
@@ -112,8 +121,8 @@ func (q *skinQueue) enqueue(accountID int64, variant string, data []byte) (strin
 	jobID := hex.EncodeToString(token) + "-" + strconv.FormatUint(id, 10)
 
 	q.mu.Lock()
-	q.pruneLocked()
 	q.results[jobID] = &JobResult{ID: jobID, AccountID: accountID, Status: "queued"}
+	q.pruneLocked()
 	q.mu.Unlock()
 
 	job := SkinJob{ID: jobID, AccountID: accountID, Variant: variant, Data: data, Created: time.Now().UTC()}
@@ -141,38 +150,43 @@ func (q *skinQueue) result(id string) (*JobResult, bool) {
 	return &copyR, true
 }
 
-// pruneLocked drops terminal results past their TTL and, if the map is still
-// over the cap, the oldest finished entries. The caller must hold q.mu.
+// pruneLocked drops terminal results past their TTL and, while the map is over
+// the cap, the oldest finished entries. The caller must hold q.mu.
 func (q *skinQueue) pruneLocked() {
 	cutoff := time.Now().Add(-resultTTL)
 	for id, r := range q.results {
 		if (r.Status == "done" || r.Status == "failed") && r.DoneAt.Before(cutoff) {
 			delete(q.results, id)
+			q.evictedTTL++
 		}
 	}
-	if len(q.results) <= maxJobResults {
-		return
+	for len(q.results) > maxJobResults {
+		oldestID := ""
+		var oldestDone time.Time
+		found := false
+		for id, r := range q.results {
+			if r.Status != "done" && r.Status != "failed" {
+				continue
+			}
+			if !found || r.DoneAt.Before(oldestDone) {
+				oldestID, oldestDone, found = id, r.DoneAt, true
+			}
+		}
+		if !found {
+			return
+		}
+		delete(q.results, oldestID)
+		q.evictedCapacity++
 	}
+}
 
-	// Still too many: evict the oldest finished entries first.
-	type candidate struct {
-		id   string
-		done time.Time
+// retentionStats returns a thread-safe snapshot of the retention counters.
+func (q *skinQueue) retentionStats() queueRetentionStats {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return queueRetentionStats{
+		Retained:          len(q.results),
+		TTLEvictions:      q.evictedTTL,
+		CapacityEvictions: q.evictedCapacity,
 	}
-	var finished []candidate
-	for id, r := range q.results {
-		if r.Status == "done" || r.Status == "failed" {
-			finished = append(finished, candidate{id: id, done: r.DoneAt})
-		}
-	}
-	if len(finished) == 0 {
-		return
-	}
-	oldest := finished[0]
-	for _, c := range finished[1:] {
-		if c.done.Before(oldest.done) {
-			oldest = c
-		}
-	}
-	delete(q.results, oldest.id)
 }

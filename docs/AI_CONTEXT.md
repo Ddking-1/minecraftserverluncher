@@ -12,6 +12,19 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Frissítés 2026-12-16 (`feat/async-queue-retention-metric`):** a B3 backlog-tétel
+lefedve. Az async skin queue (`server/api/queue.go`) két, a meglévő mutex alatt
+védett számlálót kapott: `TTLEvictions` és `CapacityEvictions`; ezek pillanatképe
+a `retentionStats()` metódussal olvasható (nincs új HTTP végpont, külső függőség
+vagy háttérlekérdezés). A tesztek két retention hibát is feltártak és javítva
+lettek: a kapacitás-prune korábban csak egy lezárt elemet törölt hívásonként, az
+`enqueue` pedig beszúrás előtt prune-olt (így `maxJobResults+1` elem is maradhatott);
+most a `pruneLocked` a legrégebbi lezárt elemeket törli a korlátig, az `enqueue`
+pedig beszúrás után prune-ol. Ellenőrzés: `go -C server test -count=1 ./api` ->
+ok; `go -C server test -count=1 ./api -run '^TestSkinQueue' -race` -> ok;
+`go -C server vet ./api` -> tiszta. Következő tétel: B4 (SkinPreviewWidget
+null-pointer guardok).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

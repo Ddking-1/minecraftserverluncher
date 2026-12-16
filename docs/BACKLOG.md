@@ -80,6 +80,18 @@ B1. Image decode error paths return 4xx not 5xx.
 B2. Idempotent shutdown of rate-limiter cleanup goroutine (already done) —
     verify in tests.
 B3. Async queue: bounded result retention (already done) — add metric.
+    **DONE (2026-12-16, `feat/async-queue-retention-metric`):** covered by
+    tests and a minimal in-memory metric, no endpoint/dependency/background
+    work added. `server/api/queue.go` keeps two mutex-guarded counters on
+    `skinQueue` — `TTLEvictions` and `CapacityEvictions` — read as a snapshot
+    via `retentionStats()`. The tests exposed two retention bugs fixed in the
+    same root cause: capacity pruning removed only one finished entry per call,
+    and `enqueue` pruned before inserting (allowing `maxJobResults+1` results).
+    `pruneLocked` now evicts oldest finished entries until the bound holds and
+    `enqueue` inserts before pruning. Verified with
+    `go -C server test -count=1 ./api` -> ok, `go -C server test -count=1
+    ./api -run '^TestSkinQueue' -race` -> ok, `go -C server vet ./api` -> clean.
+    B4 is next.
 B4. Launcher: null-pointer guards in SkinPreviewWidget (already done).
 B5. Update manifest HMAC verification end-to-end test.
 
