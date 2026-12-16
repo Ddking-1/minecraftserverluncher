@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -106,6 +107,64 @@ func TestRateLimiterGCLeak(t *testing.T) {
 	// Use enough keys and time to trigger potential cleanup backlog.
 	for i := 0; i < 50; i++ {
 		l.Allow(string(rune('a' + i)))
+	}
+}
+
+// B2: Stop must be idempotent and safe under concurrent calls, must close the
+// shutdown signal the cleanup loop selects on, and must return without
+// blocking. The cleanup goroutine exits asynchronously on that signal; this
+// test does not assert a deterministic goroutine join.
+func TestRateLimiterStopIsIdempotentAndConcurrent(t *testing.T) {
+	// Arrange: a limiter whose cleanup ticker will not fire during the test.
+	l := NewRateLimiter(Config{CleanupInterval: time.Hour, CleanupTolerance: time.Hour})
+
+	// The shutdown signal is open before Stop.
+	select {
+	case <-l.cleanupDone:
+		t.Fatal("cleanupDone was closed before Stop")
+	default:
+	}
+
+	// Act: repeated Stop calls must not panic or block.
+	for i := 0; i < 3; i++ {
+		l.Stop()
+	}
+
+	// Assert: the shutdown signal is closed (receive on a closed channel
+	// succeeds immediately).
+	select {
+	case <-l.cleanupDone:
+	default:
+		t.Fatal("cleanupDone is not closed after repeated Stop")
+	}
+
+	// Act: concurrent Stop calls on a fresh limiter must all return.
+	l2 := NewRateLimiter(Config{CleanupInterval: time.Hour, CleanupTolerance: time.Hour})
+	const callers = 32
+	var wg sync.WaitGroup
+	wg.Add(callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			defer wg.Done()
+			l2.Stop()
+		}()
+	}
+	returned := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(returned)
+	}()
+
+	// Assert: all callers finish within a generous bound and the signal is closed.
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("concurrent Stop calls did not return")
+	}
+	select {
+	case <-l2.cleanupDone:
+	default:
+		t.Fatal("cleanupDone is not closed after concurrent Stop")
 	}
 }
 

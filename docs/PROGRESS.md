@@ -1,5 +1,14 @@
 # PROGRESS
 
+## 2026-12-15 - Rate-limiter shutdown test (test/rate-limiter-shutdown)
+
+- B2 lefedve, csak teszttel; termékkód nem változott.
+- `server/api/ratelimit_test.go` `TestRateLimiterStopIsIdempotentAndConcurrent`:
+  ismételt és párhuzamos `Stop` hívás panic/blokkolás nélkül, a `cleanupDone`
+  jelzőcsatorna lezáródik; nem állít determinisztikus goroutine-join-t.
+- `go -C server test -count=20 ./api -run '^TestRateLimiterStop'` -> ok.
+- Következő: B3 (async queue bounded retention metrika).
+
 ## 2026-12-15 - Skin decode client errors (test/skin-decode-client-errors)
 
 - B1 lefedve; szintetikus csonka PNG tesztek a meglévő skin API tesztfájlokban.

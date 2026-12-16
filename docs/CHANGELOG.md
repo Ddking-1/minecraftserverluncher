@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Rate-limiter shutdown test (2026-12-15, branch `test/rate-limiter-shutdown`)
+
+- `server/api/ratelimit_test.go`:
+  `TestRateLimiterStopIsIdempotentAndConcurrent` igazolja, hogy a
+  `RateLimiter.Stop` ismételten és párhuzamosan hívható panic/blokkolás nélkül,
+  és lezárja a `cleanupDone` jelzőcsatornát. Termékkód nem változott; B2
+  lefedve, következő tétel a B3.
+
 ### Skin decode client errors (2026-12-15, branch `test/skin-decode-client-errors`)
 
 - `server/api/skins_test.go`, `server/api/skin_files_route_test.go`,

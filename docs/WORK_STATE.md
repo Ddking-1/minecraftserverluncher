@@ -1,3 +1,14 @@
+## 2026-12-15 - Rate-limiter shutdown test (test/rate-limiter-shutdown)
+
+Status: B2 lefedve, csak teszttel; termékkód nem változott. A
+`server/api/ratelimit_test.go` `TestRateLimiterStopIsIdempotentAndConcurrent`
+teszt igazolja, hogy a `RateLimiter.Stop` ismételten (3x) és párhuzamosan
+(32 goroutine) hívható panic és blokkolás nélkül, valamint hogy a `cleanupDone`
+leállítási jelzőcsatorna lezáródik. A cleanup goroutine erre a jelre lép ki; a
+teszt nem állít determinisztikus goroutine-join-t. Ellenőrzés:
+`go -C server test -count=20 ./api -run '^TestRateLimiterStop'` -> ok.
+Következő tétel: B3 (async queue bounded retention metrika).
+
 ## 2026-12-15 - Skin decode client errors (test/skin-decode-client-errors)
 
 Status: B1 lefedve. Szintetikus csonka PNG fixture-ök bizonyítják, hogy a
@@ -2357,3 +2368,15 @@ Status: GREEN for the launcher GUI flow; the mock was verified live and the runn
 - Limits: no e-mail verification, no CAPTCHA, no admin UI, no avatar crop,
   opaque unsigned tokens, loopback only, state lost on restart.
 - Branch: feat/launcher-gui-foundation.
+
+## B2 JELENTÉS - 2026-12-15
+
+STATUS: B2 audit és ellenőrzés kész; nincs megerősített hiba, termékkód nem változott.
+BRANCH: test/rate-limiter-shutdown
+COMMIT: Test idempotent rate limiter shutdown
+FILES: server/api/ratelimit_test.go; docs/AI_CONTEXT.md; docs/BACKLOG.md; docs/CHANGELOG.md; docs/PROGRESS.md; docs/WORK_STATE.md.
+TESTS: freecode audit és race-detector futás rendben; `go -C server test -count=20 ./api -run '^TestRateLimiterStop'` -> ok; `go -C server vet ./...` -> ok; `git diff --check` -> ok.
+SECURITY NOTES: biztonsági ellenőrzés nem változott és nem került eltávolításra.
+DOCUMENTATION: B2 állapot, teszthatár és következő tétel rögzítve.
+MANUAL USER ACTIONS: a task branch mergelése a jóváhagyás után.
+NEXT TASK: B3 async queue bounded retention metrika.

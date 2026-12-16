@@ -67,6 +67,16 @@ teljes dekódolás a `server/auth/image.go`-ban, meghívva a `handleUploadSkin`
 változatlan. Ellenőrzés: `go -C server test -count=1 ./api` -> ok. Következő
 tétel: B2 (rate-limiter leállítás teszt).
 
+**Frissítés 2026-12-15 (`test/rate-limiter-shutdown`):** a B2 backlog-tétel
+lefedve, csak teszttel, termékkód változtatása nélkül. A
+`server/api/ratelimit_test.go` `TestRateLimiterStopIsIdempotentAndConcurrent`
+teszt igazolja, hogy a `RateLimiter.Stop` ismételten és párhuzamosan hívható
+panic és blokkolás nélkül, és hogy a `cleanupDone` leállítási jelzőcsatorna
+lezáródik (a cleanup goroutine erre a jelre lép ki; a teszt nem állít
+determinisztikus goroutine-join-t). Ellenőrzés:
+`go -C server test -count=20 ./api -run '^TestRateLimiterStop'` -> ok. Következő
+tétel: B3 (async queue bounded retention metrika).
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

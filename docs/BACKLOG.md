@@ -131,6 +131,14 @@ B1. Image decode error paths return 4xx not 5xx.
     `go -C server test -count=1 ./api` -> ok. B2 is next.
 B2. Idempotent shutdown of rate-limiter cleanup goroutine (already done) —
     verify in tests.
+    **DONE (2026-12-15, `test/rate-limiter-shutdown`):** covered by tests only,
+    no product code changed. `server/api/ratelimit_test.go`
+    `TestRateLimiterStopIsIdempotentAndConcurrent` proves `RateLimiter.Stop`
+    can be called repeatedly and concurrently without panics or blocking, and
+    that the `cleanupDone` shutdown signal is closed (the goroutine exits on
+    that signal; the test does not assert a deterministic goroutine join).
+    Verified with `go -C server test -count=20 ./api -run
+    '^TestRateLimiterStop'` -> ok. B3 is next.
 B3. Async queue: bounded result retention (already done) — add metric.
 B4. Launcher: null-pointer guards in SkinPreviewWidget (already done).
 B5. Update manifest HMAC verification end-to-end test.
