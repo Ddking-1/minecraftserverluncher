@@ -6,6 +6,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPair>
+#include <QPoint>
 #include <QString>
 
 #include <functional>
@@ -78,6 +79,15 @@ public:
 
     [[nodiscard]] QString settingsPath() const;
     [[nodiscard]] static QString defaultSettingsPath();
+
+    // Win32 hit testing (WM_NCHITTEST lParam, ScreenToClient) works in physical
+    // pixels, while Qt widgets live in logical (device-independent) pixels.
+    // Comparing the two directly lets the resize border grow with the display
+    // scale: at 125% the right ~24% and bottom ~20% of the window answered as
+    // the window edge and swallowed clicks meant for buttons there. This turns
+    // a physical client-area point into Qt logical widget coordinates.
+    [[nodiscard]] static QPoint physicalClientToLogical(const QPoint &clientPhysical,
+                                                        qreal devicePixelRatio);
 
     [[nodiscard]] Screen currentScreen() const;
     void showSettings(bool open);

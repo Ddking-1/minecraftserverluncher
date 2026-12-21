@@ -1,5 +1,27 @@
 # PROGRESS
 
+## 2026-12-21 - Frameless resize border no longer swallows clicks on scaled displays (`fix/nchittest-physical-pixels`)
+
+- Bug: on a 125% display the right ~24% and bottom ~20% of the launcher window
+  answered `WM_NCHITTEST` as the resize border (cursor turned into the resize
+  arrow, buttons there could not be clicked). Cause: `LauncherWindow::nativeEvent`
+  compared `GET_X_LPARAM/GET_Y_LPARAM` + `mapFromGlobal` (physical pixels) with
+  `width()`/`height()` and `m_titleBar->pos()` (Qt logical pixels); at a DPR of
+  1.25 the 6 lp border became 6 physical pixels measured against logical sizes.
+- Fix: `LauncherWindow::physicalClientToLogical()` (ScreenToClient + divide by
+  `devicePixelRatioF()`); hit test now uses physical client pixels converted to
+  logical space. Same approach as Qt-Nice-Frameless-Window (`x / dpr`) and the
+  Qt forum high-DPI frame threads.
+- Test: `test_launcher_window` new case `resizeBorderConvertsPhysicalHitPointsToLogical`
+  (100% / 125% / 150% / junk ratio); full `test_launcher_window` 35/35 pass.
+- Live probe on the built exe: old build @ `QT_SCALE_FACTOR=1.25` returned
+  HTRIGHT/HTBOTTOM from the edge inward 300 / 200 physical px; fixed build only
+  the outer 6 logical px (17px at 125%), everything inside is HTCLIENT; at 100%
+  unchanged.
+- Not verified: real mouse drag-resize on a 125% monitor (probe used
+  WM_NCHITTEST directly), and the installed `Program Files` 0.2.6 exe still has
+  the bug until the next installer release.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 - All ten audit findings (`JP-01`..`JP-10`) fixed; the remediation table is in

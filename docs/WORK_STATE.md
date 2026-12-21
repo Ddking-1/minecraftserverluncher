@@ -1,3 +1,33 @@
+## 2026-12-21 - Frameless resize border DPI fix (`fix/nchittest-physical-pixels`)
+
+Status: fixed on branch `fix/nchittest-physical-pixels` (from `origin/master`),
+unit test and live hit-test probe pass; not yet merged to master and not yet in
+a released installer.
+
+- Root cause: `LauncherWindow::nativeEvent` (`WM_NCHITTEST`) fed physical screen
+  pixels (`GET_X_LPARAM`/`mapFromGlobal`) into comparisons against logical Qt
+  geometry (`width()`, `height()`, `m_titleBar->pos()`). With display scaling
+  125% (laptop) the 6 logical-pixel resize strip was measured as 6 physical
+  pixels, so at a 940x767 logical window (1175x959 physical) every point within
+  300 px of the right edge and 200 px of the bottom edge returned HTRIGHT /
+  HTBOTTOM / HTBOTTOMRIGHT. At 100% it was invisible.
+- Fix: new static helper `LauncherWindow::physicalClientToLogical(QPoint, qreal)`
+  (declared in `launcher/gui/LauncherWindow.h`); `WM_NCHITTEST` now does
+  `ScreenToClient(msg->hwnd, &cursor)` and divides by `devicePixelRatioF()`
+  before the existing title-bar / border logic. Matches the high-DPI handling in
+  Qt-Nice-Frameless-Window (`x / dpr`, `y / dpr`).
+- Checks: `test_launcher_window` -> 35 passed, 0 failed (new
+  `resizeBorderConvertsPhysicalHitPointsToLogical`). Live probe on
+  `build/MinecraftLauncher.exe` with `QT_SCALE_FACTOR=1.25`: edge -3/-7 px =
+  HTRIGHT/HTBOTTOM, edge -20/-60/-300 px and centre = HTCLIENT, left +3 px =
+  HTLEFT, top +16 px = HTCAPTION; at 100% edge -7 px is already HTCLIENT.
+  Probe done by posting `WM_NCHITTEST` via `SendMessageTimeout`; a real mouse
+  drag-resize on a 125% monitor was not run.
+- Unresolved: installed `C:\Program Files\MinecraftServerLauncher\MinecraftLauncher.exe`
+  (0.2.6) still contains the old hit test until a new installer is built and
+  deployed; the working tree on `test/join-ticket-transport-e2e` has the same
+  patch applied locally but not committed there.
+
 ## 2026-12-15 - Java provisioning audit closed (feat/instance-provisioning)
 
 Status: all ten audit findings (`JP-01`..`JP-10`) are fixed and the full

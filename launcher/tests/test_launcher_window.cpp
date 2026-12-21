@@ -62,6 +62,7 @@ private slots:
     void hubTierFollowsWidth();
     void playIsDisabledWithoutSession();
     void titleBarHasTheThreeWindowButtons();
+    void resizeBorderConvertsPhysicalHitPointsToLogical();
     void skinViewRendersAWalkingCharacter();
     void skinViewDistinguishesClickFromDrag();
     void skinViewEasesBackAfterIdle();
@@ -388,6 +389,34 @@ void TestLauncherWindow::titleBarHasTheThreeWindowButtons()
     QVERIFY(window.isMaximized());
     maximize->click();
     QVERIFY(!window.isMaximized());
+}
+
+void TestLauncherWindow::resizeBorderConvertsPhysicalHitPointsToLogical()
+{
+    // WM_NCHITTEST arrives in physical pixels while Qt widgets are laid out in
+    // logical pixels. At 100% both are the same.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(0, 0), 1.0), QPoint(0, 0));
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(1024, 576), 1.0), QPoint(1024, 576));
+
+    // 125% display: a 1024x576 logical window is 1280x720 physical, so the 6 lp
+    // resize strip starts at physical 1272 (logical 1018) on the right and
+    // physical 713 (logical 570) at the bottom. Comparing the physical point
+    // straight against the logical size moved that edge to physical 1018 / 570,
+    // turning the right ~24% and bottom ~20% of the window into a resize border
+    // that swallowed clicks aimed at buttons there.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(1272, 500), 1.25), QPoint(1018, 400));
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(700, 713), 1.25), QPoint(560, 570));
+    const QPoint rightOfPlayButton =
+        LauncherWindow::physicalClientToLogical(QPoint(1018, 570), 1.25);
+    QVERIFY(rightOfPlayButton.x() < 1024 - 6);
+    QVERIFY(rightOfPlayButton.y() < 576 - 6);
+
+    // 150% display: 1536x864 physical for the same logical window.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(1527, 400), 1.5), QPoint(1018, 267));
+    QVERIFY(LauncherWindow::physicalClientToLogical(QPoint(1176, 400), 1.5).x() < 1024 - 6);
+
+    // A junk ratio must not divide by zero.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(12, 34), 0.0), QPoint(12, 34));
 }
 
 void TestLauncherWindow::skinViewRendersAWalkingCharacter()

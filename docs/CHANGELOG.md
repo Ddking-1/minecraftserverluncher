@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Frameless hit test honors display scaling (2026-12-21, branch `fix/nchittest-physical-pixels`)
+
+- Launcher (`gui/LauncherWindow.{h,cpp}`): `WM_NCHITTEST` now converts the cursor
+  from physical screen pixels to physical client pixels (`ScreenToClient`) and
+  then to Qt logical pixels via the new `LauncherWindow::physicalClientToLogical`
+  helper using `devicePixelRatioF()`. Before, on displays scaled above 100%
+  (e.g. 125% laptop panels) the resize border grew with the scaling factor and
+  the right ~24% / bottom ~20% of the window returned HTRIGHT/HTBOTTOM and
+  swallowed clicks on buttons there (cursor changed to the resize arrow inside
+  the window). At 100% behaviour is unchanged.
+- Test (`tests/test_launcher_window.cpp`): `resizeBorderConvertsPhysicalHitPointsToLogical`
+  covers 100%, 125%, 150% and a zero ratio.
+
 ### Java auto-provisioning and worker-CLI protocol update (2026-12-15, branch `feat/instance-provisioning`)
 
 - Launcher (`launch/java/JavaProvisioner`): per-instance Java provisioning from

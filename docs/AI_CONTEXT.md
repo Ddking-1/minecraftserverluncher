@@ -12,6 +12,14 @@ Minecraft 1.21.11
 Fabric 0.19.2
 Java 24
 
+**Update 2026-12-21 (`fix/nchittest-physical-pixels`):** the launcher window's
+`WM_NCHITTEST` resize border was computed from physical pixel coordinates
+against logical Qt geometry, so on a 125%-scaled display the right ~24% and
+bottom ~20% of the window worked as the window edge and swallowed clicks. The
+hit test now runs `ScreenToClient` + `physicalClientToLogical(..., devicePixelRatioF())`
+before the title-bar/border checks. Unit test
+`resizeBorderConvertsPhysicalHitPointsToLogical` in `test_launcher_window`.
+
 **Update 2026-12-10 (`feat/session-network-hardening`):** a join ticket is now
 bound to the network it was requested from and the backend allows only one live
 game connection per account. See `docs/NETWORK_BINDING.md` and DECISION-021.

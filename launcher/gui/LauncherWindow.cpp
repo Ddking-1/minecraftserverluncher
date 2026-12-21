@@ -3415,6 +3415,15 @@ void LauncherWindow::keyPressEvent(QKeyEvent *event)
     QMainWindow::keyPressEvent(event);
 }
 
+QPoint LauncherWindow::physicalClientToLogical(const QPoint &clientPhysical,
+                                               qreal devicePixelRatio)
+{
+    if (devicePixelRatio <= 0.0)
+        return clientPhysical;
+    return QPoint(qRound(clientPhysical.x() / devicePixelRatio),
+                  qRound(clientPhysical.y() / devicePixelRatio));
+}
+
 bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
 {
 #ifdef Q_OS_WIN
@@ -3442,8 +3451,13 @@ bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qin
             }
             break;
         case WM_NCHITTEST: {
+            // The message carries physical screen pixels; bring the point into
+            // physical client pixels and then into Qt's logical widget space,
+            // otherwise the resize border scales with the display DPI.
+            POINT cursor{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+            ScreenToClient(msg->hwnd, &cursor);
             const QPoint local =
-                mapFromGlobal(QPoint(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)));
+                physicalClientToLogical(QPoint(cursor.x, cursor.y), devicePixelRatioF());
             // The caption buttons are ordinary widgets inside the client area.
             // Returning HTMINBUTTON/HTMAXBUTTON/HTCLOSE here makes Windows paint
             // its own pressed frame (the retro flash) and consume the first
