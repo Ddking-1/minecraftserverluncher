@@ -511,6 +511,9 @@ QLabel#hubBanner {
     font-weight: 600;
     color: %1;
 }
+QLabel#hubBrandWordmark {
+    color: %1;
+}
 QLabel#serverDetailLabel {
     font-size: 12px;
     color: %5;

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### BareLauncher rebrand: identity, icon, installer/update rename (2026-12-23)
+
+- New brand: nether-portal icon kit (16..256 px PNG + multi-res .ico) replaces
+  the old SzetfagyunkSMP lockup; title bar icon + `BareLauncher` title, hub
+  brand row (icon + wordmark), settings card title and window title.
+- App identity `BareLauncher` (Qt org/app, `BareLauncher.exe`, `Version.h`,
+  `barelauncher.rc` icon + version info, User-Agent, `.barelauncher` paths,
+  update download `BareLauncher-<v>-setup.exe`). The server header image
+  (`hubBannerImage`) is unchanged.
+- New `LegacyDataMigration`: atomic rename of the old
+  `MinecraftServerLauncher/MinecraftLauncher` AppData/LocalAppData directories
+  to `BareLauncher/BareLauncher` before logging starts; copy fallback keeps the
+  old directory; non-empty targets are never overwritten.
+- Installer `packaging/nsis/BareLauncher.nsi` + `build-installer.ps1`: stages
+  `BareLauncher.exe`, outputs `BareLauncher-<v>-setup.exe`, creates shortcuts
+  using the exe's embedded high-resolution icon, and only after the new
+  install is registered removes legacy shortcuts (per-user + all-users),
+  registry keys and program files; uninstall sweeps legacy leftovers too.
+- Update URL filename updated in `server/api/updates.go` and
+  `lite-server/main.go` (the untracked `lite-server/` folder is left
+  uncommitted).
+- Tests: new `legacy_data_migration` (6 cases); `launcher_window` updated;
+  full `ctest --test-dir build` 44/44 passed; Go update tests passed.
+
 ### Launcher brand logo in the title bar and hub (2026-12-22)
 
 - Added the SzetfagyunkSMP brand kit PNGs (light/dark horizontal lockup and the

@@ -1,5 +1,21 @@
 # PROGRESS
 
+## 2026-12-23 - BareLauncher rebrand (feat/launcher-brand-logo)
+
+- BareLauncher identity: nether-portal icons (16..256 + .ico), exe
+  `BareLauncher.exe` with embedded icon/version rc, title bar + hub brand row
+  + settings card + window title, User-Agent, `.barelauncher` fallback,
+  update file `BareLauncher-<v>-setup.exe`.
+- Non-destructive AppData migration (`LegacyDataMigration`) runs before
+  logging: atomic rename, copy fallback, never overwrites existing target.
+- Installer renamed (`BareLauncher.nsi`, stage `BareLauncher.exe`, output
+  `BareLauncher-<v>-setup.exe`); new files/shortcuts/registry first, then
+  `RemoveLegacy` cleans old shortcuts (all contexts), registry keys, files.
+- Server update filename updated (`server/api/updates.go`; `lite-server/`
+  change stays in untracked working tree).
+- Verified locally only: ctest 44/44, Go update tests pass, dev previews
+  regenerated; no version bump, no deploy - waits for user approval.
+
 ## 2026-12-22 - Launcher brand logo (feat/launcher-brand-logo)
 
 - Title bar: small symbol + `SzetfagyunkSMP`; hub top-left: horizontal lockup

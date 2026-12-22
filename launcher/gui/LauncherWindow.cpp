@@ -39,6 +39,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFont>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGraphicsOpacityEffect>
@@ -92,7 +93,7 @@ QString appDataDirectory()
 {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty())
-        dir = QDir::homePath() + QStringLiteral("/.minecraftserverlauncher");
+        dir = QDir::homePath() + QStringLiteral("/.barelauncher");
     return dir;
 }
 
@@ -102,7 +103,7 @@ QString LauncherWindow::defaultSettingsPath()
 {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     if (dir.isEmpty())
-        dir = QDir::homePath() + QStringLiteral("/.minecraftserverlauncher");
+        dir = QDir::homePath() + QStringLiteral("/.barelauncher");
     return dir + QStringLiteral("/launcher.json");
 }
 
@@ -178,9 +179,9 @@ void LauncherWindow::buildUi()
     root->setSpacing(0);
 
     m_titleBar = new TitleBar(central);
-    m_titleBar->setTitle(tr("SzetfagyunkSMP"));
+    m_titleBar->setTitle(tr("BareLauncher"));
     root->addWidget(m_titleBar);
-    setWindowTitle(tr("SzetfagyunkSMP"));
+    setWindowTitle(tr("BareLauncher"));
 
     m_screens = new QStackedWidget(central);
     m_screens->setObjectName(QStringLiteral("launcherScreens"));
@@ -251,15 +252,31 @@ QWidget *LauncherWindow::buildHub()
     bannerLayout->setContentsMargins(0, 0, 0, 0);
     bannerLayout->setSpacing(0);
 
-    // Top-left brand: the SzetfagyunkSMP horizontal lockup replaces the plain
-    // server-name text; the text label stays as the accessible/fallback title.
-    m_brandLogoLabel = new QLabel(bannerBox);
+    // Top-left brand: BareLauncher's nether-portal mark plus the wordmark,
+    // above the server's own banner image. The text label stays as the
+    // accessible/fallback title.
+    m_brandRow = new QWidget(bannerBox);
+    m_brandRow->setObjectName(QStringLiteral("hubBrandRow"));
+    m_brandRow->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
+    m_brandRow->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    auto *brandLayout = new QHBoxLayout(m_brandRow);
+    brandLayout->setContentsMargins(0, 0, 0, 0);
+    brandLayout->setSpacing(10);
+
+    m_brandLogoLabel = new QLabel(m_brandRow);
     m_brandLogoLabel->setObjectName(QStringLiteral("hubBrandLogo"));
     m_brandLogoLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     m_brandLogoLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-    m_brandLogoLabel->setAccessibleName(tr("SzetfagyunkSMP"));
+    m_brandLogoLabel->setAccessibleName(tr("BareLauncher"));
+    m_brandWordmark = new QLabel(tr("BareLauncher"), m_brandRow);
+    m_brandWordmark->setObjectName(QStringLiteral("hubBrandWordmark"));
+    m_brandWordmark->setTextFormat(Qt::PlainText);
+    m_brandWordmark->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
+    m_brandWordmark->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    brandLayout->addWidget(m_brandLogoLabel, 0, Qt::AlignVCenter);
+    brandLayout->addWidget(m_brandWordmark, 0, Qt::AlignVCenter);
 
-    m_bannerLabel = new QLabel(tr("SzetfagyunkSMP"), bannerBox);
+    m_bannerLabel = new QLabel(tr("BareLauncher"), bannerBox);
     m_bannerLabel->setObjectName(QStringLiteral("hubBanner"));
     m_bannerLabel->setTextFormat(Qt::PlainText);
     m_bannerLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
@@ -270,7 +287,7 @@ QWidget *LauncherWindow::buildHub()
     m_bannerImageLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     m_bannerImageLabel->setScaledContents(false);
     m_bannerImageLabel->hide();
-    bannerLayout->addWidget(m_brandLogoLabel);
+    bannerLayout->addWidget(m_brandRow);
     bannerLayout->addWidget(m_bannerLabel);
     bannerLayout->addWidget(m_bannerImageLabel);
 
@@ -678,7 +695,7 @@ void LauncherWindow::buildSettingsOverlay()
     contentLayout->addWidget(account);
 
     // 4. Launcher.
-    QWidget *launcher = makeSettingsCard(tr("Launcher"), &body, m_settingsContent);
+    QWidget *launcher = makeSettingsCard(tr("BareLauncher"), &body, m_settingsContent);
     m_versionLabel = new QLabel(
         tr("Verzió: %1").arg(QLatin1String(LauncherVersion::kVersion)), launcher);
     m_versionLabel->setObjectName(QStringLiteral("launcherVersionLabel"));
@@ -1258,7 +1275,7 @@ void LauncherWindow::showScreen(Screen screen)
     } else {
         m_screens->setCurrentIndex(index);
     }
-    m_titleBar->setTitle(screen == Screen::Hub ? tr("SzetfagyunkSMP") : tr("Üdvözöllek"));
+    m_titleBar->setTitle(screen == Screen::Hub ? tr("BareLauncher") : tr("Üdvözöllek"));
 }
 
 LauncherWindow::Screen LauncherWindow::currentScreen() const
@@ -2180,7 +2197,7 @@ void LauncherWindow::refreshHub()
         // detail line would only repeat it.
         m_serverDetailLabel->hide();
     } else {
-        m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("SzetfagyunkSMP"));
+        m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("BareLauncher"));
         const int count = m_instanceList != nullptr ? m_instanceList->count() : 0;
         m_serverButton->setVisible(count > 1);
         if (instance != nullptr) {
@@ -2305,7 +2322,6 @@ void LauncherWindow::applyServerIdentity(bool loadAssets)
         m_bannerSource = QImage();
         m_bannerImageLabel->clear();
         m_bannerImageLabel->hide();
-        m_bannerLabel->show();
         if (m_backdrop != nullptr) {
             m_backdrop->setBackground(QString(), QString(), m_theme);
             m_backdrop->setBlur(16);
@@ -2416,32 +2432,30 @@ void LauncherWindow::updateBannerPixmap()
 
 void LauncherWindow::updateBrandLogo()
 {
-    if (m_brandLogoLabel == nullptr || m_bannerLabel == nullptr)
+    if (m_brandLogoLabel == nullptr || m_bannerLabel == nullptr || m_brandRow == nullptr)
         return;
-    const QString path = m_theme == Theme::Mode::Light
-                             ? QStringLiteral(":/branding/logo-horizontal-light.png")
-                             : QStringLiteral(":/branding/logo-horizontal-dark.png");
-    const QPixmap source(path);
+    const QPixmap source(QStringLiteral(":/branding/nether-portal-icon-256.png"));
     if (source.isNull()) {
         // Missing artwork must never leave an empty brand slot: keep the
-        // server-name text fallback visible.
+        // text fallback visible.
         m_brandLogoLabel->clear();
-        m_brandLogoLabel->hide();
+        m_brandRow->hide();
         if (m_bannerSource.isNull())
             m_bannerLabel->show();
         return;
     }
     // Height follows the tier and the damped UI scale, like the rest of the
-    // hub; the width keeps the kit's aspect ratio (never stretched).
+    // hub; the width keeps the icon's aspect ratio (never stretched).
     const qreal baseHeight = m_tier == Tier::Compact ? 40.0
                              : (m_tier == Tier::Wide ? 56.0 : 48.0);
     const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
     const int logicalHeight = qMax(1, qRound(baseHeight * m_uiScale));
     const int physicalHeight = qMax(1, qRound(logicalHeight * dpr));
-    QPixmap scaled = source.scaledToHeight(physicalHeight, Qt::SmoothTransformation);
+    QPixmap scaled = source.scaled(physicalHeight, physicalHeight, Qt::KeepAspectRatio,
+                                   Qt::SmoothTransformation);
     if (scaled.isNull()) {
         m_brandLogoLabel->clear();
-        m_brandLogoLabel->hide();
+        m_brandRow->hide();
         if (m_bannerSource.isNull())
             m_bannerLabel->show();
         return;
@@ -2451,7 +2465,15 @@ void LauncherWindow::updateBrandLogo()
     m_brandLogoLabel->setPixmap(scaled);
     m_brandLogoLabel->setFixedSize(logicalWidth, logicalHeight);
     m_brandLogoLabel->show();
-    // The lockup already carries the name; the text banner is only the
+    if (m_brandWordmark != nullptr) {
+        QFont font = m_brandWordmark->font();
+        font.setPixelSize(qMax(10, qRound(baseHeight * 0.55 * m_uiScale)));
+        font.setBold(true);
+        m_brandWordmark->setFont(font);
+        m_brandWordmark->show();
+    }
+    m_brandRow->show();
+    // The brand row carries the launcher name; the text banner is only the
     // fallback when the embedded artwork is unavailable.
     m_bannerLabel->hide();
 }

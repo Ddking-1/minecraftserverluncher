@@ -382,8 +382,15 @@ void TestLauncherWindow::titleBarHasTheThreeWindowButtons()
     auto *brandMark = window.findChild<QLabel *>(QStringLiteral("titleBarBrand"));
     QVERIFY(brandMark != nullptr);
     QVERIFY(!brandMark->pixmap().isNull());
-    QVERIFY(QFile::exists(QStringLiteral(":/branding/logo-horizontal-light.png")));
-    QVERIFY(QFile::exists(QStringLiteral(":/branding/logo-horizontal-dark.png")));
+    auto *titleLabel = window.findChild<QLabel *>(QStringLiteral("titleBarLabel"));
+    QVERIFY(titleLabel != nullptr);
+    // The window opens on the auth screen ("Üdvözöllek"); the hub title is
+    // covered by the hub tests.
+    QCOMPARE(titleLabel->text(), QStringLiteral("Üdvözöllek"));
+    QCOMPARE(window.windowTitle(), QStringLiteral("BareLauncher"));
+    QVERIFY(QFile::exists(QStringLiteral(":/branding/nether-portal-icon-256.png")));
+    QVERIFY(QFile::exists(QStringLiteral(":/branding/nether-portal-icon-16.png")));
+    QVERIFY(!QFile::exists(QStringLiteral(":/branding/symbol-small.png")));
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("windowMinimizeButton")) != nullptr);
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("windowMaximizeButton")) != nullptr);
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("windowCloseButton")) != nullptr);
@@ -980,12 +987,17 @@ void TestLauncherWindow::configTwoServersDriveTheHub()
     QVERIFY(!selector->isHidden());
     QCOMPARE(selector->text(), QStringLiteral("Alfa Szerver"));
 
-    // The embedded brand lockup owns the top-left slot; the text label keeps
-    // the server name as the accessible/fallback title.
+    // The embedded brand row (nether-portal mark + BareLauncher wordmark) owns
+    // the top-left slot; the text label keeps the server name as the
+    // accessible/fallback title.
     auto *brandLogo = window.findChild<QLabel *>(QStringLiteral("hubBrandLogo"));
     QVERIFY(brandLogo != nullptr);
     QVERIFY(!brandLogo->isHidden());
     QVERIFY(!brandLogo->pixmap().isNull());
+    auto *brandWordmark = window.findChild<QLabel *>(QStringLiteral("hubBrandWordmark"));
+    QVERIFY(brandWordmark != nullptr);
+    QVERIFY(!brandWordmark->isHidden());
+    QCOMPARE(brandWordmark->text(), QStringLiteral("BareLauncher"));
     auto *banner = window.findChild<QLabel *>(QStringLiteral("hubBanner"));
     QVERIFY(banner != nullptr);
     QCOMPARE(banner->text(), QStringLiteral("Alfa Szerver"));

@@ -7,13 +7,16 @@
 #include <QApplication>
 #include <QDebug>
 #include <QDir>
+#include <QIcon>
 #include <QStringList>
+#include <QVector>
 
 #ifdef Q_OS_WIN
 #  include <windows.h>
 #endif
 
 #include "app/AppStartup.h"
+#include "app/LegacyDataMigration.h"
 #include "app/UpdateManagerSource.h"
 #include "core/InstancePersistence.h"
 #include "core/BaseInstance.h"
@@ -137,11 +140,27 @@ int main(int argc, char *argv[])
     }
 
     QApplication app(argc, argv);
+    // BareLauncher's multi-resolution mark: the taskbar, the window switcher
+    // and the Alt+Tab icon follow the embedded PNG sizes (16..256 px).
+    QIcon appIcon;
+    for (int size : {16, 20, 24, 32, 40, 48, 64, 128, 256}) {
+        appIcon.addFile(QStringLiteral(":/branding/nether-portal-icon-%1.png").arg(size),
+                        QSize(size, size));
+    }
+    QApplication::setWindowIcon(appIcon);
+
     // Stable identity for QStandardPaths: launcher.json (AppConfigLocation) and
     // the DPAPI-protected token store (AppDataLocation) live under these.
-    QCoreApplication::setOrganizationName(QStringLiteral("MinecraftServerLauncher"));
-    QCoreApplication::setApplicationName(QStringLiteral("MinecraftLauncher"));
+    QCoreApplication::setOrganizationName(QStringLiteral("BareLauncher"));
+    QCoreApplication::setApplicationName(QStringLiteral("BareLauncher"));
     QCoreApplication::setApplicationVersion(LauncherVersion::kVersion);
+
+    // One-time, non-destructive move of the old MinecraftServerLauncher data
+    // directories to the BareLauncher identity. Must run before the log file is
+    // installed, otherwise the new directory would already exist and block the
+    // directory rename.
+    const QVector<LegacyDataMigration::Result> migrations =
+        LegacyDataMigration::migrateLegacyAppData();
 
     // From here on the launcher is a GUI application, so every qInfo/qWarning
     // in every module goes to a rotating log file the player can send in a crash
@@ -149,6 +168,13 @@ int main(int argc, char *argv[])
     const QtMessageHandler previousHandler =
         AppStartup::installFileLogging(AppStartup::defaultLogPath());
     Q_UNUSED(previousHandler);
+    for (const LegacyDataMigration::Result &migration : migrations) {
+        if (!migration.attempted)
+            continue;
+        qInfo() << "legacy app data migration" << migration.oldPath << "->"
+                << migration.newPath << "migrated:" << migration.migrated
+                << "renamed:" << migration.renamed << migration.error;
+    }
     qInfo() << "launcher starting" << LauncherVersion::kVersion;
 
     // The list must outlive the window: the window only holds a pointer to it.

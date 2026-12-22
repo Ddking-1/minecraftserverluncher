@@ -1,8 +1,14 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/branding">
-        <file alias="logo-horizontal-light.png">branding/logo-horizontal-light.png</file>
-        <file alias="logo-horizontal-dark.png">branding/logo-horizontal-dark.png</file>
-        <file alias="symbol-small.png">branding/symbol-small.png</file>
+        <file alias="nether-portal-icon-16.png">branding/nether-portal-icon-16.png</file>
+        <file alias="nether-portal-icon-20.png">branding/nether-portal-icon-20.png</file>
+        <file alias="nether-portal-icon-24.png">branding/nether-portal-icon-24.png</file>
+        <file alias="nether-portal-icon-32.png">branding/nether-portal-icon-32.png</file>
+        <file alias="nether-portal-icon-40.png">branding/nether-portal-icon-40.png</file>
+        <file alias="nether-portal-icon-48.png">branding/nether-portal-icon-48.png</file>
+        <file alias="nether-portal-icon-64.png">branding/nether-portal-icon-64.png</file>
+        <file alias="nether-portal-icon-128.png">branding/nether-portal-icon-128.png</file>
+        <file alias="nether-portal-icon-256.png">branding/nether-portal-icon-256.png</file>
     </qresource>
 </RCC>

@@ -221,7 +221,7 @@ void InstanceProvisioner::fetch(
     QNetworkRequest request{target};
     request.setTransferTimeout(15000);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("MinecraftServerLauncher"));
+                      QStringLiteral("BareLauncher"));
     QNetworkReply *reply = m_network->get(request);
     const quint64 generation = m_generation;
     connect(reply, &QNetworkReply::finished, this,
@@ -313,7 +313,7 @@ void InstanceProvisioner::writeManifest()
 
     m_manifest.insert(QStringLiteral("libraries"), m_libraries);
     m_manifest.insert(QStringLiteral("provisioned_by"),
-                      QStringLiteral("MinecraftServerLauncher"));
+                      QStringLiteral("BareLauncher"));
 
     const QByteArray payload = QJsonDocument(m_manifest).toJson(QJsonDocument::Indented);
     const QString versionPath = m_request.instanceRoot + QStringLiteral("/version.json");

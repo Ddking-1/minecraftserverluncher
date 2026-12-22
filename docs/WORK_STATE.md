@@ -1,3 +1,43 @@
+## 2026-12-23 - BareLauncher rebrand: identity, icon, installer/update rename (feat/launcher-brand-logo)
+
+Status: implemented and verified locally on the dev build and test suite only.
+No version bump, no update manifest change, no deploy; installed launcher and
+the real user AppData were not touched. Waiting for the user's approval.
+
+- Brand: nether-portal icon kit (`C:\AI\szetfagyunksmp\out\nether-portal-icon`)
+  replaces the old SzetfagyunkSMP lockup: 16..256 px PNGs + multi-res
+  `nether-portal-icon.ico` in `launcher/resources/branding/`, qrc updated.
+- Identity: Qt org/app `BareLauncher/BareLauncher`, exe `BareLauncher.exe`
+  (CMake target still `MinecraftLauncher`, `OUTPUT_NAME`), `Version.h kName`,
+  `launcher/resources/barelauncher.rc` (exe icon + VERSIONINFO 0.2.8). Title
+  bar (icon + `BareLauncher`), hub brand row (icon + wordmark label
+  `hubBrandWordmark`), settings card and window title use BareLauncher. The
+  remote `hubBannerImage` server header is unchanged; `.barelauncher` fallback
+  paths and `BareLauncher` User-Agent strings. Update download target is
+  `BareLauncher-<version>-setup.exe`.
+- AppData migration: `launcher/app/LegacyDataMigration.h/.cpp` runs in
+  `main.cpp` before file logging. Atomic directory rename of
+  `%APPDATA%\MinecraftServerLauncher\MinecraftLauncher` ->
+  `%APPDATA%\BareLauncher\BareLauncher` and the LocalAppData pair; copy
+  fallback keeps the old directory if rename fails (locked file); an existing
+  non-empty target is never overwritten. Empty old parent removed only if empty.
+- Installer: `packaging/nsis/BareLauncher.nsi` (old `MinecraftServerLauncher.nsi`
+  removed) + `packaging/build-installer.ps1` stages `BareLauncher.exe` and
+  writes `packaging\out\BareLauncher-<version>-setup.exe`. Install first writes
+  the new files, uninstaller, shortcuts (icon from the exe's embedded
+  multi-size icon) and registry keys, then `RemoveLegacy` removes the old
+  shortcuts in both shell contexts (`MinecraftServerLauncher.lnk` on Desktop /
+  Start Menu), old registry keys and old program files; uninstall also sweeps
+  legacy leftovers. Update filename changed in `server/api/updates.go` (+ test)
+  and `lite-server/main.go` (+ `main_test.go`, README; note `lite-server/`
+  itself is untracked in this repo from earlier work, so those edits stay in
+  the working tree).
+- Tests: `ctest --test-dir build` 44/44 passed (new `legacy_data_migration`,
+  6 cases; updated `launcher_window`, 40/40). `go test ./...` in lite-server
+  and `go test ./api -run Update` in server pass. Previews regenerated:
+  `artifacts/preview-dark-1280.png`, `artifacts/preview-light-1280.png`
+  (offscreen harness with test-mode AppData; real AppData untouched).
+
 ## 2026-12-22 - launcher brand logo in title bar + hub (feat/launcher-brand-logo)
 
 Status: implemented and verified locally on the dev build only. No version bump,

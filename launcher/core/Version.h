@@ -3,6 +3,6 @@
 
 namespace LauncherVersion {
 constexpr const char *kVersion = "0.1.0";
-constexpr const char *kName = "MinecraftServerLauncher";
+constexpr const char *kName = "BareLauncher";
 constexpr const char *kBuildInfo = "development";
 } // namespace LauncherVersion

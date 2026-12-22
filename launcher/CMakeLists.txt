@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(MinecraftLauncher)
 
+if(WIN32)
+    # Needed for resources/barelauncher.rc (executable icon + version info).
+    enable_language(RC)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -293,6 +298,8 @@ add_executable(MinecraftLauncher
     # The dead launch path (hardcoded classpath, token on the command line) is
     # gone. LauncherPartLaunch is the only way a game starts.
     app/AppStartup.cpp
+    app/LegacyDataMigration.cpp
+    app/LegacyDataMigration.h
     app/UpdateManagerSource.cpp
     core/UpdateManager.cpp
     core/UpdateManagerHMAC.cpp
@@ -317,9 +324,9 @@ add_executable(MinecraftLauncher
     launch/steps/VerifyJava.cpp
     updates/UpdateManifest.cpp
     updates/UpdateChecker.cpp
-    # SzetfagyunkSMP brand artwork (light/dark horizontal lockup and the small
-    # title-bar symbol), embedded as a Qt resource so the installed launcher
-    # needs no extra files next to the exe.
+    # BareLauncher brand artwork (nether-portal icon in 16..256 px), embedded
+    # as a Qt resource so the installed launcher needs no extra files next to
+    # the exe.
     resources/branding.qrc
 )
 
@@ -333,7 +340,12 @@ target_include_directories(MinecraftLauncher PRIVATE
 # left an empty cmd window on screen next to the real window. --version still
 # prints, because main.cpp attaches to the console of the process that started
 # it instead of relying on one being allocated.
-set_target_properties(MinecraftLauncher PROPERTIES WIN32_EXECUTABLE TRUE)
+# The installed executable is BareLauncher.exe; the CMake target keeps its
+# historical name so existing build scripts and tests continue to work.
+set_target_properties(MinecraftLauncher PROPERTIES
+    WIN32_EXECUTABLE TRUE
+    OUTPUT_NAME "BareLauncher"
+)
 
 target_link_libraries(MinecraftLauncher PRIVATE
     launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network Qt6::Widgets
@@ -353,6 +365,8 @@ target_sources(MinecraftLauncher PRIVATE
 )
 
 if(WIN32)
+    # Executable icon + version info (BareLauncher / nether-portal icon).
+    target_sources(MinecraftLauncher PRIVATE resources/barelauncher.rc)
     target_link_libraries(MinecraftLauncher PRIVATE bcrypt crypt32 iphlpapi wbemuuid ole32 oleaut32)
 endif()
 
@@ -544,9 +558,20 @@ target_include_directories(test_app_startup PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_app_startup PRIVATE Qt6::Core Qt6::Network)
 add_test(NAME app_startup COMMAND test_app_startup)
 
+# One-time migration of the old MinecraftServerLauncher data directories to
+# the BareLauncher identity: atomic rename, copy fallback, never overwrite.
+add_executable(test_legacy_data_migration
+    tests/test_legacy_data_migration.cpp
+    app/LegacyDataMigration.cpp
+    app/LegacyDataMigration.h
+)
+target_include_directories(test_legacy_data_migration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_legacy_data_migration PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME legacy_data_migration COMMAND test_legacy_data_migration)
+
 # These two targets are defined after LAUNCHER_TEST_TARGETS, so apply the same
 # warnings-as-errors gate here explicitly.
-foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_natives test_app_startup)
+foreach(_late_test IN ITEMS test_launch_command test_pack_profile test_extract_natives test_app_startup test_legacy_data_migration)
     if(MSVC)
         target_compile_options(${_late_test} PRIVATE /W4 /WX)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")

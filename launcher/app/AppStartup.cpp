@@ -95,7 +95,7 @@ QString defaultLogPath()
 {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty())
-        dir = QDir::homePath() + QStringLiteral("/.minecraftserverlauncher");
+        dir = QDir::homePath() + QStringLiteral("/.barelauncher");
     return dir + QStringLiteral("/launcher.log");
 }
 

@@ -47,7 +47,7 @@ func TestUpdatesManifest(t *testing.T) {
 	if body.Update.Version != "1.2.3" {
 		t.Fatalf("version = %q, want 1.2.3", body.Update.Version)
 	}
-	if body.Update.URL != "https://cdn.example.com/MinecraftServerLauncher-1.2.3-setup.exe" {
+	if body.Update.URL != "https://cdn.example.com/BareLauncher-1.2.3-setup.exe" {
 		t.Fatalf("url = %q", body.Update.URL)
 	}
 	if body.Update.SHA256 != "aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999" {

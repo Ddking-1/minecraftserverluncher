@@ -68,7 +68,7 @@ func VerifyManifestSignature(key, version, url, sha256Hex string, mandatory bool
 func (s *Server) handleUpdatesManifest(w http.ResponseWriter, r *http.Request) {
 	upd := LauncherUpdate{
 		Version:   s.cfg.LauncherVersion,
-		URL:       strings.TrimRight(s.cfg.UpdateBaseURL, "/") + "/MinecraftServerLauncher-" + s.cfg.LauncherVersion + "-setup.exe",
+		URL:       strings.TrimRight(s.cfg.UpdateBaseURL, "/") + "/BareLauncher-" + s.cfg.LauncherVersion + "-setup.exe",
 		SHA256:    s.cfg.UpdateSHA256,
 		Mandatory: s.cfg.UpdateMandatory,
 	}

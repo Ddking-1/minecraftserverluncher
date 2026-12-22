@@ -2,6 +2,23 @@
 
 > ⚠️ **Disclaimer:** The code in this repository is heavily generated and maintained by AI assistants. As such, there is no guarantee of continuous updates, bug fixes, or long-term maintenance. Use at your own risk.
 
+**Update 2026-12-23 (`feat/launcher-brand-logo`):** the launcher is now
+**BareLauncher**. Identity: Qt org/app `BareLauncher/BareLauncher`, exe
+`BareLauncher.exe` (CMake target stays `MinecraftLauncher`, `OUTPUT_NAME`),
+`Version.h kName`, `resources/barelauncher.rc` (embedded multi-size exe icon +
+VERSIONINFO). Brand: nether-portal icons (16..256 px + .ico) in
+`launcher/resources/branding/`, title bar icon + `BareLauncher`, hub brand row
+(`hubBrandLogo` + `hubBrandWordmark`), settings card and window title; the
+server header image stays. `LegacyDataMigration` runs before logging and
+atomically renames the old AppData/LocalAppData directories
+(`MinecraftServerLauncher/MinecraftLauncher` -> `BareLauncher/BareLauncher`),
+with a copy fallback and never overwriting a non-empty target. Installer is
+`packaging/nsis/BareLauncher.nsi` (output `BareLauncher-<v>-setup.exe`,
+staged `BareLauncher.exe`) and cleans legacy shortcuts/registry/files only
+after installing the new ones. Update filename is `BareLauncher-<v>-setup.exe`
+in `server/api/updates.go` and `lite-server/main.go`. Tests: ctest 44/44.
+Local dev-build verification only; no version bump, deploy or release yet.
+
 **Update 2026-12-22 (`feat/launcher-brand-logo`):** the launcher now carries the
 SzetfagyunkSMP brand artwork as an embedded Qt resource
 (`launcher/resources/branding.qrc`, generated from

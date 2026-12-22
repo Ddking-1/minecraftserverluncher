@@ -509,7 +509,7 @@ void JavaProvisioner::fetchMetadata()
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("MinecraftServerLauncher"));
+                      QStringLiteral("BareLauncher"));
 
     const quint64 generation = m_generation;
     QNetworkReply *reply = m_network->get(request);
@@ -584,7 +584,7 @@ void JavaProvisioner::downloadArchive()
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("MinecraftServerLauncher"));
+                      QStringLiteral("BareLauncher"));
 
     const quint64 generation = m_generation;
     QNetworkReply *reply = m_network->get(request);
