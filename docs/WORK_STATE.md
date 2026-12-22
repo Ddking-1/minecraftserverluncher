@@ -23,6 +23,9 @@ user's approval of the previews before any update is cut.
   the logo is loaded, shown if the artwork is missing); the remote
   `hubBannerImage` still renders below the logo. `applyTier` calls
   `updateBrandLogo()` before `updateBannerPixmap()`.
+- Follow-up: the old `serverDetailLabel` line ("name · id") under the header is
+  hidden in every normal hub state, because the logo already carries the name;
+  it is shown only for the "no instance" hint.
 - Tests: `test_launcher_window.cpp` updated
   (`configTwoServersDriveTheHub` checks the visible `hubBrandLogo` pixmap and
   hidden `hubBanner`; `titleBarHasTheThreeWindowButtons` checks the

@@ -295,6 +295,9 @@ QWidget *LauncherWindow::buildHub()
     // One line by design: a wrapped label's size hint would be the width of its
     // first line and the rest ("· server-id") would be clipped.
     m_serverDetailLabel->setWordWrap(false);
+    // Only the "no instance" hint uses this line now; the brand lockup owns the
+    // top-left identity slot.
+    m_serverDetailLabel->hide();
 
     // Bottom-left: the player. The 3D viewer paints the nametag itself so the
     // plate can follow the head angle; the QLabel is only the accessible text
@@ -2173,7 +2176,9 @@ void LauncherWindow::refreshHub()
         m_serverButton->setText(server->displayName);
         m_serverButton->setVisible(m_servers.size() > 1);
         m_serverButton->setToolTip(tr("Szerver választása"));
-        m_serverDetailLabel->setText(tr("%1 · %2").arg(server->displayName, server->id));
+        // The brand lockup already carries the name; the old "name · id"
+        // detail line would only repeat it.
+        m_serverDetailLabel->hide();
     } else {
         m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("SzetfagyunkSMP"));
         const int count = m_instanceList != nullptr ? m_instanceList->count() : 0;
@@ -2181,12 +2186,13 @@ void LauncherWindow::refreshHub()
         if (instance != nullptr) {
             m_serverButton->setText(instance->name());
             m_serverButton->setToolTip(QString());
-            m_serverDetailLabel->setText(tr("%1 · %2").arg(instance->name(), instance->id()));
+            m_serverDetailLabel->hide();
         } else {
             m_serverButton->setText(tr("Nincs szerver"));
             m_serverButton->setToolTip(QString());
             m_serverDetailLabel->setText(
                 tr("Nincs játék példány. Hozz létre egyet az instances mappában."));
+            m_serverDetailLabel->show();
         }
     }
 

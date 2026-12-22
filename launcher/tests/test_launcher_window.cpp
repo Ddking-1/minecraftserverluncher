@@ -990,6 +990,10 @@ void TestLauncherWindow::configTwoServersDriveTheHub()
     QVERIFY(banner != nullptr);
     QCOMPARE(banner->text(), QStringLiteral("Alfa Szerver"));
     QVERIFY(banner->isHidden());
+    // The old "name · id" detail line is gone; only the no-instance hint uses it.
+    auto *detail = window.findChild<QLabel *>(QStringLiteral("serverDetailLabel"));
+    QVERIFY(detail != nullptr);
+    QVERIFY(detail->isHidden());
 
     auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
     QCOMPARE(play->text(), QStringLiteral("BELÉPÉS"));

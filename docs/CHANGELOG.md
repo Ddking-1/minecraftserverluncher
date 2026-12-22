@@ -12,7 +12,9 @@
 - Hub top-left: the horizontal lockup replaces the plain server-name label,
   picking the `color` or `color-on-dark` variant by theme and sizing by tier
   and damped UI scale; the text banner stays as accessible/fallback text and
-  the remote banner image is unchanged.
+  the remote banner image is unchanged. The old "name · id" detail line under
+  the header is hidden in normal hub states (shown only for the no-instance
+  hint).
 - Local-only change; no version bump, update manifest change or deployment
   (waits for user approval). Tests: `ctest --test-dir build` 43/43 passed.
 
