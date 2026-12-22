@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
 #include <QPushButton>
 #include <QWindow>
 
@@ -216,7 +217,24 @@ TitleBar::TitleBar(QWidget *parent)
     layout->setContentsMargins(12, 0, 0, 0);
     layout->setSpacing(0);
 
-    m_titleLabel = new QLabel(tr("Minecraft"), this);
+    // The small-size symbol from the brand kit (16-47 px range): it already
+    // carries the Pine tile, so it keeps its contrast on both themes.
+    auto *brandMark = new QLabel(this);
+    brandMark->setObjectName(QStringLiteral("titleBarBrand"));
+    brandMark->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    brandMark->setAccessibleName(tr("SzetfagyunkSMP"));
+    QPixmap symbol(QStringLiteral(":/branding/symbol-small.png"));
+    if (!symbol.isNull()) {
+        QPixmap scaled = symbol.scaled(40, 40, Qt::KeepAspectRatio,
+                                       Qt::SmoothTransformation);
+        scaled.setDevicePixelRatio(2.0);
+        brandMark->setPixmap(scaled);
+    }
+    brandMark->setFixedSize(20, 20);
+    layout->addWidget(brandMark);
+    layout->addSpacing(8);
+
+    m_titleLabel = new QLabel(tr("SzetfagyunkSMP"), this);
     m_titleLabel->setObjectName(QStringLiteral("titleBarLabel"));
     layout->addWidget(m_titleLabel);
     layout->addStretch(1);

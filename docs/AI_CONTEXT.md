@@ -2,6 +2,16 @@
 
 > ⚠️ **Disclaimer:** The code in this repository is heavily generated and maintained by AI assistants. As such, there is no guarantee of continuous updates, bug fixes, or long-term maintenance. Use at your own risk.
 
+**Update 2026-12-22 (`feat/launcher-brand-logo`):** the launcher now carries the
+SzetfagyunkSMP brand artwork as an embedded Qt resource
+(`launcher/resources/branding.qrc`, generated from
+`C:\AI\szetfagyunksmp\szetfagyunksmp-logo-kit`): a 20x20 small symbol plus
+`SzetfagyunkSMP` title in the title bar, and the horizontal lockup (light/dark
+by theme) at the hub's top-left with the text banner kept as the
+accessible/fallback label. Built and tested locally only (`ctest` 43/43); no
+version bump, update manifest change or deploy yet - this waits for the user's
+approval of the local previews.
+
 ## Project identity
 
 This is a private Minecraft network launcher/client ecosystem.

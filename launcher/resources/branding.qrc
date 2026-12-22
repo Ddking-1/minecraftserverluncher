@@ -1,0 +1,8 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/branding">
+        <file alias="logo-horizontal-light.png">branding/logo-horizontal-light.png</file>
+        <file alias="logo-horizontal-dark.png">branding/logo-horizontal-dark.png</file>
+        <file alias="symbol-small.png">branding/symbol-small.png</file>
+    </qresource>
+</RCC>

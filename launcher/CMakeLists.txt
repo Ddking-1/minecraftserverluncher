@@ -317,6 +317,10 @@ add_executable(MinecraftLauncher
     launch/steps/VerifyJava.cpp
     updates/UpdateManifest.cpp
     updates/UpdateChecker.cpp
+    # SzetfagyunkSMP brand artwork (light/dark horizontal lockup and the small
+    # title-bar symbol), embedded as a Qt resource so the installed launcher
+    # needs no extra files next to the exe.
+    resources/branding.qrc
 )
 
 target_include_directories(MinecraftLauncher PRIVATE
@@ -620,6 +624,7 @@ add_executable(test_launcher_window
     auth/TokenStorage.cpp
     core/HWIDExtractor.cpp
     game/JavaDetector.cpp
+    resources/branding.qrc
 )
 target_include_directories(test_launcher_window PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

@@ -1,5 +1,15 @@
 # PROGRESS
 
+## 2026-12-22 - Launcher brand logo (feat/launcher-brand-logo)
+
+- Title bar: small symbol + `SzetfagyunkSMP`; hub top-left: horizontal lockup
+  (light/dark by theme, tier + UI-scale aware). Embedded PNG qrc, no SVG
+  plugin; text banner kept as accessible/fallback.
+- Local dev-build verification only: full `ctest --test-dir build` 43/43 passed;
+  dark+light previews captured (not committed). No version bump, no update
+  manifest change, no deploy - waiting for user approval.
+- Next: user reviews the previews, then approves cutting the update.
+
 ## 2026-12-16 - Join-ticket transport E2E status (test/join-ticket-transport-e2e)
 
 - A11 real client-server E2E: **BLOCKED / NOT RUN**. Targeted probes found Java

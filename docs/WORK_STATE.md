@@ -1,3 +1,37 @@
+## 2026-12-22 - launcher brand logo in title bar + hub (feat/launcher-brand-logo)
+
+Status: implemented and verified locally on the dev build only. No version bump,
+no server update manifest change, no deploy or update release; waiting for the
+user's approval of the previews before any update is cut.
+
+- New Qt resource `launcher/resources/branding.qrc` (prefix `/branding`) with
+  three embedded PNGs derived from `C:\AI\szetfagyunksmp\szetfagyunksmp-logo-kit`
+  (bbox-cropped, LANCZOS): `logo-horizontal-light.png` (1324x256, `color`,
+  light theme), `logo-horizontal-dark.png` (1324x256, `color-on-dark`, dark
+  theme) and `symbol-small.png` (128x128, small-size symbol range). The qrc is
+  in both `MinecraftLauncher` and `test_launcher_window` targets; no
+  Qt6::Svg / qsvg plugin dependency was added.
+- `TitleBar` shows the 20x20 small symbol (`titleBarBrand`, DPR 2.0) before
+  the title `SzetfagyunkSMP`; the hub title-bar text, window title and the
+  `hubBanner` default/fallback text are `SzetfagyunkSMP` (also in
+  `showScreen`).
+- Hub top-left: new `hubBrandLogo` label filled by
+  `LauncherWindow::updateBrandLogo()`. It replaces the text banner with the
+  horizontal lockup, selecting light/dark by `Theme::Mode`; height is
+  40/48/56 lp for Compact/Regular/Wide times `m_uiScale`, DPR-aware, aspect
+  ratio kept. `hubBanner` remains the accessible/fallback text (hidden while
+  the logo is loaded, shown if the artwork is missing); the remote
+  `hubBannerImage` still renders below the logo. `applyTier` calls
+  `updateBrandLogo()` before `updateBannerPixmap()`.
+- Tests: `test_launcher_window.cpp` updated
+  (`configTwoServersDriveTheHub` checks the visible `hubBrandLogo` pixmap and
+  hidden `hubBanner`; `titleBarHasTheThreeWindowButtons` checks the
+  `titleBarBrand` pixmap and the qrc assets). Full `ctest --test-dir build`
+  passed 43/43. Local previews: `artifacts/brand-dark.png` (dev build, real
+  dark theme), `artifacts/preview-dark-1280.png` and
+  `artifacts/preview-light-1280.png` (offscreen/local harness, test-mode
+  profile; not committed). No user settings or installed files were modified.
+
 ## 2026-12-16 - Join-ticket transport E2E status (test/join-ticket-transport-e2e)
 
 Status: A11 real client-server E2E is BLOCKED / NOT RUN. Observed on this

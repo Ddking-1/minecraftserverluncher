@@ -379,6 +379,11 @@ void TestLauncherWindow::titleBarHasTheThreeWindowButtons()
 
     QVERIFY(window.windowFlags().testFlag(Qt::FramelessWindowHint));
     QVERIFY(window.findChild<QWidget *>(QStringLiteral("titleBar")) != nullptr);
+    auto *brandMark = window.findChild<QLabel *>(QStringLiteral("titleBarBrand"));
+    QVERIFY(brandMark != nullptr);
+    QVERIFY(!brandMark->pixmap().isNull());
+    QVERIFY(QFile::exists(QStringLiteral(":/branding/logo-horizontal-light.png")));
+    QVERIFY(QFile::exists(QStringLiteral(":/branding/logo-horizontal-dark.png")));
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("windowMinimizeButton")) != nullptr);
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("windowMaximizeButton")) != nullptr);
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("windowCloseButton")) != nullptr);
@@ -975,11 +980,16 @@ void TestLauncherWindow::configTwoServersDriveTheHub()
     QVERIFY(!selector->isHidden());
     QCOMPARE(selector->text(), QStringLiteral("Alfa Szerver"));
 
-    // No downloaded banner in the test mode: the display name is the fallback.
+    // The embedded brand lockup owns the top-left slot; the text label keeps
+    // the server name as the accessible/fallback title.
+    auto *brandLogo = window.findChild<QLabel *>(QStringLiteral("hubBrandLogo"));
+    QVERIFY(brandLogo != nullptr);
+    QVERIFY(!brandLogo->isHidden());
+    QVERIFY(!brandLogo->pixmap().isNull());
     auto *banner = window.findChild<QLabel *>(QStringLiteral("hubBanner"));
     QVERIFY(banner != nullptr);
     QCOMPARE(banner->text(), QStringLiteral("Alfa Szerver"));
-    QVERIFY(!banner->isHidden());
+    QVERIFY(banner->isHidden());
 
     auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
     QCOMPARE(play->text(), QStringLiteral("BELÉPÉS"));

@@ -224,6 +224,9 @@ private:
     void selectServer(int index);
     void loadBanner(const QString &url);
     void updateBannerPixmap();
+    // Top-left brand lockup on the hub: the light or dark kit variant follows
+    // the theme, and the height follows the tier and the damped UI scale.
+    void updateBrandLogo();
     void rebuildExtraButtons();
     void positionNewDots();
     void updateServerSettingsCard();
@@ -263,6 +266,7 @@ private:
 
     // Hub.
     HubBackdrop *m_backdrop = nullptr;
+    QLabel *m_brandLogoLabel = nullptr;
     QLabel *m_bannerLabel = nullptr;
     QLabel *m_bannerImageLabel = nullptr;
     QImage m_bannerSource;

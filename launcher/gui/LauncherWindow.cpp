@@ -178,8 +178,9 @@ void LauncherWindow::buildUi()
     root->setSpacing(0);
 
     m_titleBar = new TitleBar(central);
-    m_titleBar->setTitle(tr("Minecraft"));
+    m_titleBar->setTitle(tr("SzetfagyunkSMP"));
     root->addWidget(m_titleBar);
+    setWindowTitle(tr("SzetfagyunkSMP"));
 
     m_screens = new QStackedWidget(central);
     m_screens->setObjectName(QStringLiteral("launcherScreens"));
@@ -250,7 +251,15 @@ QWidget *LauncherWindow::buildHub()
     bannerLayout->setContentsMargins(0, 0, 0, 0);
     bannerLayout->setSpacing(0);
 
-    m_bannerLabel = new QLabel(tr("Minecraft"), bannerBox);
+    // Top-left brand: the SzetfagyunkSMP horizontal lockup replaces the plain
+    // server-name text; the text label stays as the accessible/fallback title.
+    m_brandLogoLabel = new QLabel(bannerBox);
+    m_brandLogoLabel->setObjectName(QStringLiteral("hubBrandLogo"));
+    m_brandLogoLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
+    m_brandLogoLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_brandLogoLabel->setAccessibleName(tr("SzetfagyunkSMP"));
+
+    m_bannerLabel = new QLabel(tr("SzetfagyunkSMP"), bannerBox);
     m_bannerLabel->setObjectName(QStringLiteral("hubBanner"));
     m_bannerLabel->setTextFormat(Qt::PlainText);
     m_bannerLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
@@ -261,6 +270,7 @@ QWidget *LauncherWindow::buildHub()
     m_bannerImageLabel->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     m_bannerImageLabel->setScaledContents(false);
     m_bannerImageLabel->hide();
+    bannerLayout->addWidget(m_brandLogoLabel);
     bannerLayout->addWidget(m_bannerLabel);
     bannerLayout->addWidget(m_bannerImageLabel);
 
@@ -1245,7 +1255,7 @@ void LauncherWindow::showScreen(Screen screen)
     } else {
         m_screens->setCurrentIndex(index);
     }
-    m_titleBar->setTitle(screen == Screen::Hub ? tr("Minecraft") : tr("Üdvözöllek"));
+    m_titleBar->setTitle(screen == Screen::Hub ? tr("SzetfagyunkSMP") : tr("Üdvözöllek"));
 }
 
 LauncherWindow::Screen LauncherWindow::currentScreen() const
@@ -2165,7 +2175,7 @@ void LauncherWindow::refreshHub()
         m_serverButton->setToolTip(tr("Szerver választása"));
         m_serverDetailLabel->setText(tr("%1 · %2").arg(server->displayName, server->id));
     } else {
-        m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("Minecraft"));
+        m_bannerLabel->setText(instance != nullptr ? instance->name() : tr("SzetfagyunkSMP"));
         const int count = m_instanceList != nullptr ? m_instanceList->count() : 0;
         m_serverButton->setVisible(count > 1);
         if (instance != nullptr) {
@@ -2305,7 +2315,6 @@ void LauncherWindow::applyServerIdentity(bool loadAssets)
     m_bannerSource = QImage();
     m_bannerImageLabel->clear();
     m_bannerImageLabel->hide();
-    m_bannerLabel->show();
     if (loadAssets && !server->bannerUrl.isEmpty())
         loadBanner(server->bannerUrl);
 
@@ -2378,11 +2387,10 @@ void LauncherWindow::loadBanner(const QString &url)
 
 void LauncherWindow::updateBannerPixmap()
 {
-    if (m_bannerLabel == nullptr || m_bannerImageLabel == nullptr)
+    if (m_bannerImageLabel == nullptr)
         return;
     if (m_bannerSource.isNull()) {
         m_bannerImageLabel->hide();
-        m_bannerLabel->show();
         return;
     }
 
@@ -2390,7 +2398,6 @@ void LauncherWindow::updateBannerPixmap()
     QImage scaled = m_bannerSource.scaledToHeight(height, Qt::SmoothTransformation);
     if (scaled.isNull()) {
         m_bannerImageLabel->hide();
-        m_bannerLabel->show();
         return;
     }
     // Too wide banners are cropped on the right edge, never stretched.
@@ -2399,6 +2406,47 @@ void LauncherWindow::updateBannerPixmap()
     m_bannerImageLabel->setPixmap(QPixmap::fromImage(scaled));
     m_bannerImageLabel->setFixedSize(width, height);
     m_bannerImageLabel->show();
+}
+
+void LauncherWindow::updateBrandLogo()
+{
+    if (m_brandLogoLabel == nullptr || m_bannerLabel == nullptr)
+        return;
+    const QString path = m_theme == Theme::Mode::Light
+                             ? QStringLiteral(":/branding/logo-horizontal-light.png")
+                             : QStringLiteral(":/branding/logo-horizontal-dark.png");
+    const QPixmap source(path);
+    if (source.isNull()) {
+        // Missing artwork must never leave an empty brand slot: keep the
+        // server-name text fallback visible.
+        m_brandLogoLabel->clear();
+        m_brandLogoLabel->hide();
+        if (m_bannerSource.isNull())
+            m_bannerLabel->show();
+        return;
+    }
+    // Height follows the tier and the damped UI scale, like the rest of the
+    // hub; the width keeps the kit's aspect ratio (never stretched).
+    const qreal baseHeight = m_tier == Tier::Compact ? 40.0
+                             : (m_tier == Tier::Wide ? 56.0 : 48.0);
+    const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
+    const int logicalHeight = qMax(1, qRound(baseHeight * m_uiScale));
+    const int physicalHeight = qMax(1, qRound(logicalHeight * dpr));
+    QPixmap scaled = source.scaledToHeight(physicalHeight, Qt::SmoothTransformation);
+    if (scaled.isNull()) {
+        m_brandLogoLabel->clear();
+        m_brandLogoLabel->hide();
+        if (m_bannerSource.isNull())
+            m_bannerLabel->show();
+        return;
+    }
+    const int logicalWidth = qMax(1, qRound(scaled.width() / dpr));
+    scaled.setDevicePixelRatio(dpr);
+    m_brandLogoLabel->setPixmap(scaled);
+    m_brandLogoLabel->setFixedSize(logicalWidth, logicalHeight);
+    m_brandLogoLabel->show();
+    // The lockup already carries the name; the text banner is only the
+    // fallback when the embedded artwork is unavailable.
     m_bannerLabel->hide();
 }
 
@@ -3196,6 +3244,7 @@ void LauncherWindow::applyTier()
 
     // Identity sizes per tier: banner height, selector width, link button text.
     m_serverButton->setMaximumWidth(m_tier == Tier::Compact ? QWIDGETSIZE_MAX : 320);
+    updateBrandLogo();
     updateBannerPixmap();
     if (m_extraButtonsRow != nullptr) {
         const QList<QPushButton *> buttons =

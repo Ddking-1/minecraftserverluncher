@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Launcher brand logo in the title bar and hub (2026-12-22)
+
+- Added the SzetfagyunkSMP brand kit PNGs (light/dark horizontal lockup and the
+  small symbol) as an embedded Qt resource (`launcher/resources/branding.qrc`);
+  no SVG plugin dependency.
+- Title bar: small 20x20 symbol plus `SzetfagyunkSMP` title (window title and
+  hub header updated too).
+- Hub top-left: the horizontal lockup replaces the plain server-name label,
+  picking the `color` or `color-on-dark` variant by theme and sizing by tier
+  and damped UI scale; the text banner stays as accessible/fallback text and
+  the remote banner image is unchanged.
+- Local-only change; no version bump, update manifest change or deployment
+  (waits for user approval). Tests: `ctest --test-dir build` 43/43 passed.
+
 ### Join-ticket transport E2E status (2026-12-16, branch `test/join-ticket-transport-e2e`)
 
 - A11 documented as BLOCKED / NOT RUN for real client-server E2E: environment
