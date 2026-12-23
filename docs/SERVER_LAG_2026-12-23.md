@@ -145,11 +145,22 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   First reload failed on `scoreboard players operation loc_dist @s ...`
   (target/objective order); fixed and reloaded clean at 21:00:32 UTC.
 
+- Held light source warmth mod `heldwarmth` 1.0.0 (source `heldwarmth/`,
+  GPL-3.0-only, server-only): `mods/held-light-warmth-1.0.0.jar`. Frostiful
+  1.0.11 warms only from block light at the entity position
+  (`warmth = 2 * (lightLevel - 5)` while cold); the mod reads the luminance of
+  the item in main/off hand (BlockItem default state luminance, lava bucket 15),
+  treats it as a light source placed in the adjacent block
+  (`lightLevel = luminance - 1`) and adds the same warmth with
+  `HeatingModes.PASSIVE` via Thermoo 2.3.3 while `thermoo$isCold()`. Built with
+  `gradlew build` against Thermoo 2.3.3 (Modrinth SHA-512 verified). Activates
+  on next restart (mods count 59).
+
 ### Open points
 
 - Re-test with a player: check `Can't keep up` / boat warnings with DH=4 + C2ME=5.
 - Possible follow-up: narrow `dh-renice` to `DH-World Gen*` only if LOD delivery feels slow.
-- TPA/BlossomTpa, view-distance=6 and simulation-distance=4 activate on the next
-  restart the user chooses to perform (expected mod count 60).
-- In-game confirmation pending for snowball damage/knockback (survival mode) and
-  the actionbar locator arrow/distance.
+- TPA/BlossomTpa, view-distance=6, simulation-distance=4 and held-light-warmth
+  activate on the next restart the user chooses to perform (mods count 59).
+- In-game confirmation pending for snowball damage/knockback (survival mode),
+  the actionbar locator arrow/distance and held-light warmth.

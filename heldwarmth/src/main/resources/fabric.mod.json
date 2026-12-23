@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "heldwarmth",
+  "version": "1.0.0",
+  "name": "Held Light Warmth",
+  "description": "Treats a light-emitting item held in either hand as if a light source were placed next to the player: while the player is cold, adds the same passive warmth that Frostiful/Thermoo would give from block light at the adjacent block. Server-side only, vanilla clients need no mod.",
+  "authors": ["Ddking-1"],
+  "license": "GPL-3.0-only",
+  "environment": "server",
+  "entrypoints": {
+    "main": ["net.minecraftserverlauncher.heldwarmth.HeldLightWarmthMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*",
+    "thermoo": ">=2.3.3"
+  }
+}
