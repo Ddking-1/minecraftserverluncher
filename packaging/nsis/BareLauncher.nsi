@@ -45,6 +45,16 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
+; The new app identity lives in the 64-bit registry view (the installer is a
+; 32-bit NSIS process and would otherwise target WOW6432Node).
+Function .onInit
+    SetRegView 64
+FunctionEnd
+
+Function un.onInit
+    SetRegView 64
+FunctionEnd
+
 !macro RemoveLegacyBody
     ; Old shortcuts: the pre-brand installer wrote them in the all-users
     ; context, older/manual installs may have left per-user copies too.
@@ -52,13 +62,22 @@ UninstPage instfiles
     Delete "$DESKTOP\${LEGACY_APPNAME}.lnk"
     Delete "$SMPROGRAMS\${LEGACY_APPNAME}\${LEGACY_APPNAME}.lnk"
     RMDir "$SMPROGRAMS\${LEGACY_APPNAME}"
+    ; Best-effort removal of pinned taskbar / quick-launch entries.
+    Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${LEGACY_APPNAME}.lnk"
+    Delete "$APPDATA\Microsoft\Internet Explorer\Quick Launch\${LEGACY_APPNAME}.lnk"
 
     SetShellVarContext all
     Delete "$DESKTOP\${LEGACY_APPNAME}.lnk"
     Delete "$SMPROGRAMS\${LEGACY_APPNAME}\${LEGACY_APPNAME}.lnk"
     RMDir "$SMPROGRAMS\${LEGACY_APPNAME}"
 
-    ; Old registry entries (keeps Add/Remove Programs free of duplicates).
+    ; Old registry entries (keeps Add/Remove Programs free of duplicates). The
+    ; pre-brand installer wrote them in the 32-bit view; remove both views so
+    ; no stale entry survives in either one.
+    SetRegView 32
+    DeleteRegKey HKLM "${LEGACY_UNINSTALLKEY}"
+    DeleteRegKey HKLM "${LEGACY_APPKEY}"
+    SetRegView 64
     DeleteRegKey HKLM "${LEGACY_UNINSTALLKEY}"
     DeleteRegKey HKLM "${LEGACY_APPKEY}"
 
@@ -129,6 +148,7 @@ Section "Install" SecInstall
     CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPEXE}" "" "$INSTDIR\${APPEXE}" 0
     CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPEXE}" "" "$INSTDIR\${APPEXE}" 0
 
+    SetRegView 64
     WriteRegStr HKLM "${APPKEY}" "InstallDir" "$INSTDIR"
     WriteRegStr HKLM "${APPKEY}" "Version" "${VERSION}"
 
@@ -144,8 +164,19 @@ Section "Install" SecInstall
 
     ; New install is complete: now drop the pre-brand leftovers.
     Call RemoveLegacy
+    SetRegView 64
     SetShellVarContext all
 SectionEnd
+
+; Bring the bare launcher up again after an interactive upgrade so the
+; in-app update flow behaves like a restart instead of leaving the player
+; without an open window. Go through explorer.exe so the launcher starts
+; with the desktop user's normal token, not the installer's elevated one.
+Function .onInstSuccess
+    IfSilent done
+    ExecShell "open" "explorer.exe" '"$INSTDIR\${APPEXE}"'
+done:
+FunctionEnd
 
 Section "Uninstall"
     SetShellVarContext all
@@ -175,10 +206,15 @@ Section "Uninstall"
     Delete "$INSTDIR\uninstall.exe"
     RMDir "$INSTDIR"
 
+    SetRegView 64
+    DeleteRegKey HKLM "${UNINSTALLKEY}"
+    DeleteRegKey HKLM "${APPKEY}"
+    SetRegView 32
     DeleteRegKey HKLM "${UNINSTALLKEY}"
     DeleteRegKey HKLM "${APPKEY}"
 
     ; Also sweep any pre-brand leftovers on uninstall.
     Call un.RemoveLegacy
+    SetRegView 64
     SetShellVarContext all
 SectionEnd

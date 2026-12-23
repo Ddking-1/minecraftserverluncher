@@ -12,10 +12,13 @@ VERSIONINFO). Brand: nether-portal icons (16..256 px + .ico) in
 server header image stays. `LegacyDataMigration` runs before logging and
 atomically renames the old AppData/LocalAppData directories
 (`MinecraftServerLauncher/MinecraftLauncher` -> `BareLauncher/BareLauncher`),
-with a copy fallback and never overwriting a non-empty target. Installer is
+with a copy fallback, never overwriting a non-empty target, rewrites legacy
+absolute paths in global + per-instance `launcher.json` (all slash/escaped
+forms) and removes a partial target after a failed copy. Installer is
 `packaging/nsis/BareLauncher.nsi` (output `BareLauncher-<v>-setup.exe`,
-staged `BareLauncher.exe`) and cleans legacy shortcuts/registry/files only
-after installing the new ones. Update filename is `BareLauncher-<v>-setup.exe`
+staged `BareLauncher.exe`, 64-bit registry view, interactive relaunch) and
+cleans legacy shortcuts (incl. pinned), registry keys in both views and files
+only after installing the new ones. Update filename is `BareLauncher-<v>-setup.exe`
 in `server/api/updates.go` and `lite-server/main.go`. Tests: ctest 44/44.
 Local dev-build verification only; no version bump, deploy or release yet.
 

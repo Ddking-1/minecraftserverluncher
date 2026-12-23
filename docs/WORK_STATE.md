@@ -20,23 +20,36 @@ the real user AppData were not touched. Waiting for the user's approval.
   `%APPDATA%\MinecraftServerLauncher\MinecraftLauncher` ->
   `%APPDATA%\BareLauncher\BareLauncher` and the LocalAppData pair; copy
   fallback keeps the old directory if rename fails (locked file); an existing
-  non-empty target is never overwritten. Empty old parent removed only if empty.
+  non-empty target is never overwritten. After a successful migration,
+  absolute paths pointing into the old directory are rewritten (forward slash,
+  backslash and JSON-escaped forms, case-insensitive, atomic `QSaveFile`) in
+  `<new>/launcher.json` and `<new>/instances/*/launcher.json` (the real
+  instance `java_path`); a failed copy deletes the partial target so the next
+  start can retry. Empty old parent removed only if empty.
 - Installer: `packaging/nsis/BareLauncher.nsi` (old `MinecraftServerLauncher.nsi`
   removed) + `packaging/build-installer.ps1` stages `BareLauncher.exe` and
   writes `packaging\out\BareLauncher-<version>-setup.exe`. Install first writes
   the new files, uninstaller, shortcuts (icon from the exe's embedded
-  multi-size icon) and registry keys, then `RemoveLegacy` removes the old
-  shortcuts in both shell contexts (`MinecraftServerLauncher.lnk` on Desktop /
-  Start Menu), old registry keys and old program files; uninstall also sweeps
-  legacy leftovers. Update filename changed in `server/api/updates.go` (+ test)
-  and `lite-server/main.go` (+ `main_test.go`, README; note `lite-server/`
-  itself is untracked in this repo from earlier work, so those edits stay in
-  the working tree).
+  multi-size icon) and registry keys (64-bit view via `.onInit` /
+  `SetRegView 64`), then `RemoveLegacy` removes the old shortcuts in both shell
+  contexts (`MinecraftServerLauncher.lnk` on Desktop / Start Menu) plus
+  pinned/quick-launch copies, old registry keys in both registry views
+  (the real legacy keys live in `WOW6432Node`), and old program files;
+  uninstall also sweeps legacy leftovers. Interactive install relaunches
+  `BareLauncher.exe` in `.onInstSuccess`. Update filename changed in
+  `server/api/updates.go` (+ test) and `lite-server/main.go` (+ `main_test.go`,
+  README; note `lite-server/` itself is untracked in this repo from earlier
+  work, so those edits stay in the working tree).
 - Tests: `ctest --test-dir build` 44/44 passed (new `legacy_data_migration`,
-  6 cases; updated `launcher_window`, 40/40). `go test ./...` in lite-server
-  and `go test ./api -run Update` in server pass. Previews regenerated:
-  `artifacts/preview-dark-1280.png`, `artifacts/preview-light-1280.png`
-  (offscreen harness with test-mode AppData; real AppData untouched).
+  9 cases incl. path-rewrite, copy-fallback and copy-failure cleanup; updated
+  `launcher_window`, 40/40). `go test ./...` in lite-server and
+  `go test ./api -run Update` in server pass. Installer rebuilds cleanly
+  (15,279,486 bytes; not installed). Isolated rehearsal with a copy of the
+  real instance metadata/skins/tokens plus local `launcher.json` (temp sandbox,
+  no real AppData touched): rename + `java_path` rewrite + all data kept,
+  dev harness 14/14 checks. Previews regenerated: `artifacts/preview-dark-1280.png`,
+  `artifacts/preview-light-1280.png` (offscreen harness with test-mode AppData;
+  real AppData untouched).
 
 ## 2026-12-22 - launcher brand logo in title bar + hub (feat/launcher-brand-logo)
 

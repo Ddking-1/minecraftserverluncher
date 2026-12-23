@@ -173,7 +173,8 @@ int main(int argc, char *argv[])
             continue;
         qInfo() << "legacy app data migration" << migration.oldPath << "->"
                 << migration.newPath << "migrated:" << migration.migrated
-                << "renamed:" << migration.renamed << migration.error;
+                << "renamed:" << migration.renamed << "rewritten:"
+                << migration.rewrittenFiles.size() << migration.error;
     }
     qInfo() << "launcher starting" << LauncherVersion::kVersion;
 

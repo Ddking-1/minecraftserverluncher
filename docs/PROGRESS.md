@@ -7,10 +7,14 @@
   + settings card + window title, User-Agent, `.barelauncher` fallback,
   update file `BareLauncher-<v>-setup.exe`.
 - Non-destructive AppData migration (`LegacyDataMigration`) runs before
-  logging: atomic rename, copy fallback, never overwrites existing target.
+  logging: atomic rename, copy fallback, never overwrites existing target;
+  rewrites legacy absolute paths (`launcher.json` + per-instance
+  `launcher.json`, all slash/escaped forms) and cleans partial copies on
+  failure.
 - Installer renamed (`BareLauncher.nsi`, stage `BareLauncher.exe`, output
-  `BareLauncher-<v>-setup.exe`); new files/shortcuts/registry first, then
-  `RemoveLegacy` cleans old shortcuts (all contexts), registry keys, files.
+  `BareLauncher-<v>-setup.exe`); new files/shortcuts/64-bit registry first,
+  then `RemoveLegacy` cleans old shortcuts (all contexts + pinned), registry
+  keys in both views, files; interactive install relaunches the launcher.
 - Server update filename updated (`server/api/updates.go`; `lite-server/`
   change stays in untracked working tree).
 - Verified locally only: ctest 44/44, Go update tests pass, dev previews

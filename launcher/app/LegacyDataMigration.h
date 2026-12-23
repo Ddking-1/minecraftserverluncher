@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 // One-time migration of the launcher's per-user data from the old
@@ -22,10 +23,15 @@ struct Result
     QString oldPath;
     QString newPath;
     QString error;
+    // launcher.json files under newPath whose legacy absolute paths (for
+    // example the instance's java_path) were rewritten to the new location.
+    QStringList rewrittenFiles;
 };
 
 // Moves oldDir to newDir when possible. Never overwrites or deletes an
 // existing non-empty newDir. An empty newDir is replaced by the moved data.
+// After a successful migration, absolute paths that point into oldDir are
+// rewritten in newDir/launcher.json and newDir/instances/*/launcher.json.
 Result migrateDirectory(const QString &oldDir, const QString &newDir);
 
 // Runs migrateDirectory for the roaming (AppData) and local (AppConfig)

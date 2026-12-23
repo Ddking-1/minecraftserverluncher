@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace LegacyDataMigration {
@@ -46,6 +47,102 @@ bool copyRecursively(const QString &sourceDir, const QString &targetDir)
         }
     }
     return true;
+}
+
+// Replaces every occurrence of needle ignoring case. Used for stale absolute
+// paths inside JSON files, where the drive letter casing may differ from what
+// the migration received.
+void replaceCaseInsensitive(QString &text, const QString &needle, const QString &replacement)
+{
+    if (needle.isEmpty())
+        return;
+    int from = 0;
+    while (true) {
+        const int index = text.indexOf(needle, from, Qt::CaseInsensitive);
+        if (index < 0)
+            break;
+        text.replace(index, needle.size(), replacement);
+        from = index + replacement.size();
+    }
+}
+
+// Rewrites oldRoot references to newRoot in a JSON file. Covers forward-slash
+// paths ("C:/..."), native backslash paths ("C:\...") and the JSON-escaped
+// form of the backslash paths ("C:\\..."). Returns true when the file changed
+// and was written atomically.
+bool rewriteLegacyPathsInFile(const QString &filePath, const QString &oldRoot,
+                              const QString &newRoot)
+{
+    QFile input(filePath);
+    if (!input.open(QIODevice::ReadOnly))
+        return false;
+    const QString original = QString::fromUtf8(input.readAll());
+    input.close();
+
+    const QString oldClean = QDir::cleanPath(oldRoot);
+    const QString newClean = QDir::cleanPath(newRoot);
+    if (oldClean.isEmpty() || newClean.isEmpty() || oldClean == newClean)
+        return false;
+
+    QString oldBack = oldClean;
+    oldBack.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    QString newBack = newClean;
+    newBack.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    QString oldEscaped = oldBack;
+    oldEscaped.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+    QString newEscaped = newBack;
+    newEscaped.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+
+    QString updated = original;
+    // Escaped and single-backslash forms are disjoint for a full path, so the
+    // order does not matter; replacing the escaped form first avoids touching
+    // anything that merely shares a suffix.
+    replaceCaseInsensitive(updated, oldEscaped, newEscaped);
+    replaceCaseInsensitive(updated, oldBack, newBack);
+    replaceCaseInsensitive(updated, oldClean, newClean);
+    if (updated == original)
+        return false;
+
+    QSaveFile output(filePath);
+    if (!output.open(QIODevice::WriteOnly))
+        return false;
+    const QByteArray bytes = updated.toUtf8();
+    if (output.write(bytes) != bytes.size()) {
+        output.cancelWriting();
+        return false;
+    }
+    return output.commit();
+}
+
+// The settings files that can hold absolute paths into the launcher data
+// directory: the global launcher.json and each instance's launcher.json.
+QStringList launcherJsonFiles(const QString &rootDir)
+{
+    QStringList files;
+    const QString global = QDir(rootDir).filePath(QStringLiteral("launcher.json"));
+    if (QFileInfo::exists(global))
+        files.append(global);
+
+    const QDir instances(QDir(rootDir).filePath(QStringLiteral("instances")));
+    if (instances.exists()) {
+        const QFileInfoList entries =
+            instances.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QFileInfo &entry : entries) {
+            const QString instanceFile =
+                QDir(entry.absoluteFilePath()).filePath(QStringLiteral("launcher.json"));
+            if (QFileInfo::exists(instanceFile))
+                files.append(instanceFile);
+        }
+    }
+    return files;
+}
+
+void rewriteLegacyPaths(Result &result)
+{
+    for (const QString &file : launcherJsonFiles(result.newPath)) {
+        if (rewriteLegacyPathsInFile(file, result.oldPath, result.newPath))
+            result.rewrittenFiles.append(file);
+    }
 }
 
 } // namespace
@@ -95,6 +192,7 @@ Result migrateDirectory(const QString &oldDir, const QString &newDir)
         // it really is empty; other files there are never touched.
         const QString oldParent = oldInfo.absolutePath();
         QDir().rmdir(oldParent);
+        rewriteLegacyPaths(result);
         return result;
     }
 
@@ -103,7 +201,12 @@ Result migrateDirectory(const QString &oldDir, const QString &newDir)
     if (copyRecursively(result.oldPath, result.newPath)) {
         result.migrated = true;
         result.error = QStringLiteral("rename failed; copied, old directory kept");
+        rewriteLegacyPaths(result);
     } else {
+        // The target was created by this attempt (an existing empty target was
+        // removed above), so remove the partial copy to let the next start
+        // retry instead of seeing a half-migrated "target already has data".
+        QDir(result.newPath).removeRecursively();
         result.error = QStringLiteral("copy failed; old directory kept");
     }
     return result;

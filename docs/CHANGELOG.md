@@ -14,17 +14,24 @@
 - New `LegacyDataMigration`: atomic rename of the old
   `MinecraftServerLauncher/MinecraftLauncher` AppData/LocalAppData directories
   to `BareLauncher/BareLauncher` before logging starts; copy fallback keeps the
-  old directory; non-empty targets are never overwritten.
+  old directory; non-empty targets are never overwritten. Rewrites stale
+  absolute paths (instance `java_path`) in global and per-instance
+  `launcher.json` atomically, and removes a partial target after a failed copy
+  so the next start retries cleanly.
 - Installer `packaging/nsis/BareLauncher.nsi` + `build-installer.ps1`: stages
   `BareLauncher.exe`, outputs `BareLauncher-<v>-setup.exe`, creates shortcuts
-  using the exe's embedded high-resolution icon, and only after the new
-  install is registered removes legacy shortcuts (per-user + all-users),
-  registry keys and program files; uninstall sweeps legacy leftovers too.
+  using the exe's embedded high-resolution icon, registers in the 64-bit
+  registry view, and only after the new install is registered removes legacy
+  shortcuts (per-user + all-users + pinned/quick launch), registry keys in both
+  registry views and program files; uninstall sweeps legacy leftovers too and
+  an interactive install relaunches `BareLauncher.exe`.
 - Update URL filename updated in `server/api/updates.go` and
   `lite-server/main.go` (the untracked `lite-server/` folder is left
   uncommitted).
-- Tests: new `legacy_data_migration` (6 cases); `launcher_window` updated;
-  full `ctest --test-dir build` 44/44 passed; Go update tests passed.
+- Tests: new `legacy_data_migration` (9 cases incl. path rewrite, copy
+  fallback, copy-failure cleanup); `launcher_window` updated; full
+  `ctest --test-dir build` 44/44 passed; Go update tests passed; isolated
+  sandbox rehearsal against a copy of the real AppData layout passed.
 
 ### Launcher brand logo in the title bar and hub (2026-12-22)
 

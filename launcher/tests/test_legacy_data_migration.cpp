@@ -9,6 +9,10 @@
 
 #include <cstdio>
 
+#ifdef Q_OS_WIN
+#  include <windows.h>
+#endif
+
 #include "app/LegacyDataMigration.h"
 
 namespace {
@@ -37,6 +41,21 @@ bool fileEquals(const QString &path, const QByteArray &expected)
     if (!file.open(QIODevice::ReadOnly))
         return false;
     return file.readAll() == expected;
+}
+
+QString readText(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return QString();
+    return QString::fromUtf8(file.readAll());
+}
+
+QString escapedBackslashes(QString path)
+{
+    path.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    path.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+    return path;
 }
 
 } // namespace
@@ -134,6 +153,125 @@ int main()
         check(!result.error.isEmpty(), "target file: reason recorded");
         check(fileEquals(oldDir + "/launcher.json", "settings"), "target file: old kept");
     }
+
+    // 7. Absolute legacy paths inside launcher.json files are rewritten on
+    //    rename (forward slash, backslash, JSON-escaped, case-insensitive).
+    {
+        QTemporaryDir temp;
+        const QString oldRoot = temp.filePath("MinecraftServerLauncher");
+        const QString oldDir = oldRoot + "/MinecraftLauncher";
+        const QString newDir = temp.filePath("BareLauncher/BareLauncher");
+        const QString oldFwd = QDir::cleanPath(oldDir);
+        const QString newFwd = QDir::cleanPath(newDir);
+        const QString oldFwdLowerCaseDrive =
+            oldFwd.left(1).toLower() + oldFwd.mid(1);
+
+        const QString globalJson = QStringLiteral(
+            "{\n    \"java_path\": \"%1/jre/bin/java.exe\",\n"
+            "    \"theme\": \"dark\"\n}\n").arg(oldFwdLowerCaseDrive);
+        check(writeFile(oldDir + "/launcher.json", globalJson.toUtf8()),
+              "rewrite: write global settings");
+
+        const QString instanceJson = QStringLiteral(
+            "{\n    \"java_path\": \"%1/instances/koppany/runtime/bin/java.exe\",\n"
+            "    \"max_memory_mb\": 8192\n}\n").arg(escapedBackslashes(oldDir));
+        check(writeFile(oldDir + "/instances/koppany/launcher.json", instanceJson.toUtf8()),
+              "rewrite: write instance settings");
+
+        const QString unrelatedJson = QStringLiteral(
+            "{\n    \"java_path\": \"C:/Tools/jre/bin/java.exe\"\n}\n");
+        check(writeFile(oldDir + "/instances/other/launcher.json", unrelatedJson.toUtf8()),
+              "rewrite: write unrelated instance settings");
+
+        const auto result = LegacyDataMigration::migrateDirectory(oldDir, newDir);
+        check(result.migrated && result.renamed, "rewrite: migrated");
+        check(result.rewrittenFiles.size() == 2, "rewrite: two files rewritten");
+
+        const QString globalAfter = readText(newDir + "/launcher.json");
+        check(globalAfter.contains(newFwd + "/jre/bin/java.exe"),
+              "rewrite: global forward-slash path updated");
+        check(!globalAfter.contains(oldFwdLowerCaseDrive, Qt::CaseInsensitive),
+              "rewrite: global old path gone");
+        check(globalAfter.contains(QStringLiteral("\"theme\": \"dark\"")),
+              "rewrite: other settings kept");
+
+        const QString instanceAfter =
+            readText(newDir + "/instances/koppany/launcher.json");
+        check(instanceAfter.contains(escapedBackslashes(newDir)
+                                     + "/instances/koppany/runtime/bin/java.exe"),
+              "rewrite: instance JSON-escaped path updated");
+        check(!instanceAfter.contains(escapedBackslashes(oldDir), Qt::CaseInsensitive),
+              "rewrite: instance old path gone");
+        check(instanceAfter.contains(QStringLiteral("\"max_memory_mb\": 8192")),
+              "rewrite: instance other settings kept");
+
+        const QString unrelatedAfter =
+            readText(newDir + "/instances/other/launcher.json");
+        check(unrelatedAfter.contains(QStringLiteral("C:/Tools/jre/bin/java.exe")),
+              "rewrite: unrelated absolute path kept");
+    }
+
+#ifdef Q_OS_WIN
+    // 8. Copy fallback (rename blocked by an open directory handle) still
+    //    rewrites the legacy paths in the copy and keeps the old directory.
+    {
+        QTemporaryDir temp;
+        const QString oldDir = temp.filePath("MinecraftServerLauncher/MinecraftLauncher");
+        const QString newDir = temp.filePath("BareLauncher/BareLauncher");
+        const QString oldFwd = QDir::cleanPath(oldDir);
+        const QString newFwd = QDir::cleanPath(newDir);
+        const QString instanceJson = QStringLiteral(
+            "{\n    \"java_path\": \"%1/instances/koppany/runtime/bin/java.exe\"\n}\n")
+            .arg(oldFwd);
+        check(writeFile(oldDir + "/instances/koppany/launcher.json", instanceJson.toUtf8()),
+              "copy fallback: write instance settings");
+
+        const QString oldNative = QDir::toNativeSeparators(oldDir);
+        const HANDLE dirHandle = CreateFileW(
+            reinterpret_cast<LPCWSTR>(oldNative.utf16()), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        check(dirHandle != INVALID_HANDLE_VALUE, "copy fallback: lock directory");
+
+        const auto result = LegacyDataMigration::migrateDirectory(oldDir, newDir);
+        if (dirHandle != INVALID_HANDLE_VALUE)
+            CloseHandle(dirHandle);
+
+        check(result.migrated && !result.renamed, "copy fallback: copy used");
+        check(result.rewrittenFiles.size() == 1, "copy fallback: one file rewritten");
+        check(QFileInfo::exists(oldDir + "/instances/koppany/launcher.json"),
+              "copy fallback: old directory kept");
+        const QString copiedAfter = readText(newDir + "/instances/koppany/launcher.json");
+        check(copiedAfter.contains(newFwd + "/instances/koppany/runtime/bin/java.exe"),
+              "copy fallback: copied path rewritten");
+        check(!copiedAfter.contains(oldFwd, Qt::CaseInsensitive),
+              "copy fallback: copied old path gone");
+    }
+
+    // 9. A failed copy removes the partial target so the next start can retry.
+    {
+        QTemporaryDir temp;
+        const QString oldDir = temp.filePath("MinecraftServerLauncher/MinecraftLauncher");
+        const QString newDir = temp.filePath("BareLauncher/BareLauncher");
+        check(writeFile(oldDir + "/a-keep.txt", "keep"), "copy failure: write earlier file");
+        check(writeFile(oldDir + "/z-locked.dat", "locked"), "copy failure: write locked file");
+
+        const QString lockedNative = QDir::toNativeSeparators(oldDir + "/z-locked.dat");
+        const HANDLE fileHandle = CreateFileW(
+            reinterpret_cast<LPCWSTR>(lockedNative.utf16()), GENERIC_READ, 0, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(fileHandle != INVALID_HANDLE_VALUE, "copy failure: lock source file");
+
+        const auto result = LegacyDataMigration::migrateDirectory(oldDir, newDir);
+        if (fileHandle != INVALID_HANDLE_VALUE)
+            CloseHandle(fileHandle);
+
+        check(!result.migrated, "copy failure: not migrated");
+        check(!result.error.isEmpty(), "copy failure: reason recorded");
+        check(!QFileInfo::exists(newDir), "copy failure: partial target removed");
+        check(fileEquals(oldDir + "/a-keep.txt", "keep"), "copy failure: old data kept");
+    }
+#endif
 
     if (g_failures == 0)
         std::fprintf(stderr, "legacy_data_migration: all checks passed\n");
