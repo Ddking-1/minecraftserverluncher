@@ -1,5 +1,16 @@
 # PROGRESS
 
+## 2026-12-23 - BareLauncher 0.2.11: SzetfagyunkSMP header restored (feat/launcher-brand-logo)
+
+- Hub top-left slot back to the SzetfagyunkSMP horizontal lockup
+  (`logo-horizontal-light/dark.png` restored to branding + qrc); removed
+  `hubBrandWordmark` widget/member/style; fallback text `SzetfagyunkSMP`.
+  Title bar/icon stay BareLauncher.
+- Test updated (`configTwoServersDriveTheHub`); ctest 44/44.
+- 0.2.11 installer built and deployed to LXC 141 (manifest/HMAC/download/root
+  page verified); installed on the real client and visually confirmed via
+  window capture.
+
 ## 2026-12-23 - BareLauncher 0.2.10 release + migration fix (feat/launcher-brand-logo)
 
 - Version bump (Version.h, barelauncher.rc, BareLauncher.nsi,

@@ -266,9 +266,7 @@ private:
 
     // Hub.
     HubBackdrop *m_backdrop = nullptr;
-    QWidget *m_brandRow = nullptr;
     QLabel *m_brandLogoLabel = nullptr;
-    QLabel *m_brandWordmark = nullptr;
     QLabel *m_bannerLabel = nullptr;
     QLabel *m_bannerImageLabel = nullptr;
     QImage m_bannerSource;

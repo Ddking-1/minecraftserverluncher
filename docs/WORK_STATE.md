@@ -1,3 +1,33 @@
+## 2026-12-23 - BareLauncher 0.2.11: restore SzetfagyunkSMP header in hub top-left (feat/launcher-brand-logo)
+
+Status: released, deployed live (LXC 141, manifest 0.2.11) and verified on
+the installed client.
+
+- Problem: the rebrand had replaced the hub top-left header (SzetfagyunkSMP
+  horizontal lockup) with the BareLauncher nether-portal mark + wordmark.
+  The user wants the title bar and icons to stay BareLauncher (they are
+  good), but the hub top-left slot must show the server's SzetfagyunkSMP
+  header again.
+- Fix: restored `logo-horizontal-light.png` / `logo-horizontal-dark.png`
+  into `launcher/resources/branding/` and `branding.qrc`; `updateBrandLogo()`
+  renders the theme-appropriate lockup again; removed the
+  `hubBrandWordmark` widget/member and its Theme rule; text fallback label
+  uses `SzetfagyunkSMP` again; server `banner_url` image layer unchanged.
+  Title bar, window icon, taskbar icon remain BareLauncher.
+- Test: `configTwoServersDriveTheHub` asserts the lockup pixmap is shown and
+  no wordmark label exists.
+- 0.2.11 bump (`launcher/core/Version.h`, `barelauncher.rc`,
+  `BareLauncher.nsi`, `build-installer.ps1`), signed build, installer
+  `BareLauncher-0.2.11-setup.exe` (15 433 189 bytes, sha256 `7b66055c...`),
+  deployed to LXC 141 (`config.json.bak-before-0.2.11`,
+  `update.version = 0.2.11`). Verified: manifest 0.2.11, HMAC valid,
+  download sha/size match, root page links 0.2.11.
+- Client: 0.2.11 installed from the manifest URL (silent `/S`, exit 0,
+  VersionInfo 0.2.11), launched from the desktop shortcut; log
+  `launcher starting 0.2.11`, `Loaded 1 instance(s)`; window capture shows
+  the SzetfagyunkSMP header top-left and `BareLauncher` in the title bar.
+- Tests: `ctest --test-dir build` 44/44.
+
 ## 2026-12-23 - BareLauncher 0.2.10 release + legacy migration first-run fix (feat/launcher-brand-logo)
 
 Status: released and deployed live (LXC 141, `mc-launcher-lite`, manifest

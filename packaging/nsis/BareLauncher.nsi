@@ -2,7 +2,7 @@
 # Unicode NSIS installer for BareLauncher.
 #
 # Build through packaging/build-installer.ps1, or directly with makensis:
-#   makensis /DVERSION=0.2.10 /DOUTFILE=..\out\BareLauncher-0.2.10-setup.exe BareLauncher.nsi
+#   makensis /DVERSION=0.2.11 /DOUTFILE=..\out\BareLauncher-0.2.11-setup.exe BareLauncher.nsi
 # The staged payload (stage\) must contain the launcher, Qt runtime and the
 # platform plugin listed in packaging/build-installer.ps1.
 #
@@ -14,7 +14,7 @@
 Unicode true
 
 !ifndef VERSION
-!define VERSION "0.2.10"
+!define VERSION "0.2.11"
 !endif
 
 !ifndef OUTFILE

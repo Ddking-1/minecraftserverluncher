@@ -987,17 +987,14 @@ void TestLauncherWindow::configTwoServersDriveTheHub()
     QVERIFY(!selector->isHidden());
     QCOMPARE(selector->text(), QStringLiteral("Alfa Szerver"));
 
-    // The embedded brand row (nether-portal mark + BareLauncher wordmark) owns
-    // the top-left slot; the text label keeps the server name as the
+    // The hub top-left slot is the server's SzetfagyunkSMP header lockup (not
+    // the launcher brand); the text label keeps the server name as the
     // accessible/fallback title.
     auto *brandLogo = window.findChild<QLabel *>(QStringLiteral("hubBrandLogo"));
     QVERIFY(brandLogo != nullptr);
     QVERIFY(!brandLogo->isHidden());
     QVERIFY(!brandLogo->pixmap().isNull());
-    auto *brandWordmark = window.findChild<QLabel *>(QStringLiteral("hubBrandWordmark"));
-    QVERIFY(brandWordmark != nullptr);
-    QVERIFY(!brandWordmark->isHidden());
-    QCOMPARE(brandWordmark->text(), QStringLiteral("BareLauncher"));
+    QVERIFY(window.findChild<QLabel *>(QStringLiteral("hubBrandWordmark")) == nullptr);
     auto *banner = window.findChild<QLabel *>(QStringLiteral("hubBanner"));
     QVERIFY(banner != nullptr);
     QCOMPARE(banner->text(), QStringLiteral("Alfa Szerver"));

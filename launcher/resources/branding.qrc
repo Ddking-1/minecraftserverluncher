@@ -1,6 +1,9 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/branding">
+        <!-- Server (SzetfagyunkSMP) header lockup shown in the hub top-left. -->
+        <file alias="logo-horizontal-light.png">branding/logo-horizontal-light.png</file>
+        <file alias="logo-horizontal-dark.png">branding/logo-horizontal-dark.png</file>
         <file alias="nether-portal-icon-16.png">branding/nether-portal-icon-16.png</file>
         <file alias="nether-portal-icon-20.png">branding/nether-portal-icon-20.png</file>
         <file alias="nether-portal-icon-24.png">branding/nether-portal-icon-24.png</file>

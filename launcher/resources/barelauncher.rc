@@ -7,8 +7,8 @@
 IDI_APPICON ICON "branding/nether-portal-icon.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,2,10,0
-PRODUCTVERSION 0,2,10,0
+FILEVERSION 0,2,11,0
+PRODUCTVERSION 0,2,11,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -21,11 +21,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "BareLauncher"
             VALUE "FileDescription", "BareLauncher"
-            VALUE "FileVersion", "0.2.10"
+            VALUE "FileVersion", "0.2.11"
             VALUE "InternalName", "BareLauncher"
             VALUE "OriginalFilename", "BareLauncher.exe"
             VALUE "ProductName", "BareLauncher"
-            VALUE "ProductVersion", "0.2.10"
+            VALUE "ProductVersion", "0.2.11"
         END
     END
     BLOCK "VarFileInfo"

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### BareLauncher 0.2.11: restore SzetfagyunkSMP header in hub top-left (2026-12-23)
+
+- Hub top-left slot shows the server's own SzetfagyunkSMP horizontal header
+  lockup again (`logo-horizontal-light/dark.png`, restored to
+  `launcher/resources/branding/` and `branding.qrc`) instead of the
+  BareLauncher nether-portal mark + wordmark. The BareLauncher branding stays
+  in the title bar, window icon and taskbar icon (`hubBrandWordmark` widget,
+  member and style removed).
+- Text fallback label for the slot is `SzetfagyunkSMP` again; server config
+  `banner_url` image layer unchanged.
+- Test `configTwoServersDriveTheHub` now asserts the server lockup pixmap and
+  the absence of the wordmark label.
+- Released and deployed: 0.2.11 bump (`Version.h`, `barelauncher.rc`,
+  `BareLauncher.nsi`, `build-installer.ps1`); installer
+  `BareLauncher-0.2.11-setup.exe` (15 433 189 bytes, sha256
+  `7b66055c53b9a6345bbbc37d9da0c93120f0d021d9707319fa99e33d403a1971`)
+  uploaded to LXC 141 (`config.json.bak-before-0.2.11`,
+  `update.version = 0.2.11`); manifest/HMAC/download/root page verified.
+- Real client: 0.2.11 installed from the manifest URL and launched; hub
+  top-left shows the SzetfagyunkSMP header, title bar and taskbar icon stay
+  BareLauncher. Tests: `ctest --test-dir build` 44/44.
+
 ### BareLauncher 0.2.10: update release + legacy migration first-run fix (2026-12-23)
 
 - 0.2.9 bump (`Version.h`, `barelauncher.rc`, `BareLauncher.nsi`,

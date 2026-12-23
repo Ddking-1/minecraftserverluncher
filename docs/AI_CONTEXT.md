@@ -2,6 +2,17 @@
 
 > ⚠️ **Disclaimer:** The code in this repository is heavily generated and maintained by AI assistants. As such, there is no guarantee of continuous updates, bug fixes, or long-term maintenance. Use at your own risk.
 
+**Update 2026-12-23 (3) (`feat/launcher-brand-logo`):** released **0.2.11**:
+the hub top-left slot shows the server's SzetfagyunkSMP horizontal header
+lockup again (`logo-horizontal-light/dark.png` in `branding.qrc`), not the
+BareLauncher mark/wordmark; the `hubBrandWordmark` widget/member/style was
+removed. Title bar, window icon and taskbar icon stay BareLauncher. Deployed
+to LXC 141 (`update.version = 0.2.11`, installer
+`BareLauncher-0.2.11-setup.exe`, sha256
+`7b66055c53b9a6345bbbc37d9da0c93120f0d021d9707319fa99e33d403a1971`),
+manifest/HMAC/download/root page verified, installed and visually verified
+on the real client. Tests: ctest 44/44.
+
 **Update 2026-12-23 (2) (`feat/launcher-brand-logo`):** released **0.2.10**
 and deployed it live (LXC 141, manifest `0.2.10`, signed installer
 `BareLauncher-0.2.10-setup.exe`, sha256 `061919ac8d2ab5bc24a7df01c341a5538b4449f2cecf28c9a3fe24e70dfabbcd`).
