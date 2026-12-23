@@ -1,3 +1,64 @@
+## 2026-12-23 - BareLauncher 0.2.10 release + legacy migration first-run fix (feat/launcher-brand-logo)
+
+Status: released and deployed live (LXC 141, `mc-launcher-lite`, manifest
+0.2.10) and verified on the real installed client. Branch working tree still
+holds unrelated uncommitted changes; only this task's hunks are committed.
+`lite-server/` stays untracked (see DECISION-002 note).
+
+- 0.2.9: version bump in `launcher/core/Version.h`,
+  `launcher/resources/barelauncher.rc`, `packaging/nsis/BareLauncher.nsi`,
+  `packaging/build-installer.ps1`; launcher built with the HMAC key compiled
+  in (`MCSERVER_UPDATE_SIGNING_KEY` env at configure time); installer
+  `BareLauncher-0.2.9-setup.exe` (15 279 686 bytes, sha256 `de1f8b4b...`)
+  and the renamed-filename lite-server binary deployed to LXC 141 with
+  config backup (`config.json.bak-before-0.2.9`). Manifest 0.2.9 signature,
+  download and root page verified. Real 0.2.9 install on this machine
+  replaced Program Files/shortcuts/registry cleanly (old keys gone in both
+  views), but the first launch did not migrate the old AppData.
+- Root cause (critical): `LegacyDataMigration::legacySiblingPath()` used
+  `QDir::cdUp()`, which returns false when `BareLauncher` or its parent
+  does not exist yet (the normal first-run case), so the old sibling was
+  never found and migration silently did nothing. The next start then saw
+  the scaffold dirs (`BareLauncher\BareLauncher\launcher.log`, Local
+  default `launcher.json`) and skipped with "target directory already has
+  data". Old AppData stayed intact.
+- Fix: `legacySiblingPath()` derives the legacy path from the string
+  (`QFileInfo(newDir).absolutePath()` twice + `QDir::filePath`). New
+  regression test case 10 calls `LegacyDataMigration::migrateLegacyAppData()`
+  in Qt test mode with the new dir and its parent removed first.
+- 0.2.10: version bump in the same four files, rebuild with the signing
+  key, installer `BareLauncher-0.2.10-setup.exe` (15 279 815 bytes, sha256
+  `061919ac...`), deployed to LXC 141 (`config.json.bak-before-0.2.10`,
+  `update.version = 0.2.10`, restart; no lite-server binary change needed
+  for the version). Verified: manifest version/url/sha256, HMAC valid,
+  download 200 with matching sha/size, root page links 0.2.10.
+- Client verification (real machine, backup at
+  `C:\Users\koppa\BareLauncher-backup-20261223`): removed the fresh
+  `%APPDATA%\BareLauncher` and `%LOCALAPPDATA%\BareLauncher` scaffold
+  directories, installed 0.2.10 from the manifest URL (`/S`, exit 0,
+  Version 0.2.10 in registry and exe), launched from the desktop shortcut
+  with `C:\Program Files\BareLauncher` as working directory. Log:
+  `migrated: true renamed: true rewritten: 1` (roaming),
+  `migrated: true renamed: true rewritten: 0` (local), then
+  `launcher starting 0.2.10` and `Loaded 1 instance(s)`. Old AppData dirs
+  gone; `instances/koppany/launcher.json` `java_path` =
+  `C:/Users/koppa/AppData/Roaming/BareLauncher/BareLauncher/instances/koppany/runtime/bin/java.exe`,
+  `max_memory_mb` 14170; local settings `username` ddking, `ui_scale_percent`
+  150; 2 skins + `index.json`, 2 token files preserved; no duplicate
+  shortcuts/registry/uninstall entry.
+- Tests: `ctest --test-dir build` 44/44 (incl. `legacy_data_migration`);
+  `go test -count=1 ./...` in `lite-server/` green.
+- Known limits / follow-ups:
+  - A user who installed 0.2.9 during the short window before 0.2.10 could
+    have the same scaffold-only target; the migration refuses to overwrite
+    it. Only this machine's install is verified; scaffold cleanup for other
+    machines is not automated.
+  - The interactive installer relaunch (`.onInstSuccess` via
+    `explorer.exe`) is skipped by silent `/S` installs and still untested
+    interactively.
+  - `lite-server/` (incl. the `BareLauncher-<v>-setup.exe` rename) remains
+    untracked and is not part of this commit.
+
 ## 2026-12-23 - BareLauncher rebrand: identity, icon, installer/update rename (feat/launcher-brand-logo)
 
 Status: implemented and verified locally on the dev build and test suite only.

@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### BareLauncher 0.2.10: update release + legacy migration first-run fix (2026-12-23)
+
+- 0.2.9 bump (`Version.h`, `barelauncher.rc`, `BareLauncher.nsi`,
+  `build-installer.ps1`), launcher rebuilt with the HMAC signing key
+  (`MCSERVER_UPDATE_SIGNING_KEY` at configure time) and installer
+  `BareLauncher-0.2.9-setup.exe` (15 279 686 bytes, sha256
+  `de1f8b4bc0062c8bbd53d63f2079346b884d1786de338696897cebde63228f50`)
+  deployed to LXC 141 with the `BareLauncher-<v>-setup.exe` lite-server
+  binary; manifest 0.2.9 signed, download and root page verified.
+- Critical migration bug found on the real client: `legacySiblingPath()`
+  used `QDir::cdUp()`, which fails when the new `BareLauncher` directory (or
+  its parent) does not exist yet - the normal first-run case - so the
+  migration silently did nothing; the next launch then created the scaffold
+  directories and blocked migration with "target directory already has
+  data" (old AppData untouched).
+- Fix: derive the legacy sibling from the path string
+  (`QFileInfo::absolutePath()` twice + `QDir::filePath`). Regression test
+  case 10 in `tests/test_legacy_data_migration.cpp` calls
+  `LegacyDataMigration::migrateLegacyAppData()` with the new directory and
+  its parent absent.
+- 0.2.10 release: version bump in the same four files, rebuild with the
+  signing key, installer `BareLauncher-0.2.10-setup.exe` (15 279 815 bytes,
+  sha256 `061919ac8d2ab5bc24a7df01c341a5538b4449f2cecf28c9a3fe24e70dfabbcd`),
+  deployed to LXC 141 (`config.json.bak-before-0.2.10`,
+  `update.version = 0.2.10`), manifest/HMAC/download/root page verified.
+- Client verification on the installed machine: backup
+  `C:\Users\koppa\BareLauncher-backup-20261223`; scaffold dirs removed;
+  0.2.10 installed silently from the manifest URL; first launch from the
+  desktop shortcut logged `migrated: true renamed: true rewritten: 1`
+  (roaming) and `rewritten: 0` (local); old AppData directories removed,
+  `instances/koppany/launcher.json` `java_path` rewritten to the
+  BareLauncher path, skins/tokens/local settings preserved (`ddking`,
+  14170 MB, ui_scale 150), instance loaded, single app entry and shortcuts.
+- Tests: `ctest --test-dir build` 44/44; `go test -count=1 ./...` in
+  `lite-server/`.
+
 ### BareLauncher rebrand: identity, icon, installer/update rename (2026-12-23)
 
 - New brand: nether-portal icon kit (16..256 px PNG + multi-res .ico) replaces

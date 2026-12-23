@@ -2,6 +2,25 @@
 
 > ⚠️ **Disclaimer:** The code in this repository is heavily generated and maintained by AI assistants. As such, there is no guarantee of continuous updates, bug fixes, or long-term maintenance. Use at your own risk.
 
+**Update 2026-12-23 (2) (`feat/launcher-brand-logo`):** released **0.2.10**
+and deployed it live (LXC 141, manifest `0.2.10`, signed installer
+`BareLauncher-0.2.10-setup.exe`, sha256 `061919ac8d2ab5bc24a7df01c341a5538b4449f2cecf28c9a3fe24e70dfabbcd`).
+0.2.9 had a critical migration bug: `LegacyDataMigration::legacySiblingPath()`
+used `QDir::cdUp()`, which fails on a first run when `BareLauncher` (or its
+parent) does not exist, so migration silently did nothing and the scaffold
+dirs blocked the next start ("target directory already has data"). Fixed by
+deriving the legacy path from the string (`QFileInfo::absolutePath()` twice +
+`QDir::filePath`); regression test case 10 in
+`launcher/tests/test_legacy_data_migration.cpp`. Real-client verification on
+this machine: migration `migrated: true renamed: true rewritten: 1`, old
+AppData removed, `java_path` rewritten, settings/skins/tokens intact, one
+instance loaded, single app entry. Backup:
+`C:\Users\koppa\BareLauncher-backup-20261223`. Tests: ctest 44/44, Go
+`go test -count=1 ./...` green. Follow-ups: user machines that installed
+0.2.9 in the short window may have a scaffold-only target that blocks
+migration (manual cleanup); interactive installer relaunch untested;
+`lite-server/` still untracked.
+
 **Update 2026-12-23 (`feat/launcher-brand-logo`):** the launcher is now
 **BareLauncher**. Identity: Qt org/app `BareLauncher/BareLauncher`, exe
 `BareLauncher.exe` (CMake target stays `MinecraftLauncher`, `OUTPUT_NAME`),

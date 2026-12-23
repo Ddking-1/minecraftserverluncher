@@ -14,11 +14,15 @@ QString legacySiblingPath(const QString &newDir)
 {
     // newDir: <base>/BareLauncher/BareLauncher
     // oldDir: <base>/MinecraftServerLauncher/MinecraftLauncher
-    QDir dir(newDir);
-    if (!dir.cdUp())
+    // Computed from the string only: QDir::cdUp() fails when the directory or
+    // its parent does not exist yet (the normal first-run case), which used to
+    // make the migration silently do nothing.
+    const QFileInfo info(newDir);
+    const QFileInfo appDir(info.absolutePath());
+    if (appDir.absolutePath().isEmpty())
         return QString();
-    dir.cdUp(); // <base>
-    return dir.filePath(QStringLiteral("MinecraftServerLauncher/MinecraftLauncher"));
+    return QDir(appDir.absolutePath())
+        .filePath(QStringLiteral("MinecraftServerLauncher/MinecraftLauncher"));
 }
 
 bool copyRecursively(const QString &sourceDir, const QString &targetDir)

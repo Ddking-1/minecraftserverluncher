@@ -2,9 +2,11 @@
 // The legacy data migration moves the player's settings/tokens/instances from
 // the old MinecraftServerLauncher identity to BareLauncher. It must never
 // delete or overwrite data: atomic rename first, copy fallback when locked.
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -60,8 +62,12 @@ QString escapedBackslashes(QString path)
 
 } // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("BareLauncher"));
+    QCoreApplication::setApplicationName(QStringLiteral("BareLauncher"));
+
     // 1. Fresh install: no old directory is a clean no-op.
     {
         QTemporaryDir temp;
@@ -272,6 +278,67 @@ int main()
         check(fileEquals(oldDir + "/a-keep.txt", "keep"), "copy failure: old data kept");
     }
 #endif
+
+    // 10. The real entry point works on a first run, when the new directories
+    //     do not exist yet (the bug: QDir::cdUp() fails on a missing path, so
+    //     the legacy sibling was not found and migration silently never ran).
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        const QString newRoam =
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        const QString newLocal =
+            QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+        // Remove leftovers of an interrupted earlier test run (test mode only),
+        // including the BareLauncher parent so the first-run case (no parent,
+        // no target directory) is reproduced faithfully.
+        QDir(newRoam).removeRecursively();
+        QDir(newLocal).removeRecursively();
+        QDir(QFileInfo(newRoam).absolutePath()).removeRecursively();
+        QDir(QFileInfo(newLocal).absolutePath()).removeRecursively();
+        // String based on purpose: the new directory does not exist yet, so
+        // QDir::cdUp() cannot be used to derive the legacy sibling here.
+        const auto sibling = [](const QString &newDir) {
+            const QFileInfo info(newDir);
+            const QFileInfo appDir(info.absolutePath());
+            return QDir(appDir.absolutePath())
+                .filePath(QStringLiteral("MinecraftServerLauncher/MinecraftLauncher"));
+        };
+        const QString oldRoam = sibling(newRoam);
+        const QString oldLocal = sibling(newLocal);
+        check(!QFileInfo::exists(newRoam), "appdata entry: new roaming absent");
+        check(!QFileInfo::exists(newLocal), "appdata entry: new local absent");
+        check(writeFile(oldRoam + "/instances/koppany/instance.json", "{\"id\":\"koppany\"}"),
+              "appdata entry: write instance");
+        check(writeFile(oldRoam + "/skins/index.json", "{}"), "appdata entry: write skins");
+        check(writeFile(oldLocal + "/launcher.json", "{\"server_id\":\"koppany\"}"),
+              "appdata entry: write local settings");
+
+        const auto results = LegacyDataMigration::migrateLegacyAppData();
+        bool roamOk = false;
+        bool localOk = false;
+        for (const auto &r : results) {
+            if (QDir::cleanPath(r.newPath) == QDir::cleanPath(newRoam))
+                roamOk = r.migrated;
+            if (QDir::cleanPath(r.newPath) == QDir::cleanPath(newLocal))
+                localOk = r.migrated;
+        }
+        check(roamOk, "appdata entry: roaming migrated");
+        check(localOk, "appdata entry: local migrated");
+        check(fileEquals(newRoam + "/instances/koppany/instance.json", "{\"id\":\"koppany\"}"),
+              "appdata entry: instance kept");
+        check(fileEquals(newRoam + "/skins/index.json", "{}"), "appdata entry: skins kept");
+        check(fileEquals(newLocal + "/launcher.json", "{\"server_id\":\"koppany\"}"),
+              "appdata entry: local settings kept");
+        check(!QFileInfo::exists(oldRoam), "appdata entry: old roaming gone");
+        check(!QFileInfo::exists(oldLocal), "appdata entry: old local gone");
+
+        // Clean the shared test-mode directories for the next run.
+        QDir(newRoam).removeRecursively();
+        QDir(newLocal).removeRecursively();
+        QDir(QFileInfo(newRoam).absolutePath()).removeRecursively();
+        QDir(QFileInfo(newLocal).absolutePath()).removeRecursively();
+        QStandardPaths::setTestModeEnabled(false);
+    }
 
     if (g_failures == 0)
         std::fprintf(stderr, "legacy_data_migration: all checks passed\n");

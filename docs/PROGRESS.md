@@ -1,5 +1,23 @@
 # PROGRESS
 
+## 2026-12-23 - BareLauncher 0.2.10 release + migration fix (feat/launcher-brand-logo)
+
+- Version bump (Version.h, barelauncher.rc, BareLauncher.nsi,
+  build-installer.ps1), signed build with embedded HMAC key, installers
+  0.2.9 and 0.2.10 built and deployed to LXC 141 (manifest 0.2.10, HMAC,
+  download, root page verified).
+- Fixed critical first-run migration bug: `legacySiblingPath()` used
+  `QDir::cdUp()` (fails on missing dirs) -> string-based path derivation;
+  added regression test case 10 (`migrateLegacyAppData()` in test mode with
+  absent new/parent dirs).
+- Real client verified: 0.2.10 installed from manifest URL, migration
+  `migrated: true renamed: true rewritten: 1`, old AppData removed, java_path
+  rewritten, skins/tokens/settings intact, 1 instance loaded, no duplicate
+  app entries. Backup at `C:\Users\koppa\BareLauncher-backup-20261223`.
+- Tests: ctest 44/44; Go `go test -count=1 ./...` green.
+- Open: 0.2.9-window scaffold cleanup for other machines is manual; silent
+  install skips interactive relaunch (untested); `lite-server/` untracked.
+
 ## 2026-12-23 - BareLauncher rebrand (feat/launcher-brand-logo)
 
 - BareLauncher identity: nether-portal icons (16..256 + .ico), exe
