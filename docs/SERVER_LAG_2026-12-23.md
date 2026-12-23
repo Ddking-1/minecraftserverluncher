@@ -155,7 +155,13 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   at 23:38 UTC (`ddking` + temporary offline account `LocatorTest`): each client
   showed the other with name, distance and a camera-relative arrow matching the
   dot/cross result (`↑ ddking 320m` on LocatorTest, `→ LocatorTest 208m` on
-  ddking), verified from window captures.
+  ddking), verified from window captures. 3-player check at 23:44 UTC with a
+  second temporary offline account `LocatorTest2` (separate instance
+  `locator-test2`): `LocatorTest` had `loc_d1=1` (ddking) and `loc_d2=883`
+  (LocatorTest2), i.e. the two-slot ranking/calc path works with 3 players;
+  `ploc:viewer` ran 271 commands from console without errors. A visual capture
+  of the two-entry actionbar was not possible because all three clients had the
+  pause menu open at capture time.
 
 - Held light source warmth mod `heldwarmth` 1.0.0 (source `heldwarmth/`,
   GPL-3.0-only, server-only): `mods/held-light-warmth-1.0.0.jar`. Frostiful
