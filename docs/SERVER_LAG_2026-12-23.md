@@ -119,8 +119,37 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   `Gamerule playersSleepingPercentage is now set to: 0`.
 - TPA mod not yet active in the running JVM (requires restart); config prepared in advance.
 
+### Live gameplay tweaks (same evening, applied without restart)
+
+- `server.properties`: `view-distance=6`, `simulation-distance=4` (backup
+  `server.properties.bak-before-vd-20261223`); takes effect on next restart.
+- Snowball hit datapack `world/datapacks/snowball-hit` (namespace `snowballhit`,
+  `pack_format 15`, active via `/reload`): tracks snowballs with `sb_age`, and from
+  age 3 ticks checks `@e[type=!#snowballhit:nonliving,distance=..0.45]`
+  (non-living entity type tag lists ~44 projectile/vehicle/display IDs with
+  `required: false`). On hit: `damage @s 0.25 minecraft:thrown`, push 0.25 blocks
+  along the dominant throw axis from stored `Motion[0]`/`Motion[2]`, snowball
+  particle, kill snowball. Affects players and living mobs; creative players are
+  immune (vanilla `/damage` rule).
+- Player Locator Plus 2.2.0 was installed and removed again: its
+  `fabric.mod.json` has a `client` entrypoint and client mixins, so vanilla
+  1.20.1 clients cannot render it (the vanilla locator bar only exists in
+  1.21.6+). No ready server-only 1.20.1 locator mod was found (Companion Locator
+  requires the client; Compass Manhunt is compass/locator based).
+- Server-side locator datapack `world/datapacks/player-locator` (namespace `ploc`,
+  `pack_format 15`, active via `/reload`): every 10 ticks stores each player's
+  `Pos[0]`/`Pos[2]` (x10) in `loc_px`/`loc_pz`, picks the nearest other player in
+  the same dimension, computes 8-way direction sector and Chebyshev distance, and
+  shows `<arrow> <distance>m` on the actionbar (`↑ ↓ → ← ↗ ↘ ↙ ↖`); empty
+  actionbar when alone. Objectives `loc_tmp, loc_px, loc_pz, loc_dist`.
+  First reload failed on `scoreboard players operation loc_dist @s ...`
+  (target/objective order); fixed and reloaded clean at 21:00:32 UTC.
+
 ### Open points
 
 - Re-test with a player: check `Can't keep up` / boat warnings with DH=4 + C2ME=5.
 - Possible follow-up: narrow `dh-renice` to `DH-World Gen*` only if LOD delivery feels slow.
-- TPA/BlossomTpa activates on the next restart the user chooses to perform.
+- TPA/BlossomTpa, view-distance=6 and simulation-distance=4 activate on the next
+  restart the user chooses to perform (expected mod count 60).
+- In-game confirmation pending for snowball damage/knockback (survival mode) and
+  the actionbar locator arrow/distance.
