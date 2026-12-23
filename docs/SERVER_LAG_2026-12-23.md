@@ -151,7 +151,11 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   `{"selector":"@p[tag=ploc_sN]"}`, distance via integer sqrt in `loc_dN`.
   Empty actionbar when alone. Objectives `loc_tmp, loc_px, loc_pz, loc_dx, loc_dz,
   loc_cd, loc_d1..3` (old `loc_dist` removed). Reloaded clean at 21:16 UTC;
-  `show1_*`/`show2_*` command parse verified via console.
+  `show1_*`/`show2_*` command parse verified via console. Live 2-player check
+  at 23:38 UTC (`ddking` + temporary offline account `LocatorTest`): each client
+  showed the other with name, distance and a camera-relative arrow matching the
+  dot/cross result (`↑ ddking 320m` on LocatorTest, `→ LocatorTest 208m` on
+  ddking), verified from window captures.
 
 - Held light source warmth mod `heldwarmth` 1.0.0 (source `heldwarmth/`,
   GPL-3.0-only, server-only): `mods/held-light-warmth-1.0.0.jar`. Frostiful
@@ -161,15 +165,19 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   treats it as a light source placed in the adjacent block
   (`lightLevel = luminance - 1`) and adds the same warmth with
   `HeatingModes.PASSIVE` via Thermoo 2.3.3 while `thermoo$isCold()`. Built with
-  `gradlew build` against Thermoo 2.3.3 (Modrinth SHA-512 verified). Activates
-  on next restart (mods count 59).
+  `gradlew build` against Thermoo 2.3.3 (Modrinth SHA-512 verified). Activated
+  by the 22:25 UTC restart: startup log lists `heldwarmth 1.0.0`,
+  `blossom-tpa 2.2.1+1.20` and `blossom-lib 2.5.4+1.20`, mods count 59,
+  `server.properties` view-distance=6, simulation-distance=4.
 
 ### Open points
 
 - Re-test with a player: check `Can't keep up` / boat warnings with DH=4 + C2ME=5.
 - Possible follow-up: narrow `dh-renice` to `DH-World Gen*` only if LOD delivery feels slow.
 - TPA/BlossomTpa, view-distance=6, simulation-distance=4 and held-light-warmth
-  activate on the next restart the user chooses to perform (mods count 59).
-- In-game confirmation pending for snowball damage/knockback (survival mode),
-  the actionbar locator with 2+ players (camera-relative arrows, 3 nearest) and
-  held-light warmth.
+  are active since the 22:25 UTC restart (mods count 59).
+- In-game confirmation pending for snowball damage/knockback (survival mode) and
+  held-light warmth. The actionbar locator was confirmed live with 2 players
+  (`ddking` + temporary `LocatorTest` account); 3-player layout not yet seen.
+- Note: since the 22:25 UTC restart `logs/latest.log` stops after startup; live
+  server console output is available via `docker logs` of the server container.
