@@ -1,3 +1,7 @@
+## 2026-12-23 — Offline reliability review
+
+[Resume from the ticket index](reliability-0211/START.md). Confirm build provenance before any repair. No deployment.
+
 ## 2026-12-23 - BareLauncher 0.2.11: restore SzetfagyunkSMP header in hub top-left (feat/launcher-brand-logo)
 
 Status: released, deployed live (LXC 141, manifest 0.2.11) and verified on

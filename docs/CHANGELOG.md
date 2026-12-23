@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Documentation only: [offline reliability checks and repair boundaries](reliability-0211/START.md).
+
 ### BareLauncher 0.2.11: restore SzetfagyunkSMP header in hub top-left (2026-12-23)
 
 - Hub top-left slot shows the server's own SzetfagyunkSMP horizontal header

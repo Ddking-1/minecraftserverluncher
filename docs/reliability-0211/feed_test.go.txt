@@ -1,0 +1,32 @@
+package main
+
+import (
+    "encoding/json"
+    "net/http/httptest"
+    "os"
+    "path/filepath"
+    "strings"
+    "testing"
+)
+
+// Synthetic newsletter only. Serve directly into memory, without a listener.
+func TestNewsletterCompatibility(t *testing.T) {
+    a, h := testApp(t)
+    for _, size := range []int{500, 14000} {
+        items := make([]newsItem, 40)
+        for i := range items {
+            items[i] = newsItem{Title:"Newsletter", Body:strings.Repeat("abc ",size/4)}
+        }
+        raw, err := json.Marshal(items)
+        if err != nil { t.Fatal(err) }
+        if err := os.WriteFile(filepath.Join(a.cfg.DataDir, "news.json"),raw,0600); err != nil { t.Fatal(err) }
+        w := httptest.NewRecorder()
+        h.ServeHTTP(w,httptest.NewRequest("GET","/api/v1/news",nil))
+        b := w.Body.Bytes()
+        if w.Code != 200 || !json.Valid(b) { t.Fatalf("invalid feed, status %d", w.Code) }
+        prefix := b
+        if len(prefix)>512*1024 { prefix=prefix[:512*1024] }
+        t.Logf("body=%d encoded=%d prefix-valid=%v",size,len(b),json.Valid(prefix))
+        if !json.Valid(prefix) { t.Error("newsletter cannot be parsed within the existing launcher read budget") }
+    }
+}

@@ -1,5 +1,7 @@
 ﻿# AI CONTEXT
 
+Offline launcher/news triage: [resumable handoff](reliability-0211/START.md). Local fixtures only; deployment identity unverified.
+
 > ⚠️ **Disclaimer:** The code in this repository is heavily generated and maintained by AI assistants. As such, there is no guarantee of continuous updates, bug fixes, or long-term maintenance. Use at your own risk.
 
 **Update 2026-12-23 (3) (`feat/launcher-brand-logo`):** released **0.2.11**:

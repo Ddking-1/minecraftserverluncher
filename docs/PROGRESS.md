@@ -1,5 +1,9 @@
 # PROGRESS
 
+## 2026-12-23 — Local reliability handoff
+
+[Two local reproductions and one UI hypothesis](reliability-0211/START.md); no runtime changes or rollout.
+
 ## 2026-12-23 - BareLauncher 0.2.11: SzetfagyunkSMP header restored (feat/launcher-brand-logo)
 
 - Hub top-left slot back to the SzetfagyunkSMP horizontal lockup
