@@ -77,3 +77,50 @@ aggravates tick time and log noise.
 4. Restart the Minecraft container through the Wings power API; verify with
    `top -H` that `DH-World Gen Thread` count/CPU is low and that
    `Can't keep up` / `moved too quickly` lines stop.
+
+
+## Applied fix set (2026-12-23, live server)
+
+Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec43`.
+
+- `config/DistantHorizons.toml` (backup `DistantHorizons.toml.bak-before-lag-fix-20261223`):
+  `maxGenerationRequestDistance = 256`, `maxSyncOnLoadRequestDistance = 256`;
+  generation speed settings restored to original values
+  (`realTimeUpdateDistanceRadiusInChunks = 128`, `generationRequestRateLimit = 10`,
+  `syncOnLoadRateLimit = 30`, `threadRunTimeRatio = "1.0"`, `threadPriority = 4`);
+  `numberOfThreads = 4`.
+- `config/c2me.toml` (backup `c2me.toml.bak-before-lag-fix-20261223`):
+  global `globalExecutorParallelism = 5`; `[fixes] enforceSafeWorldRandomAccess = false`
+  (hard `ConcurrentModificationException: ThreadLocalRandom accessed from a different thread`
+  thrown by Frostiful `WindEntity` during worldgen aborted chunk/LOD generation; after the fix CME count is 0).
+- snowfix 1.0.4: `RESCAN_INTERVAL_TICKS` 40 -> 600, `SCAN_BUDGET_NANOS` 4 ms -> 1 ms
+  (old jar kept at `/var/backups/snowfix-20261223/snowfix-1.0.3.jar`).
+- Host systemd timer `dh-renice.timer` (`/usr/local/bin/dh-renice.sh`, every 10 s)
+  renices all `DH-*` threads of the server JVM to nice 19 (absolute `renice 19 -p TID`);
+  Server thread and C2ME workers stay at nice 0.
+- `mods/spark-1.10.53-fabric.jar` installed (Modrinth version `XGW2fviP`, SHA-512 verified) for live profiling.
+- `mods/blossom-tpa-2.2.1+1.20.jar` + `mods/blossom-lib-2.5.4+1.20.jar` installed
+  (Modrinth, SHA-512 verified) with `config/BlossomMods/BlossomTpa.json`
+  (`cooldown = 120` s, `timeout = 60`s, `standStill = 3`s). Applies on next restart.
+- `server.properties`: `difficulty=normal` (persisted); live command `difficulty normal`
+  and `gamerule playersSleepingPercentage 0` (one sleeping player skips the night)
+  were sent through the Pterodactyl client API.
+
+### Verification evidence
+
+- 75 s JFR profile (`/tmp/lag.jfr`, 27 384 `jdk.ExecutionSample`): `Server thread` 696 samples,
+  only 2 in DH code; stalls are vanilla chunk lookups/synchronous `ServerChunkManager.getChunk`
+  waiting on C2ME chunk loading, while DH threads consume CPU in worldgen/SQLite/LOD building.
+  Container CPU quota was ~9.5 cores with 0.2-1.1 s throttling per 5 s window during the test.
+- Restart 19:34 UTC (DH=4, C2ME=5, quota `CpuQuota=1000000 CpuPeriod=100000`):
+  0 `Can't keep up`, 0 `moved too quickly`, 0 CME, 0 throttle observed with no players online.
+- Live console commands confirmed in `latest.log`:
+  `The difficulty has been set to Normal`,
+  `Gamerule playersSleepingPercentage is now set to: 0`.
+- TPA mod not yet active in the running JVM (requires restart); config prepared in advance.
+
+### Open points
+
+- Re-test with a player: check `Can't keep up` / boat warnings with DH=4 + C2ME=5.
+- Possible follow-up: narrow `dh-renice` to `DH-World Gen*` only if LOD delivery feels slow.
+- TPA/BlossomTpa activates on the next restart the user chooses to perform.
