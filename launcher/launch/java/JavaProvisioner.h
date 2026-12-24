@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Project-owned launcher core. Provisions a per-instance Java runtime from the
-// official Adoptium (Eclipse Temurin) release metadata.
+// official Azul Zulu release metadata.
 #pragma once
 
 #include <QByteArray>
@@ -38,15 +38,17 @@ public:
         QString architecture = hostArchitecture();
         QString imageType = QStringLiteral("jre");
         // Optional override (must be https or loopback http). Empty uses the
-        // official Adoptium endpoint built by metadataUrl().
+        // official Azul Zulu endpoint built by metadataUrl().
         QString metadataUrl;
     };
 
-    // One downloadable archive as described by the Adoptium metadata.
+    // One downloadable archive as described by the Azul Zulu metadata.
     struct Package
     {
         QString link;
         QString checksum; // lowercase sha256 hex
+        // Declared in the metadata, informational only: Azul's "size" is not
+        // byte-exact, so it is never enforced against the downloaded bytes.
         qint64 size = 0;
         QString releaseName;
         QString semver;
@@ -71,7 +73,7 @@ public:
     static QString hostOs();
     static QString hostArchitecture();
 
-    // Adoptium asset endpoint for one feature release.
+    // Azul Zulu package endpoint for one feature release.
     static QString metadataUrl(int javaMajor, const QString &architecture,
                                const QString &imageType);
 

@@ -16,6 +16,7 @@ void ClaimAuthSession::executeTask()
         emit failed(QStringLiteral("session is not authenticated"));
         return;
     }
+    emit progress(QStringLiteral("Csatlakozási jegy ellenőrzése…"), -1);
     emit logLine(QStringLiteral("Claimed backend session for %1").arg(m_session->username));
     emit readyForLaunch();
 }

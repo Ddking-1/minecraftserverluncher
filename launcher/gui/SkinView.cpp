@@ -180,12 +180,39 @@ void SkinView::setSkinImage(const QImage &image)
     m_skin = image;
     m_hasSkin = true;
     m_legacySkin = image.height() < 64;
+    m_slimSkin = detectSlimSkin(image);
     update();
 }
 
 bool SkinView::hasSkinImage() const
 {
     return m_hasSkin;
+}
+
+bool SkinView::detectSlimSkin(const QImage &image)
+{
+    if (image.isNull() || image.width() != 64 || image.height() != 64)
+        return false;
+    const QImage argb = image.format() == QImage::Format_ARGB32
+                            ? image
+                            : image.convertToFormat(QImage::Format_ARGB32);
+    auto stripTransparent = [&argb](int x0, int y0) {
+        for (int y = y0; y < y0 + 12; ++y) {
+            for (int x = x0; x < x0 + 2; ++x) {
+                if (qAlpha(argb.pixel(x, y)) != 0)
+                    return false;
+            }
+        }
+        return true;
+    };
+    // Same rule as the backend: a fully transparent 2x12 strip on either arm
+    // unwrap marks a slim texture; classic skins paint those pixels.
+    return stripTransparent(54, 20) || stripTransparent(46, 52);
+}
+
+bool SkinView::isSlimModel() const
+{
+    return m_slimSkin;
 }
 
 void SkinView::setYawDegrees(float degrees)
@@ -571,10 +598,19 @@ QVector<SkinView::Part> SkinView::parts() const
                      false, 16, 48, 0, 16, true, 16, 48, true}); // left leg
     list.append(Part{Vec3{0, 12, 0}, Vec3{0, 18, 0}, Vec3{8, 12, 4}, 0.0f, m_bodyColor,
                      false, 16, 16, 16, 16, false, 16, 32, true}); // body
-    list.append(Part{Vec3{-6, 24, 0}, Vec3{-6, 18, 0}, Vec3{4, 12, 4}, -armSwing, m_armColor,
+    // Slim arms are 3 px wide and sit 1.5 px from the body centre. The UV
+    // origins are unchanged: faceTexture() uses the part width (3) inside the
+    // same 4 px unwrap, so the transparent strip is never sampled. The left
+    // arm's outer layer lives at (48, 48), not over its base texture.
+    const float armHalfWidth = m_slimSkin ? 1.5f : 2.0f;
+    const float armCenterX = 4.0f + armHalfWidth;
+    const float armWidth = armHalfWidth * 2.0f;
+    list.append(Part{Vec3{-armCenterX, 24, 0}, Vec3{-armCenterX, 18, 0}, Vec3{armWidth, 12, 4},
+                     -armSwing, m_armColor,
                      false, 40, 16, 40, 16, false, 40, 32, true}); // right arm
-    list.append(Part{Vec3{6, 24, 0}, Vec3{6, 18, 0}, Vec3{4, 12, 4}, armSwing, m_armColor,
-                     false, 32, 48, 40, 16, true, 32, 48, true}); // left arm
+    list.append(Part{Vec3{armCenterX, 24, 0}, Vec3{armCenterX, 18, 0}, Vec3{armWidth, 12, 4},
+                     armSwing, m_armColor,
+                     false, 32, 48, 40, 16, true, 48, 48, true}); // left arm
     list.append(Part{Vec3{0, 24, 0}, Vec3{0, 28, 0}, Vec3{8, 8, 8}, 0.0f, m_headColor,
                      true, 0, 0, 0, 0, false, 32, 0, true}); // head
     return list;

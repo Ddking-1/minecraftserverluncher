@@ -2,7 +2,7 @@
 # Stages the Qt 6.6.3 MinGW launcher build from build\ and builds the Unicode
 # NSIS installer at packaging\out\BareLauncher-<version>-setup.exe.
 param(
-    [string]$Version = "0.2.11"
+    [string]$Version = "0.2.12"
 )
 
 $ErrorActionPreference = "Stop"

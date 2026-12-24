@@ -39,7 +39,7 @@ QString sha1File(const QString &path)
     return QString::fromLatin1(hash.result().toHex());
 }
 
-bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
+bool fetchUrl(QNetworkAccessManager &manager, const QUrl &url, QByteArray &out, QString &error)
 {
     if (!url.isValid()) {
         error = QStringLiteral("invalid url");
@@ -55,13 +55,12 @@ bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
         return true;
     }
 
-    QNetworkAccessManager manager;
-    manager.setTransferTimeout(15000);
     QNetworkRequest req(url);
     QNetworkReply *reply = manager.get(req);
     QEventLoop loop;
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    if (!reply->isFinished())
+        loop.exec();
 
     if (reply->error() != QNetworkReply::NoError) {
         error = reply->errorString();
@@ -77,8 +76,8 @@ bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
 // absolute path, or an empty string with *error set. The same guards apply to
 // the client jar and to libraries: a safe relative path, a valid SHA-1, a
 // usable URL, and a target that stays inside baseDir.
-QString resolveEntry(const QString &baseDir, const QJsonObject &entry, const QString &label,
-                     QString *error)
+QString resolveEntry(QNetworkAccessManager &network, const QString &baseDir,
+                     const QJsonObject &entry, const QString &label, QString *error)
 {
     const QString relPath = entry.value(QStringLiteral("path")).toString();
     const QString sha1 = entry.value(QStringLiteral("sha1")).toString();
@@ -113,7 +112,7 @@ QString resolveEntry(const QString &baseDir, const QJsonObject &entry, const QSt
 
     QByteArray payload;
     QString fetchError;
-    if (!fetchUrl(url, payload, fetchError)) {
+    if (!fetchUrl(network, url, payload, fetchError)) {
         *error = QStringLiteral("%1 download failed for %2: %3").arg(label, relPath, fetchError);
         return QString();
     }
@@ -169,8 +168,16 @@ void ResolveLibraries::executeTask()
 
     // The client jar is optional, but when declared it is downloaded and
     // verified exactly like a library and goes first on the classpath.
+    // One shared manager for every jar keeps the HTTP connections alive
+    // instead of paying a new TLS handshake per file.
+    QNetworkAccessManager network;
+    network.setTransferTimeout(20000);
+
     m_resolvedJars.clear();
     m_nativeJars.clear();
+    emit progress(QStringLiteral("Könyvtárak ellenőrzése…"), -1);
+    const int totalEntries = libraries.size() + 1;
+    int processedEntries = 0;
     const QJsonValue clientValue = metadataDoc.object().value(QStringLiteral("client_jar"));
     if (!clientValue.isUndefined() && !clientValue.isNull()) {
         if (!clientValue.isObject()) {
@@ -178,13 +185,18 @@ void ResolveLibraries::executeTask()
             return;
         }
         QString clientError;
-        const QString clientPath =
-            resolveEntry(libDir, clientValue.toObject(), QStringLiteral("client jar"), &clientError);
+        const QString clientPath = resolveEntry(network, libDir, clientValue.toObject(),
+                                                QStringLiteral("client jar"), &clientError);
         if (clientPath.isEmpty()) {
             emit failed(clientError);
             return;
         }
         m_resolvedJars << clientPath;
+        ++processedEntries;
+        emit progress(QStringLiteral("Könyvtárak letöltése… %1/%2")
+                          .arg(processedEntries)
+                          .arg(totalEntries),
+                      processedEntries * 100 / totalEntries);
     }
 
     if (libraries.isEmpty()) {
@@ -200,11 +212,17 @@ void ResolveLibraries::executeTask()
         }
         const QJsonObject lib = value.toObject();
         QString resolveError;
-        const QString dstPath = resolveEntry(libDir, lib, QStringLiteral("library"), &resolveError);
+        const QString dstPath =
+            resolveEntry(network, libDir, lib, QStringLiteral("library"), &resolveError);
         if (dstPath.isEmpty()) {
             emit failed(resolveError);
             return;
         }
+        ++processedEntries;
+        emit progress(QStringLiteral("Könyvtárak letöltése… %1/%2")
+                          .arg(processedEntries)
+                          .arg(totalEntries),
+                      processedEntries * 100 / totalEntries);
 
         // Absent means true: only an explicit false removes an entry from the
         // classpath (natives-only artifacts are still downloaded).

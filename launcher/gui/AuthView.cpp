@@ -295,7 +295,7 @@ QWidget *AuthView::buildRegisterPage()
     m_registerNameError = new QLabel(page);
     m_registerNameError->setObjectName(QStringLiteral("authFieldError"));
     m_registerNameError->hide();
-    addField(tr("Név"), m_registerName, m_registerNameError);
+    addField(tr("Név (opcionális)"), m_registerName, m_registerNameError);
 
     m_registerUsername = new QLineEdit(page);
     m_registerUsername->setObjectName(QStringLiteral("registerUsernameEdit"));
@@ -314,7 +314,7 @@ QWidget *AuthView::buildRegisterPage()
     m_registerEmailError = new QLabel(page);
     m_registerEmailError->setObjectName(QStringLiteral("authFieldError"));
     m_registerEmailError->hide();
-    addField(tr("E-mail"), m_registerEmail, m_registerEmailError);
+    addField(tr("E-mail (opcionális)"), m_registerEmail, m_registerEmailError);
 
     m_registerPassword = new QLineEdit(page);
     m_registerPassword->setObjectName(QStringLiteral("registerPasswordEdit"));
@@ -599,13 +599,15 @@ void AuthView::submitRegistration()
             firstInvalid = fieldFor(field);
     };
 
-    if (!isValidDisplayName(name))
+    // Display name and e-mail are optional for this simple backend: only a
+    // username and a password are required. A filled field must still be valid.
+    if (!name.isEmpty() && !isValidDisplayName(name))
         reject(Field::DisplayName, tr("Add meg a neved (2–64 karakter)."));
     if (!isValidUsername(username))
         reject(Field::Username, tr("3–16 karakter, csak betű, szám és aláhúzás."));
-    if (!isValidEmail(email))
+    if (!email.isEmpty() && !isValidEmail(email))
         reject(Field::Email, tr("Érvényes e-mail címet adj meg."));
-    else if (isDisposableEmail(email))
+    else if (!email.isEmpty() && isDisposableEmail(email))
         reject(Field::Email, tr("Használj állandó e-mail címet."));
     if (!isAcceptablePassword(password))
         reject(Field::Password, tr("Legalább 8 karakter, egy nagybetű és egy szám."));
@@ -753,7 +755,8 @@ void AuthView::updateRegistrationState()
     const QString email = m_registerEmail->text().trimmed();
     const QString password = m_registerPassword->text();
     const QString again = m_registerPasswordAgain->text();
-    const bool emailOk = isValidEmail(email) && !isDisposableEmail(email);
+    const bool nameOk = name.isEmpty() || isValidDisplayName(name);
+    const bool emailOk = email.isEmpty() || (isValidEmail(email) && !isDisposableEmail(email));
 
     struct Requirement
     {
@@ -763,12 +766,12 @@ void AuthView::updateRegistrationState()
         QString nudge;
     };
     const Requirement requirements[5] = {
-        {m_registerName, m_registerNameError, isValidDisplayName(name),
-         tr("Már csak a neved hiányzik.")},
+        {m_registerName, m_registerNameError, nameOk,
+         tr("A név 2–64 karakter legyen.")},
         {m_registerUsername, m_registerUsernameError, isValidUsername(username),
          tr("Már csak a felhasználóneved hiányzik.")},
         {m_registerEmail, m_registerEmailError, emailOk,
-         tr("Már csak az e-mail címed hiányzik.")},
+         tr("Az e-mail cím érvénytelen.")},
         {m_registerPassword, m_registerPasswordError, isAcceptablePassword(password),
          tr("Már csak egy megfelelő jelszó hiányzik.")},
         {m_registerPasswordAgain, m_registerPasswordAgainError,

@@ -21,11 +21,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "BareLauncher"
             VALUE "FileDescription", "BareLauncher"
-            VALUE "FileVersion", "0.2.11"
+            VALUE "FileVersion", "0.2.12"
             VALUE "InternalName", "BareLauncher"
             VALUE "OriginalFilename", "BareLauncher.exe"
             VALUE "ProductName", "BareLauncher"
-            VALUE "ProductVersion", "0.2.11"
+            VALUE "ProductVersion", "0.2.12"
         END
     END
     BLOCK "VarFileInfo"

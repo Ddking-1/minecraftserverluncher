@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "LauncherPartLaunch.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -33,6 +34,23 @@ const char *const kRedactedAccessToken = "<redacted>";
 // proxy's query with the ticket, and deletes the file. The path is passed
 // instead of the ticket so the credential never sits in an environment block.
 const char *const kJoinTicketEnv = "MCSERVER_JOIN_TICKET_FILE";
+
+// Offline-mode servers derive the player UUID from "OfflinePlayer:<name>" with
+// MD5 (version 3, IETF variant). The launcher's own account has no Mojang UUID,
+// so this is what the server expects for the username.
+QString offlineUuidFor(const QString &username)
+{
+    QByteArray raw = QCryptographicHash::hash(QByteArrayLiteral("OfflinePlayer:") + username.toUtf8(),
+                                              QCryptographicHash::Md5);
+    if (raw.size() != 16)
+        return QString();
+    raw[6] = static_cast<char>((static_cast<quint8>(raw[6]) & 0x0F) | 0x30);
+    raw[8] = static_cast<char>((static_cast<quint8>(raw[8]) & 0x3F) | 0x80);
+    const QString hex = QString::fromLatin1(raw.toHex());
+    return hex.mid(0, 8) + QLatin1Char('-') + hex.mid(8, 4) + QLatin1Char('-')
+           + hex.mid(12, 4) + QLatin1Char('-') + hex.mid(16, 4) + QLatin1Char('-')
+           + hex.mid(20);
+}
 
 } // namespace
 
@@ -104,6 +122,7 @@ void LauncherPartLaunch::executeTask()
             [this](int exitCode, QProcess::ExitStatus status) {
                 reportProcessExit(exitCode, status);
             });
+    emit progress(QStringLiteral("Játék indítása…"), -1);
     m_process->start(javaPath, args);
 
     if (!m_process->waitForStarted(10000)) {
@@ -114,6 +133,7 @@ void LauncherPartLaunch::executeTask()
         return;
     }
     emit logLine(QStringLiteral("Launched game process (pid %1)").arg(m_process->processId()));
+    emit gameProcessStarted(static_cast<qint64>(m_process->processId()));
     emit readyForLaunch();
 }
 
@@ -277,11 +297,23 @@ QProcessEnvironment LauncherPartLaunch::buildEnvironment() const
 QStringList LauncherPartLaunch::buildGameArgs() const
 {
     QStringList args;
-    args << QStringLiteral("--username") << (m_session ? m_session->username : QStringLiteral("Player"));
-    args << QStringLiteral("--uuid") << (m_session ? m_session->uuid : QString());
+    const QString username = m_session ? m_session->username : QStringLiteral("Player");
+    args << QStringLiteral("--username") << username;
+    // A backend account has no Mojang UUID; the offline-mode server derives it
+    // from the username, so pass that same value.
+    QString uuid = m_session ? m_session->uuid : QString();
+    if (uuid.isEmpty())
+        uuid = offlineUuidFor(username);
+    args << QStringLiteral("--uuid") << uuid;
     // Unusable on purpose; the join ticket travels through the handoff file.
     args << QStringLiteral("--accessToken") << QLatin1String(kRedactedAccessToken);
-    args << QStringLiteral("--version") << QStringLiteral("1.21.11");
+    QString gameVersion = QStringLiteral("1.20.1");
+    if (PackProfile *profile = m_instance->getPackProfile()) {
+        const QString declared = profile->getComponentVersion(QStringLiteral("net.minecraft"));
+        if (!declared.isEmpty())
+            gameVersion = declared;
+    }
+    args << QStringLiteral("--version") << gameVersion;
     // --versionType is optional and defaults to release; left out on purpose.
     args << QStringLiteral("--gameDir") << QDir::toNativeSeparators(m_instance->gameRoot());
     args << QStringLiteral("--assetsDir") << QDir::toNativeSeparators(m_instance->assetsDir());

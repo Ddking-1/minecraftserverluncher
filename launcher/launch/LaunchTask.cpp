@@ -21,6 +21,8 @@ void LaunchTask::appendStep(LaunchStep *step)
     connect(step, &LaunchStep::failed, this, &LaunchTask::onStepFailed);
     connect(step, &LaunchStep::logLine, this, &LaunchTask::logLine);
     connect(step, &LaunchStep::gameStopped, this, &LaunchTask::gameStopped);
+    connect(step, &LaunchStep::progress, this, &LaunchTask::progress);
+    connect(step, &LaunchStep::gameProcessStarted, this, &LaunchTask::gameProcessStarted);
     m_steps.push_back(step);
 }
 

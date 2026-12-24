@@ -13,13 +13,22 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QUrl>
+
+#include <functional>
 
 #include "minecraft/MinecraftInstance.h"
 
 namespace {
 
 constexpr int kDownloadRetries = 3;
+// 1.20.1 alone lists 3600 asset objects (~600 MB). Downloading them one by
+// one with a fresh TLS connection each took many minutes; a small parallel
+// pool over one shared QNetworkAccessManager (kept-alive connections) keeps
+// the connection busy and finishes in a fraction of the time.
+constexpr int kAssetWorkers = 8;
+constexpr int kAssetTimeoutMs = 20000;
 
 bool isSha1(const QString &hash)
 {
@@ -38,7 +47,7 @@ QString sha1File(const QString &path)
     return QString::fromLatin1(hash.result().toHex());
 }
 
-bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
+bool fetchUrl(QNetworkAccessManager &manager, const QUrl &url, QByteArray &out, QString &error)
 {
     if (!url.isValid()) {
         error = QStringLiteral("invalid url");
@@ -54,13 +63,12 @@ bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
         return true;
     }
 
-    QNetworkAccessManager manager;
-    manager.setTransferTimeout(15000);
     QNetworkRequest req(url);
     QNetworkReply *reply = manager.get(req);
     QEventLoop loop;
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    if (!reply->isFinished())
+        loop.exec();
 
     if (reply->error() != QNetworkReply::NoError) {
         error = reply->errorString();
@@ -72,11 +80,12 @@ bool fetchUrl(const QUrl &url, QByteArray &out, QString &error)
     return true;
 }
 
-bool fetchWithRetry(const QUrl &url, QByteArray &out, QString &error)
+bool fetchWithRetry(QNetworkAccessManager &manager, const QUrl &url, QByteArray &out,
+                    QString &error)
 {
     QString lastError;
     for (int attempt = 0; attempt < kDownloadRetries; ++attempt) {
-        if (fetchUrl(url, out, lastError))
+        if (fetchUrl(manager, url, out, lastError))
             return true;
     }
     error = lastError;
@@ -93,6 +102,137 @@ QUrl objectUrl(const QUrl &base, const QString &hash)
     path += rel;
     u.setPath(path);
     return u;
+}
+
+struct AssetJob
+{
+    QString name;
+    QString hash;
+    QString url;
+    QString dest;
+    int attempts = 0;
+};
+
+// Downloads all jobs with a bounded worker pool and returns an empty string on
+// success or the first error message. Every payload is SHA-1 verified before
+// the atomic write; a hash mismatch is never retried.
+QString downloadAssetsParallel(const QList<AssetJob> &jobs,
+                               const std::function<void(int done, int total)> &onProgress)
+{
+    if (jobs.isEmpty())
+        return QString();
+
+    QNetworkAccessManager nam;
+    nam.setTransferTimeout(kAssetTimeoutMs);
+
+    QList<AssetJob> pending = jobs;
+    const int total = pending.size();
+    int done = 0;
+    int active = 0;
+    bool failed = false;
+    QString firstError;
+    QSet<QNetworkReply *> replies;
+    QEventLoop loop;
+
+    const auto abortOthers = [&]() {
+        const QList<QNetworkReply *> open = replies.values();
+        for (QNetworkReply *r : open)
+            r->abort();
+        if (active == 0)
+            loop.quit();
+    };
+
+    std::function<void()> pump = [&]() {
+        while (!failed && active < kAssetWorkers && !pending.isEmpty()) {
+            AssetJob job = pending.takeFirst();
+            ++active;
+            QNetworkRequest req{QUrl(job.url)};
+            req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::NoLessSafeRedirectPolicy);
+            QNetworkReply *reply = nam.get(req);
+            replies.insert(reply);
+            QObject::connect(reply, &QNetworkReply::finished, &loop,
+                             [&, reply, job]() {
+                                 replies.remove(reply);
+                                 reply->deleteLater();
+                                 --active;
+                                 if (failed) {
+                                     if (active == 0)
+                                         loop.quit();
+                                     return;
+                                 }
+                                 const QNetworkReply::NetworkError err = reply->error();
+                                 const int status = reply->attribute(
+                                                         QNetworkRequest::HttpStatusCodeAttribute)
+                                                         .toInt();
+                                 if (err != QNetworkReply::NoError || status < 200
+                                     || status >= 300) {
+                                     // Transport errors and server-side statuses are
+                                     // transient; an HTTP 4xx is a permanent refusal.
+                                     const bool transient =
+                                         err != QNetworkReply::NoError
+                                             ? status == 0
+                                             : (status >= 500 || status == 429);
+                                     if (transient && job.attempts + 1 < kDownloadRetries) {
+                                         AssetJob retry = job;
+                                         ++retry.attempts;
+                                         pending.append(retry);
+                                         pump();
+                                         return;
+                                     }
+                                     failed = true;
+                                     firstError = err != QNetworkReply::NoError
+                                                      ? QStringLiteral("%1: %2")
+                                                            .arg(job.name, reply->errorString())
+                                                      : QStringLiteral("%1: HTTP %2")
+                                                            .arg(job.name)
+                                                            .arg(status);
+                                     abortOthers();
+                                     return;
+                                 }
+                                 const QByteArray payload = reply->readAll();
+                                 const QString payloadHash = QString::fromLatin1(
+                                     QCryptographicHash::hash(payload,
+                                                              QCryptographicHash::Sha1)
+                                         .toHex());
+                                 if (payloadHash.compare(job.hash, Qt::CaseInsensitive) != 0) {
+                                     failed = true;
+                                     firstError =
+                                         QStringLiteral("asset hash mismatch for %1").arg(job.name);
+                                     abortOthers();
+                                     return;
+                                 }
+                                 if (!QDir().mkpath(QFileInfo(job.dest).absolutePath())) {
+                                     failed = true;
+                                     firstError =
+                                         QStringLiteral("could not create asset parent path");
+                                     abortOthers();
+                                     return;
+                                 }
+                                 QSaveFile out(job.dest);
+                                 if (!out.open(QIODevice::WriteOnly)
+                                     || out.write(payload) != payload.size()
+                                     || !out.commit()) {
+                                     failed = true;
+                                     firstError = QStringLiteral("failed to write asset %1")
+                                                      .arg(job.name);
+                                     abortOthers();
+                                     return;
+                                 }
+                                 ++done;
+                                 if (onProgress)
+                                     onProgress(done, total);
+                                 pump();
+                             });
+        }
+        if (!failed && active == 0 && pending.isEmpty())
+            loop.quit();
+    };
+
+    pump();
+    if (active > 0)
+        loop.exec();
+    return failed ? firstError : QString();
 }
 
 } // namespace
@@ -149,9 +289,14 @@ void ResolveAssets::executeTask()
         return;
     }
 
+    emit progress(QStringLiteral("Játékfájlok ellenőrzése…"), -1);
+
+    QNetworkAccessManager metadataNetwork;
+    metadataNetwork.setTransferTimeout(kAssetTimeoutMs);
+
     QByteArray indexPayload;
     QString fetchError;
-    if (!fetchWithRetry(indexUrl, indexPayload, fetchError)) {
+    if (!fetchWithRetry(metadataNetwork, indexUrl, indexPayload, fetchError)) {
         emit failed(QStringLiteral("asset index download failed: %1").arg(fetchError));
         return;
     }
@@ -181,6 +326,7 @@ void ResolveAssets::executeTask()
         indexDoc.object().value(QStringLiteral("objects")).toObject();
 
     int downloaded = 0;
+    QList<AssetJob> jobs;
     for (auto it = objects.begin(); it != objects.end(); ++it) {
         const QJsonObject obj = it.value().toObject();
         const QString hash = obj.value(QStringLiteral("hash")).toString();
@@ -194,36 +340,55 @@ void ResolveAssets::executeTask()
         if (QFileInfo::exists(dst) && sha1File(dst).compare(hash, Qt::CaseInsensitive) == 0)
             continue;
 
-        if (!QDir().mkpath(QFileInfo(dst).absolutePath())) {
-            emit failed(QStringLiteral("could not create asset parent path"));
-            return;
+        const QUrl url = objectUrl(objectsBase, hash);
+        if (url.isLocalFile()) {
+            // Local development / tests: no network round-trip to schedule.
+            if (!QDir().mkpath(QFileInfo(dst).absolutePath())) {
+                emit failed(QStringLiteral("could not create asset parent path"));
+                return;
+            }
+            QByteArray payload;
+            QString assetFetchError;
+            if (!fetchWithRetry(metadataNetwork, url, payload, assetFetchError)) {
+                emit failed(QStringLiteral("asset download failed for %1: %2")
+                                .arg(it.key(), assetFetchError));
+                return;
+            }
+            const QString payloadHash = QString::fromLatin1(
+                QCryptographicHash::hash(payload, QCryptographicHash::Sha1).toHex());
+            if (payloadHash.compare(hash, Qt::CaseInsensitive) != 0) {
+                emit failed(QStringLiteral("asset hash mismatch for %1").arg(it.key()));
+                return;
+            }
+            QSaveFile out(dst);
+            if (!out.open(QIODevice::WriteOnly) || out.write(payload) != payload.size()
+                || !out.commit()) {
+                emit failed(QStringLiteral("failed to write asset %1").arg(it.key()));
+                return;
+            }
+            downloaded++;
+            continue;
         }
+        jobs.append({it.key(), hash, url.toString(), dst, 0});
+    }
 
-        QByteArray payload;
-        QString assetFetchError;
-        if (!fetchWithRetry(objectUrl(objectsBase, hash), payload, assetFetchError)) {
-            emit failed(QStringLiteral("asset download failed for %1: %2").arg(it.key(), assetFetchError));
+    if (!jobs.isEmpty()) {
+        emit progress(QStringLiteral("Játékfájlok letöltése… 0/%1").arg(jobs.size()), 0);
+        const QString error = downloadAssetsParallel(jobs, [this](int done, int count) {
+            if (count <= 0)
+                return;
+            emit progress(QStringLiteral("Játékfájlok letöltése… %1/%2").arg(done).arg(count),
+                          done * 100 / count);
+        });
+        if (!error.isEmpty()) {
+            emit failed(QStringLiteral("asset download failed for %1").arg(error));
             return;
         }
-        const QString payloadHash = QString::fromLatin1(
-            QCryptographicHash::hash(payload, QCryptographicHash::Sha1).toHex());
-        if (payloadHash.compare(hash, Qt::CaseInsensitive) != 0) {
-            emit failed(QStringLiteral("asset hash mismatch for %1").arg(it.key()));
-            return;
-        }
-
-        QSaveFile out(dst);
-        if (!out.open(QIODevice::WriteOnly)
-            || out.write(payload) != payload.size()
-            || !out.commit()) {
-            emit failed(QStringLiteral("failed to write asset %1").arg(it.key()));
-            return;
-        }
-        downloaded++;
     }
 
     emit logLine(QStringLiteral("Resolved assets in %1 (%2 downloaded)")
                      .arg(assetsDir)
-                     .arg(downloaded));
+                     .arg(downloaded + jobs.size()));
+    emit progress(QStringLiteral("Játékfájlok készen"), 100);
     emit readyForLaunch();
 }

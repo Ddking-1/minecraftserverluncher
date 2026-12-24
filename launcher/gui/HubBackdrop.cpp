@@ -2,8 +2,11 @@
 #include "HubBackdrop.h"
 
 #include "ServerConfig.h"
+#include "core/SystemMotion.h"
 
+#include <QBuffer>
 #include <QLinearGradient>
+#include <QMovie>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -251,6 +254,9 @@ void HubBackdrop::setBackground(const QString &lightUrl, const QString &darkUrl,
         m_darkImage = QImage();
         m_error.clear();
         m_cache = QImage();
+        stopMovie();
+        m_lightGif.clear();
+        m_darkGif.clear();
     }
     setMode(mode);
     update();
@@ -261,7 +267,11 @@ void HubBackdrop::setMode(Theme::Mode mode)
     if (mode != m_mode) {
         m_mode = mode;
         m_cache = QImage();
+        stopMovie();
         update();
+        const QImage &loaded = mode == Theme::Mode::Light ? m_lightImage : m_darkImage;
+        if (!loaded.isNull())
+            startMovie(mode);
     }
     // Fetch the image for the new mode even if the other mode is still loading;
     // otherwise a quick theme switch would leave this mode on bg-base forever.
@@ -269,6 +279,54 @@ void HubBackdrop::setMode(Theme::Mode mode)
     const QImage &image = mode == Theme::Mode::Light ? m_lightImage : m_darkImage;
     if (!loading && image.isNull())
         requestImage(mode);
+}
+
+void HubBackdrop::stopMovie()
+{
+    if (!m_movie)
+        return;
+    m_movie->stop();
+    m_movie->deleteLater();
+    m_movie = nullptr;
+}
+
+void HubBackdrop::startMovie(Theme::Mode mode)
+{
+    // Only an animated GIF plays; a static image stays as loaded. Reduced
+    // motion keeps the first frame instead of animating the backdrop.
+    const QByteArray &gif = mode == Theme::Mode::Light ? m_lightGif : m_darkGif;
+    if (gif.isEmpty() || SystemMotion::prefersReducedMotion())
+        return;
+
+    auto *movie = new QMovie(this);
+    auto *buffer = new QBuffer(movie);
+    buffer->setData(gif);
+    if (!buffer->open(QIODevice::ReadOnly)) {
+        movie->deleteLater();
+        return;
+    }
+    movie->setCacheMode(QMovie::CacheAll);
+    movie->setFormat(QByteArrayLiteral("gif"));
+    movie->setDevice(buffer);
+    if (!movie->isValid()) {
+        movie->deleteLater();
+        return;
+    }
+    m_movie = movie;
+    connect(movie, &QMovie::frameChanged, this, [this, movie, mode](int) {
+        if (m_movie != movie)
+            return;
+        const QImage frame = movie->currentImage();
+        if (frame.isNull())
+            return;
+        if (mode == Theme::Mode::Light)
+            m_lightImage = frame;
+        else
+            m_darkImage = frame;
+        m_cache = QImage();
+        update();
+    });
+    movie->start();
 }
 
 void HubBackdrop::setBlur(int blur)
@@ -357,16 +415,26 @@ void HubBackdrop::requestImage(Theme::Mode mode)
 
         QString failure;
         QImage image;
+        bool animated = false;
+        QByteArray &gifSlot = requestedMode == Theme::Mode::Light ? m_lightGif : m_darkGif;
+        gifSlot.clear();
         if (reply->error() != QNetworkReply::NoError) {
             failure = reply->errorString();
         } else {
             const QByteArray data = reply->read(kMaxImageBytes);
+            const bool isGif = data.size() >= 6
+                && (data.startsWith("GIF87a") || data.startsWith("GIF89a"));
             if (data.isEmpty() || !image.loadFromData(data))
                 failure = QStringLiteral("image decode failed");
+            else if (isGif) {
+                gifSlot = data;
+                animated = true;
+            }
         }
 
         if (image.isNull()) {
             // No crash, no partial paint: the theme bg-base stays behind.
+            gifSlot.clear();
             m_error = failure;
             update();
             emit loadFailed(m_error);
@@ -379,6 +447,11 @@ void HubBackdrop::requestImage(Theme::Mode mode)
             m_darkImage = image;
         m_error.clear();
         m_cache = QImage();
+        if (requestedMode == m_mode) {
+            stopMovie();
+            if (animated)
+                startMovie(requestedMode);
+        }
         update();
         emit imageReady();
     });

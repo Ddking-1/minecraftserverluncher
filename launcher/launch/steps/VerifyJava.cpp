@@ -28,6 +28,7 @@ void VerifyJava::executeTask()
         return;
     }
 
+    emit progress(QStringLiteral("Java ellenőrzése…"), -1);
     m_process = new QProcess(this);
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             &VerifyJava::onProcessFinished);

@@ -12,6 +12,7 @@
 #include "auth/BackendAuthClient.h"
 #include "auth/SessionManager.h"
 #include "auth/TokenStorage.h"
+#include "core/DownloadAsset.h"
 #include "core/FriendlyError.h"
 #include "core/InstanceList.h"
 #include "core/InstancePersistence.h"
@@ -23,11 +24,14 @@
 #include "core/SystemMotion.h"
 #include "core/Version.h"
 #include "game/JavaDetector.h"
+#include "launch/GameWindowProbe.h"
 #include "launch/LaunchTask.h"
 #include "launch/java/JavaProvisioner.h"
+#include "minecraft/InstanceContentSync.h"
 #include "minecraft/InstanceProvisioner.h"
 #include "minecraft/MinecraftInstance.h"
 #include "ui/SkinPreviewWidget.h"
+#include "updates/UpdateChecker.h"
 
 #include <QAbstractItemModel>
 #include <QAction>
@@ -65,6 +69,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProgressBar>
+#include <QProcess>
 #include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScreen>
@@ -97,6 +102,10 @@ QString appDataDirectory()
     return dir;
 }
 
+// The right-rail status query is a single small TCP round trip; 30 s keeps the
+// count fresh while the launcher sits open without hammering the server.
+constexpr int kServerStatusPollMs = 30000;
+
 } // namespace
 
 QString LauncherWindow::defaultSettingsPath()
@@ -122,6 +131,27 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     m_slowLaunchTimer->setSingleShot(true);
     m_slowLaunchTimer->setInterval(8000);
     connect(m_slowLaunchTimer, &QTimer::timeout, this, &LauncherWindow::onLaunchSlow);
+    // Play waits for this answer: a hung update server must not hold the
+    // launch forever, so the gate opens after 12 s (fail open).
+    m_launchUpdateTimeout = new QTimer(this);
+    m_launchUpdateTimeout->setSingleShot(true);
+    m_launchUpdateTimeout->setInterval(12000);
+    connect(m_launchUpdateTimeout, &QTimer::timeout, this, [this]() {
+        if (!m_launchUpdateCheckPending)
+            return;
+        m_launchUpdateCheckPending = false;
+        appendLaunchLog(tr("A frissítés-ellenőrzés nem válaszolt időben, az indítás folytatódik."));
+        proceedPlayFlow();
+    });
+    m_gameWindowProbe = [](qint64 pid) { return GameWindowProbe::isGameWindowVisible(pid); };
+    m_gameWindowTimer = new QTimer(this);
+    m_gameWindowTimer->setInterval(300);
+    connect(m_gameWindowTimer, &QTimer::timeout, this, [this]() {
+        if (!m_gameStarting)
+            return;
+        if (m_gameWindowProbe && m_gameWindowProbe(m_gameProcessPid))
+            finishGameWindowWait();
+    });
     // "Frissítés keresése" feedback: the result line is shown in the settings
     // card, and after an answer the button sleeps for 30 s so a curious click
     // does not hammer the update endpoint.
@@ -151,6 +181,11 @@ LauncherWindow::LauncherWindow(QWidget *parent)
         if (m_checkUpdateButton != nullptr)
             m_checkUpdateButton->setText(tr("Frissítés (%1 s)").arg(m_updateCooldownSeconds));
     });
+    // Right-rail server status: Minecraft Server List Ping against the active
+    // server's address. Results arrive asynchronously; failures read as offline.
+    m_serverStatus = new ServerStatus(this);
+    connect(m_serverStatus, &ServerStatus::statusChanged, this,
+            [this](const ServerStatus::Result &result) { updateRailStatus(result); });
     // Frameless, but with the native resize frame kept (spec 5.1, route B):
     // the window manager still owns resize, snap and animations, the client
     // area covers the whole window, and this window draws its own title bar.
@@ -165,6 +200,7 @@ LauncherWindow::LauncherWindow(QWidget *parent)
     updateAuthUi();
     attemptSessionRestore();
     refreshHub();
+    readPendingLaunchMarker();
     fetchLauncherConfig();
 }
 
@@ -385,7 +421,8 @@ QWidget *LauncherWindow::buildHub()
     auto *statusTitle = new QLabel(tr("Szerver státusz"), statusFrame);
     statusTitle->setObjectName(QStringLiteral("railCardTitle"));
     m_railStatusLabel = new QLabel(tr("Nem érhető el"), statusFrame);
-    m_railStatusLabel->setObjectName(QStringLiteral("railCardBody"));
+    m_railStatusLabel->setObjectName(QStringLiteral("railStatusLabel"));
+    m_railStatusLabel->setProperty("state", QStringLiteral("idle"));
     m_railStatusLabel->setWordWrap(true);
     statusLayout->addWidget(statusTitle);
     statusLayout->addWidget(m_railStatusLabel);
@@ -983,6 +1020,17 @@ void LauncherWindow::loadSettings()
 {
     SettingsStore::Settings loaded;
     m_settings = SettingsStore::load(m_settingsPath, loaded) ? loaded : SettingsStore::defaults();
+    // A pre-configured build (or a test machine) can point at the backend with
+    // an environment variable until the player saves one in the settings.
+    if (m_settings.backendUrl.isEmpty()) {
+        const QString fromEnv = qEnvironmentVariable("MCSERVER_BACKEND_URL").trimmed();
+        if (!fromEnv.isEmpty())
+            m_settings.backendUrl = fromEnv;
+    }
+    // A fresh install ships with the production backend already filled in, so
+    // the player only has to enter a username and a password.
+    if (m_settings.backendUrl.isEmpty())
+        m_settings.backendUrl = QStringLiteral("https://szetfagyunksmp.hopto.org");
     m_theme = Theme::modeFromName(m_settings.theme);
     m_offline = m_settings.offlineMode;
     if (m_offlineCheck != nullptr) {
@@ -1538,11 +1586,21 @@ void LauncherWindow::setAdminForTesting(bool admin)
 void LauncherWindow::setLaunchStateForTesting(bool launching, bool succeeded,
                                               const QString &error)
 {
+    resetGameWindowWait();
     m_launching = launching;
     m_launchSucceeded = !launching && succeeded;
     m_launchSlow = false;
+    m_launchProgressText.clear();
     m_lastLaunchError = error;
+    m_playFlowActive = false;
+    m_launchUpdateCheckPending = false;
+    m_contentSyncBeforeLaunch = false;
+    if (m_launchUpdateTimeout != nullptr)
+        m_launchUpdateTimeout->stop();
     refreshLaunchUi();
+    // Returning to the idle state mirrors gameStopped: a deferred update prompt
+    // becomes visible once no game is starting or running.
+    maybeShowDeferredUpdatePrompt();
 }
 
 void LauncherWindow::updateAuthUi()
@@ -1644,28 +1702,36 @@ void LauncherWindow::attemptSessionRestore()
 
 void LauncherWindow::fetchProfile()
 {
-    const AuthSessionPtr session =
-        m_sessions != nullptr ? m_sessions->currentSession() : AuthSessionPtr();
-    if (session == nullptr || m_authClient->backendUrl().isEmpty())
+    if (m_sessions == nullptr || m_authClient->backendUrl().isEmpty())
         return;
-    auto *manager = m_authClient->networkAccessManager();
-    QNetworkRequest request(QUrl(m_authClient->backendUrl()
-                                 + QStringLiteral("/api/v1/account/me")));
-    request.setRawHeader("Authorization", "Bearer " + session->access_token.toUtf8());
-    request.setTransferTimeout(15000);
-    QNetworkReply *reply = manager->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        const QByteArray payload = reply->read(512 * 1024);
-        if (reply->error() == QNetworkReply::NoError) {
-            const QJsonDocument doc = QJsonDocument::fromJson(payload);
-            const QJsonObject object = doc.object();
-            m_displayName = object.value(QStringLiteral("display_name")).toString();
-            m_admin = object.value(QStringLiteral("admin")).toBool(false);
-            if (m_displayName.isEmpty())
-                m_displayName = object.value(QStringLiteral("username")).toString();
-            updateAuthUi();
+    // The access token may have expired during a long-running launcher
+    // session: SessionManager refreshes it (one request at a time, shared by
+    // concurrent callers) before handing it out.
+    m_sessions->withValidAccessToken([this](const QString &accessToken, const QString &error) {
+        if (accessToken.isEmpty()) {
+            if (!error.isEmpty())
+                qWarning() << "Profile fetch skipped:" << error;
+            return;
         }
-        reply->deleteLater();
+        const QString baseUrl = m_authClient->backendUrl();
+        auto *manager = m_authClient->networkAccessManager();
+        QNetworkRequest request(QUrl(baseUrl + QStringLiteral("/api/v1/account/me")));
+        request.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
+        request.setTransferTimeout(15000);
+        QNetworkReply *reply = manager->get(request);
+        connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+            const QByteArray payload = reply->read(512 * 1024);
+            if (reply->error() == QNetworkReply::NoError) {
+                const QJsonDocument doc = QJsonDocument::fromJson(payload);
+                const QJsonObject object = doc.object();
+                m_displayName = object.value(QStringLiteral("display_name")).toString();
+                m_admin = object.value(QStringLiteral("admin")).toBool(false);
+                if (m_displayName.isEmpty())
+                    m_displayName = object.value(QStringLiteral("username")).toString();
+                updateAuthUi();
+            }
+            reply->deleteLater();
+        });
     });
 }
 
@@ -1690,7 +1756,13 @@ void LauncherWindow::onLoginRequested(const QString &identifier, const QString &
                                       .arg(FriendlyError::explain(error)));
                               return;
                           }
-                          m_settings.username = identifier;
+                          // Remember the backend's canonical account name (not
+                          // what was typed): the stored session, the next
+                          // restore and the --username all key off it.
+                          const AuthSessionPtr session = m_sessions->currentSession();
+                          m_settings.username = (session != nullptr && !session->username.isEmpty())
+                                                    ? session->username
+                                                    : identifier;
                           (void)saveSettings();
                           m_displayName.clear();
                           m_admin = false;
@@ -1722,10 +1794,15 @@ void LauncherWindow::onRegisterRequested(const QString &displayName, const QStri
                                                     .arg(FriendlyError::explain(error)));
                                             return;
                                         }
-                                        m_settings.username = username;
+                                        const AuthSessionPtr session = m_sessions->currentSession();
+                                        m_settings.username =
+                                            (session != nullptr && !session->username.isEmpty())
+                                                ? session->username
+                                                : username;
                                         (void)saveSettings();
                                         m_displayName = displayName;
                                         updateAuthUi();
+                                        fetchLauncherConfig();
                                     });
 }
 
@@ -2008,32 +2085,42 @@ void LauncherWindow::onCrashReportClicked()
 
     connect(&dialog, &CrashReportDialog::sendRequested, this,
             [this, machine, os](const QString &message, const QString &logs) {
-                const AuthSessionPtr session = m_sessions ? m_sessions->currentSession()
-                                                          : AuthSessionPtr();
-                if (session == nullptr || m_authClient->backendUrl().isEmpty()) {
+                if (m_sessions == nullptr || !m_sessions->currentSession()
+                    || m_authClient->backendUrl().isEmpty()) {
                     showStatus(tr("Hibajelentés küldéséhez jelentkezz be."));
                     return;
                 }
-                auto *manager = m_authClient->networkAccessManager();
-                QNetworkRequest request(QUrl(m_authClient->backendUrl()
-                                             + QStringLiteral("/api/v1/crash-reports")));
-                request.setHeader(QNetworkRequest::ContentTypeHeader,
-                                  QStringLiteral("application/json"));
-                request.setRawHeader("Authorization",
-                                     "Bearer " + session->access_token.toUtf8());
-                QJsonObject object;
-                object[QStringLiteral("message")] = message.left(4000);
-                object[QStringLiteral("logs")] = logs.left(256 * 1024);
-                object[QStringLiteral("machine")] = machine;
-                object[QStringLiteral("os")] = os;
-                QNetworkReply *reply =
-                    manager->post(request, QJsonDocument(object).toJson());
-                connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-                    showStatus(reply->error() == QNetworkReply::NoError
-                                   ? tr("Hibajelentés elküldve.")
-                                   : tr("Hibajelentés küldése sikertelen."));
-                    reply->deleteLater();
-                });
+                // Send with a token that is valid now: a long launcher session
+                // may have outlived the access token stored at login.
+                m_sessions->withValidAccessToken(
+                    [this, machine, os, message, logs](const QString &accessToken,
+                                                       const QString &error) {
+                        if (accessToken.isEmpty()) {
+                            showStatus(
+                                tr("A munkamenet lejárt, jelentkezz be újra: %1").arg(error));
+                            return;
+                        }
+                        auto *manager = m_authClient->networkAccessManager();
+                        QNetworkRequest request(
+                            QUrl(m_authClient->backendUrl()
+                                 + QStringLiteral("/api/v1/crash-reports")));
+                        request.setHeader(QNetworkRequest::ContentTypeHeader,
+                                          QStringLiteral("application/json"));
+                        request.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
+                        QJsonObject object;
+                        object[QStringLiteral("message")] = message.left(4000);
+                        object[QStringLiteral("logs")] = logs.left(256 * 1024);
+                        object[QStringLiteral("machine")] = machine;
+                        object[QStringLiteral("os")] = os;
+                        QNetworkReply *reply =
+                            manager->post(request, QJsonDocument(object).toJson());
+                        connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+                            showStatus(reply->error() == QNetworkReply::NoError
+                                           ? tr("Hibajelentés elküldve.")
+                                           : tr("Hibajelentés küldése sikertelen."));
+                            reply->deleteLater();
+                        });
+                    });
             });
     (void)dialog.exec();
 }
@@ -2114,31 +2201,353 @@ void LauncherWindow::startUpdateCooldown()
     m_updateCooldownTimer->start();
 }
 
-void LauncherWindow::showUpdateAvailable(const QString &version)
+void LauncherWindow::showUpdateAvailable(const QString &version, const QString &url,
+                                        const QString &sha256, bool mandatory)
 {
+    Q_UNUSED(mandatory);
+    const bool newer =
+        UpdateChecker::compareVersions(version, QString::fromLatin1(LauncherVersion::kVersion)) > 0;
+    if (!newer) {
+        if (m_updateCheckPending) {
+            m_updateCheckPending = false;
+            if (m_updateResultTimeout != nullptr)
+                m_updateResultTimeout->stop();
+            setUpdateCheckState(tr("A launcher naprakész (%1).").arg(version),
+                                QStringLiteral("ok"));
+            startUpdateCooldown();
+        }
+        if (m_launchUpdateCheckPending) {
+            m_launchUpdateCheckPending = false;
+            if (m_launchUpdateTimeout != nullptr)
+                m_launchUpdateTimeout->stop();
+            appendLaunchLog(tr("A launcher naprakész, az indítás folytatódik."));
+            proceedPlayFlow();
+        }
+        return;
+    }
+
     showStatus(tr("Új verzió érhető el: %1").arg(version));
+    m_updateVersion = version;
+    m_updateUrl = url;
+    m_updateSha256 = sha256;
+
     // The startup check runs silently: only a check started from the settings
     // button gets the in-place result and the cooldown.
-    if (!m_updateCheckPending)
+    if (m_updateCheckPending) {
+        m_updateCheckPending = false;
+        if (m_updateResultTimeout != nullptr)
+            m_updateResultTimeout->stop();
+        setUpdateCheckState(tr("Új verzió érhető el: %1").arg(version), QStringLiteral("ok"));
+        startUpdateCooldown();
+    }
+
+    // A Play-triggered check is a gate: the game must not start before the
+    // update is installed. The installer is downloaded automatically and
+    // launched with a marker so the new version resumes the Play action.
+    if (m_launchUpdateCheckPending) {
+        m_launchUpdateCheckPending = false;
+        if (m_launchUpdateTimeout != nullptr)
+            m_launchUpdateTimeout->stop();
+        appendLaunchLog(tr("Új launcher verzió érhető el (%1): a játék helyett a frissítés indul.")
+                            .arg(version));
+        if (!startUpdateDownload(true)) {
+            m_playFlowActive = false;
+            setUpdateCheckState(tr("A frissítés nem indítható el."), QStringLiteral("error"));
+            showStatus(tr("A frissítés nem indítható el."));
+            refreshLaunchUi();
+        }
         return;
-    m_updateCheckPending = false;
-    if (m_updateResultTimeout != nullptr)
-        m_updateResultTimeout->stop();
-    setUpdateCheckState(tr("Új verzió érhető el: %1").arg(version), QStringLiteral("ok"));
-    startUpdateCooldown();
+    }
+
+    // A launch-time or startup check can answer while the game is starting or
+    // running: never steal focus from it. The prompt is offered when the game
+    // stops (gameStopped) or the launch fails instead.
+    if (m_launching || m_gameStarting || m_launchSucceeded || m_playFlowActive) {
+        m_updatePromptDeferred = true;
+        return;
+    }
+    promptUpdateInstall();
+}
+
+void LauncherWindow::setUpdatePromptAskerForTesting(std::function<bool(const QString &)> asker)
+{
+    m_updatePromptAsker = std::move(asker);
+}
+
+void LauncherWindow::setUpdateDownloadHandlerForTesting(
+    std::function<void(const QString &, bool)> handler)
+{
+    m_updateDownloadHandler = std::move(handler);
+}
+
+void LauncherWindow::setGameWindowProbeForTesting(std::function<bool(qint64)> probe)
+{
+    m_gameWindowProbe = std::move(probe);
+}
+
+void LauncherWindow::enterGameWindowWaitForTesting(qint64 pid)
+{
+    // Mirrors the real path between LaunchTask::succeeded and the window poll.
+    m_launching = false;
+    m_lastLaunchError.clear();
+    beginGameWindowWait(pid);
+}
+
+void LauncherWindow::promptUpdateInstall()
+{
+    if (m_updateVersion.isEmpty() || m_updateUrl.isEmpty() || m_updateSha256.isEmpty()
+        || m_updateDownloading)
+        return;
+    if (m_updatePromptedFor == m_updateVersion)
+        return;
+    m_updatePromptedFor = m_updateVersion;
+
+    bool install = false;
+    if (m_updatePromptAsker) {
+        install = m_updatePromptAsker(m_updateVersion);
+    } else {
+        const auto answer = QMessageBox::question(
+            this, tr("Frissítés"),
+            tr("Új verzió érhető el: %1.\nSzeretnéd most letölteni és telepíteni?")
+                .arg(m_updateVersion),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        install = answer == QMessageBox::Yes;
+    }
+    if (install)
+        startUpdateDownload();
+}
+
+void LauncherWindow::maybeShowDeferredUpdatePrompt()
+{
+    if (!m_updatePromptDeferred || m_launching || m_gameStarting || m_launchSucceeded
+        || m_playFlowActive)
+        return;
+    m_updatePromptDeferred = false;
+    promptUpdateInstall();
+}
+
+bool LauncherWindow::startUpdateDownload(bool pendingLaunch)
+{
+    if (m_updateUrl.isEmpty() || m_updateSha256.isEmpty() || m_updateDownloading)
+        return false;
+    if (m_updateDownloadHandler) {
+        m_updateDownloadHandler(m_updateVersion, pendingLaunch);
+        return true;
+    }
+    if (m_updateDownloader == nullptr) {
+        m_updateDownloader = new DownloadAsset(this);
+        connect(m_updateDownloader, &DownloadAsset::finished, this,
+                [this](const QString &localPath) {
+                    m_updateDownloading = false;
+                    const bool pendingLaunch = m_updateDownloadPendingLaunch;
+                    setUpdateCheckState(tr("A frissítő letöltve, a telepítő indul…"),
+                                        QStringLiteral("ok"));
+                    // Remember the pending Play before the installer takes over;
+                    // the relaunched launcher consumes this marker once.
+                    if (pendingLaunch && !writePendingLaunchMarker(m_updateVersion)) {
+                        qWarning() << "could not write the pending launch marker";
+                    }
+                    if (!QProcess::startDetached(localPath, QStringList())) {
+                        if (pendingLaunch) {
+                            (void)QFile::remove(pendingLaunchMarkerPath());
+                            m_playFlowActive = false;
+                        }
+                        setUpdateCheckState(tr("A telepítő indítása nem sikerült."),
+                                            QStringLiteral("error"));
+                        showStatus(tr("A telepítő indítása nem sikerült."));
+                        refreshLaunchUi();
+                        return;
+                    }
+                    QApplication::quit();
+                });
+        connect(m_updateDownloader, &DownloadAsset::failed, this,
+                [this](const QString &reason) {
+                    m_updateDownloading = false;
+                    const bool pendingLaunch = m_updateDownloadPendingLaunch;
+                    qWarning() << "update download failed:" << reason;
+                    setUpdateCheckState(tr("A frissítés letöltése nem sikerült."),
+                                        QStringLiteral("error"));
+                    showStatus(tr("A frissítés letöltése nem sikerült. A launcher használható."));
+                    if (pendingLaunch) {
+                        m_playFlowActive = false;
+                        (void)QFile::remove(pendingLaunchMarkerPath());
+                        refreshLaunchUi();
+                    }
+                });
+        connect(m_updateDownloader, &DownloadAsset::progress, this, [this](qreal percent) {
+            setUpdateCheckState(tr("Frissítés letöltése… %1%").arg(qRound(percent)),
+                                QStringLiteral("checking"));
+        });
+    }
+    const QString tmpDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    const QString target = QDir(tmpDir).filePath(
+        QStringLiteral("BareLauncher-%1-setup.exe").arg(m_updateVersion));
+    m_updateDownloading = true;
+    m_updateDownloadPendingLaunch = pendingLaunch;
+    setUpdateCheckState(tr("Frissítés letöltése…"), QStringLiteral("checking"));
+    showStatus(tr("Frissítés letöltése…"));
+    m_updateDownloader->setMaxRetries(1);
+    m_updateDownloader->start(QUrl(m_updateUrl), target, m_updateSha256);
+    return true;
+}
+
+void LauncherWindow::proceedPlayFlow()
+{
+    if (!m_playFlowActive)
+        return;
+    m_playFlowActive = false;
+    m_launchUpdateCheckPending = false;
+    if (m_launchUpdateTimeout != nullptr)
+        m_launchUpdateTimeout->stop();
+
+    const AuthSessionPtr session = m_sessions ? m_sessions->currentSession() : AuthSessionPtr();
+    if (session == nullptr) {
+        showLaunchFailure(tr("Nincs bejelentkezve."));
+        refreshLaunchUi();
+        return;
+    }
+    BaseInstance *instance = selectedInstance();
+    if (instance == nullptr) {
+        showLaunchFailure(tr("Nincs kiválasztott szerver."));
+        refreshLaunchUi();
+        return;
+    }
+    auto *minecraft = qobject_cast<MinecraftInstance *>(instance);
+    if (minecraft == nullptr || !minecraft->isPrepared()) {
+        startLaunch(session);
+        return;
+    }
+    if (m_launching || m_gameStarting || m_launchSucceeded)
+        return;
+
+    // Always verify the server's protected files against a fresh manifest
+    // before starting the game, so a change published while the launcher was
+    // open (a new mod, for example) reaches the client on the next Play.
+    const QString serverId = instance->id();
+    if (m_contentSync != nullptr && m_contentSync->isRunning()
+        && m_contentSyncingServer == serverId) {
+        m_contentSyncBeforeLaunch = true;
+        refreshLaunchUi();
+        return;
+    }
+    m_contentSyncBeforeLaunch = true;
+    if (!startContentSync(serverId)) {
+        m_contentSyncBeforeLaunch = false;
+        startLaunch(session);
+        return;
+    }
+    refreshLaunchUi();
+}
+
+void LauncherWindow::launchAfterContentSync()
+{
+    if (!m_contentSyncBeforeLaunch)
+        return;
+    m_contentSyncBeforeLaunch = false;
+    const AuthSessionPtr session = m_sessions ? m_sessions->currentSession() : AuthSessionPtr();
+    if (session == nullptr) {
+        showLaunchFailure(tr("Nincs bejelentkezve."));
+        refreshLaunchUi();
+        return;
+    }
+    if (selectedInstance() == nullptr) {
+        showLaunchFailure(tr("Nincs kiválasztott szerver."));
+        refreshLaunchUi();
+        return;
+    }
+    startLaunch(session);
+}
+
+QString LauncherWindow::pendingLaunchMarkerPath() const
+{
+    return QFileInfo(m_settingsPath).dir().filePath(QStringLiteral("pending-launch.json"));
+}
+
+bool LauncherWindow::writePendingLaunchMarker(const QString &version)
+{
+    const QString path = pendingLaunchMarkerPath();
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return false;
+    QJsonObject object;
+    object.insert(QStringLiteral("version"), version);
+    object.insert(QStringLiteral("createdAt"),
+                  static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    const QByteArray payload = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    return file.write(payload) == payload.size() && file.flush();
+}
+
+void LauncherWindow::readPendingLaunchMarker()
+{
+    const QString path = pendingLaunchMarkerPath();
+    if (!QFile::exists(path))
+        return;
+    QFile file(path);
+    QByteArray payload;
+    if (file.open(QIODevice::ReadOnly))
+        payload = file.readAll();
+    file.close();
+    // The marker is single-use regardless of whether it validates.
+    (void)QFile::remove(path);
+
+    const QJsonDocument document = QJsonDocument::fromJson(payload);
+    if (!document.isObject())
+        return;
+    const QJsonObject object = document.object();
+    const QString version = object.value(QStringLiteral("version")).toString();
+    const qint64 createdAt = static_cast<qint64>(object.value(QStringLiteral("createdAt")).toDouble());
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    constexpr qint64 kMaxAgeMs = 30 * 60 * 1000;
+    if (version != QLatin1String(LauncherVersion::kVersion))
+        return;
+    if (createdAt <= 0 || now - createdAt > kMaxAgeMs || createdAt - now > 5 * 60 * 1000)
+        return;
+    m_autoPlayPending = true;
+    appendLaunchLog(tr("Az előző frissítés után indított játék folytatása előkészítve."));
+    refreshLaunchUi();
+}
+
+void LauncherWindow::maybeRunPendingLaunch()
+{
+    if (!m_autoPlayPending)
+        return;
+    if (currentScreen() != Screen::Hub || isUpdateRequired() || m_offline || !isLoggedIn())
+        return;
+    if (m_launching || m_gameStarting || m_launchSucceeded || m_playFlowActive
+        || m_launchUpdateCheckPending || m_updateDownloading)
+        return;
+    BaseInstance *instance = selectedInstance();
+    auto *minecraft = qobject_cast<MinecraftInstance *>(instance);
+    if (instance == nullptr || minecraft == nullptr || !minecraft->isPrepared())
+        return;
+    if (effectiveJavaPath(instance).isEmpty())
+        return;
+    m_autoPlayPending = false;
+    appendLaunchLog(tr("A frissítés után a játék automatikusan indul."));
+    onPlayClicked();
 }
 
 void LauncherWindow::showUpdateCheckFailed(const QString &reason)
 {
     showStatus(tr("A frissítés-ellenőrzés nem sikerült. A launcher használható."));
     qWarning() << "update check failed:" << reason;
-    if (!m_updateCheckPending)
-        return;
-    m_updateCheckPending = false;
-    if (m_updateResultTimeout != nullptr)
-        m_updateResultTimeout->stop();
-    setUpdateCheckState(tr("A frissítés-ellenőrzés nem sikerült."), QStringLiteral("error"));
-    startUpdateCooldown();
+    if (m_updateCheckPending) {
+        m_updateCheckPending = false;
+        if (m_updateResultTimeout != nullptr)
+            m_updateResultTimeout->stop();
+        setUpdateCheckState(tr("A frissítés-ellenőrzés nem sikerült."), QStringLiteral("error"));
+        startUpdateCooldown();
+    }
+    if (m_launchUpdateCheckPending) {
+        // Fail open: a broken update endpoint must not lock the player out.
+        m_launchUpdateCheckPending = false;
+        if (m_launchUpdateTimeout != nullptr)
+            m_launchUpdateTimeout->stop();
+        appendLaunchLog(tr("A frissítés-ellenőrzés nem sikerült, az indítás folytatódik."));
+        proceedPlayFlow();
+    }
 }
 
 void LauncherWindow::populateServerMenu()
@@ -2206,11 +2615,72 @@ void LauncherWindow::refreshHub()
     }
 
     refreshJavaStatus();
+    refreshServerStatus();
     refreshLaunchUi();
     applyUpdateGate();
     applyTier();
     syncHubOverlays();
     updateServerSettingsCard();
+}
+
+void LauncherWindow::refreshServerStatus()
+{
+    if (m_serverStatus == nullptr)
+        return;
+    const ServerConfig::Server *server = activeServer();
+    // Only poll while the hub (the rail's home) is on screen and not offline.
+    const bool onHub = currentScreen() == Screen::Hub && !m_offline;
+    const QString address = (onHub && server != nullptr) ? server->address : QString();
+    // A test-injected address (offscreen tests stay on the auth screen, where
+    // the hub-driven refresh would otherwise clear it) is left alone.
+    if (m_serverStatusForcedForTesting)
+        return;
+    const QString previous = m_serverStatus->address();
+    m_serverStatus->setAddress(address, kServerStatusPollMs);
+    if (address.isEmpty())
+        updateRailStatus(ServerStatus::Result{});
+    else if (previous == address)
+        m_serverStatus->refreshNow(); // same target: setAddress alone would not re-query
+}
+
+void LauncherWindow::updateRailStatus(const ServerStatus::Result &result)
+{
+    if (m_railStatusLabel == nullptr)
+        return;
+    const QString address = m_serverStatus != nullptr ? m_serverStatus->address() : QString();
+    QString text = tr("Nem érhető el");
+    QString state = QStringLiteral("idle");
+    QString tooltip;
+    if (!address.isEmpty() && result.online) {
+        text = result.maxPlayers > 0
+                   ? tr("Online · %1/%2 játékos").arg(result.players).arg(result.maxPlayers)
+                   : tr("Online · %1 játékos").arg(result.players);
+        state = QStringLiteral("online");
+        tooltip = address;
+        if (!result.versionName.isEmpty())
+            tooltip += QStringLiteral(" · ") + result.versionName;
+    } else if (!address.isEmpty()) {
+        text = tr("Offline");
+        state = QStringLiteral("offline");
+        tooltip = address;
+    }
+    m_railStatusLabel->setText(text);
+    m_railStatusLabel->setToolTip(tooltip);
+    if (m_railStatusLabel->property("state").toString() != state) {
+        m_railStatusLabel->setProperty("state", state);
+        m_railStatusLabel->style()->unpolish(m_railStatusLabel);
+        m_railStatusLabel->style()->polish(m_railStatusLabel);
+    }
+}
+
+void LauncherWindow::setServerStatusAddressForTesting(const QString &address, int pollIntervalMs)
+{
+    if (m_serverStatus == nullptr)
+        return;
+    m_serverStatusForcedForTesting = true;
+    m_serverStatus->setAddress(address, pollIntervalMs);
+    if (!address.trimmed().isEmpty())
+        m_serverStatus->refreshNow();
 }
 
 const ServerConfig::Server *LauncherWindow::activeServer() const
@@ -2358,6 +2828,7 @@ void LauncherWindow::selectServer(int index)
     m_lastLaunchError.clear();
     m_provisioningError.clear();
     m_javaProvisioningError.clear();
+    m_contentError.clear();
     applyServerIdentity(true);
     applyTheme();
     refreshHub();
@@ -2642,10 +3113,32 @@ void LauncherWindow::applyLauncherConfigForTesting(const QByteArray &payload)
     applyLauncherConfig(payload, false);
 }
 
+int LauncherWindow::activeJavaMajor() const
+{
+    const ServerConfig::Server *server = activeServer();
+    return server != nullptr && server->javaMajor > 0 ? server->javaMajor : 25;
+}
+
+QString LauncherWindow::activeMinecraftVersion() const
+{
+    const ServerConfig::Server *server = activeServer();
+    return server != nullptr && !server->minecraftVersion.isEmpty()
+               ? server->minecraftVersion
+               : QStringLiteral("1.20.1");
+}
+
+QString LauncherWindow::activeFabricLoaderVersion() const
+{
+    const ServerConfig::Server *server = activeServer();
+    return server != nullptr && !server->fabricLoaderVersion.isEmpty()
+               ? server->fabricLoaderVersion
+               : QStringLiteral("0.20.1");
+}
+
 QString LauncherWindow::effectiveJavaPath(const BaseInstance *instance) const
 {
     if (instance != nullptr) {
-        if (JavaProvisioner::isProvisioned(instance->instanceRoot(), 21))
+        if (JavaProvisioner::isProvisioned(instance->instanceRoot(), activeJavaMajor()))
             return JavaProvisioner::javaExecutable(
                 JavaProvisioner::runtimeRoot(instance->instanceRoot()));
         if (const auto *minecraft = qobject_cast<const MinecraftInstance *>(instance)) {
@@ -2672,12 +3165,13 @@ void LauncherWindow::refreshJavaStatus()
     // Principle 4.2: the player does not see technical detail on the hub, so
     // the readiness line stays short and the full path lives in the tooltip.
     if (javaProvisioning && javaExe.isEmpty()) {
-        m_javaStatusLabel->setText(tr("Java 21 előkészítése…"));
+        m_javaStatusLabel->setText(tr("Java %1 előkészítése…").arg(activeJavaMajor()));
         m_javaStatusLabel->setToolTip(QString());
         return;
     }
-    m_javaStatusLabel->setText(javaExe.isEmpty() ? tr("Nem található Java 21 vagy újabb.")
-                                                 : tr("Java 21 kész."));
+    m_javaStatusLabel->setText(javaExe.isEmpty()
+                                   ? tr("Nem található Java %1 vagy újabb.").arg(activeJavaMajor())
+                                   : tr("Java %1 kész.").arg(activeJavaMajor()));
     m_javaStatusLabel->setToolTip(javaExe.isEmpty()
                                       ? QString()
                                       : QDir::toNativeSeparators(javaExe));
@@ -2698,6 +3192,7 @@ void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
         auto *minecraft = qobject_cast<MinecraftInstance *>(existing);
         if (minecraft != nullptr && !minecraft->isPrepared())
             startProvisioning(server.id);
+        startContentSync(server.id);
         startJavaProvisioning(existing);
         refreshJavaStatus();
         refreshLaunchUi();
@@ -2707,11 +3202,9 @@ void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
     ServerInstance::Spec spec;
     spec.serverId = server.id;
     spec.displayName = server.displayName;
-    // The component versions the client mod is built against. Phase 2 moves
-    // these into the signed instance descriptor; until then the defaults keep a
-    // first run launchable.
-    spec.minecraftVersion = QStringLiteral("1.21.11");
-    spec.fabricLoaderVersion = QStringLiteral("0.19.2");
+    // The backend's launcher config carries the versions this server runs.
+    spec.minecraftVersion = activeMinecraftVersion();
+    spec.fabricLoaderVersion = activeFabricLoaderVersion();
 
     const ServerInstance::CreateResult created =
         ServerInstance::ensure(m_instanceList->instancesDir(), spec);
@@ -2740,6 +3233,7 @@ void LauncherWindow::ensureServerInstance(const ServerConfig::Server &server)
     appendLaunchLog(tr("Játékpéldány létrehozva: %1").arg(instance->name()));
     refreshHub();
     startProvisioning(server.id);
+    startContentSync(server.id);
     startJavaProvisioning(instance);
     refreshLaunchUi();
 }
@@ -2751,7 +3245,8 @@ void LauncherWindow::startJavaProvisioning(const BaseInstance *instance)
     const QString root = instance->instanceRoot();
     if (root.isEmpty())
         return;
-    if (JavaProvisioner::isProvisioned(root, 21)) {
+    const int javaMajor = activeJavaMajor();
+    if (JavaProvisioner::isProvisioned(root, javaMajor)) {
         m_javaProvisioningError.clear();
         persistJavaPath(const_cast<BaseInstance *>(instance),
                         JavaProvisioner::javaExecutable(JavaProvisioner::runtimeRoot(root)));
@@ -2808,7 +3303,7 @@ void LauncherWindow::startJavaProvisioning(const BaseInstance *instance)
 
     JavaProvisioner::Request request;
     request.instanceRoot = root;
-    request.javaMajor = 21;
+    request.javaMajor = javaMajor;
     m_javaProvisioner->start(request);
     refreshJavaStatus();
     refreshLaunchUi();
@@ -2858,11 +3353,70 @@ void LauncherWindow::startProvisioning(const QString &serverId)
     InstanceProvisioner::Request request;
     request.serverId = serverId;
     request.displayName = instance->name();
-    request.minecraftVersion = QStringLiteral("1.21.11");
-    request.fabricLoaderVersion = QStringLiteral("0.19.2");
+    request.minecraftVersion = activeMinecraftVersion();
+    request.fabricLoaderVersion = activeFabricLoaderVersion();
     request.instanceRoot = instance->instanceRoot();
     m_provisioner->start(request);
     refreshLaunchUi();
+}
+
+bool LauncherWindow::startContentSync(const QString &serverId)
+{
+    if (m_instanceList == nullptr || m_assetManager == nullptr)
+        return false;
+    BaseInstance *instance = m_instanceList->getInstanceById(serverId);
+    if (instance == nullptr)
+        return false;
+    const QString backend = backendUrl();
+    if (backend.isEmpty())
+        return false;
+
+    if (m_contentSync == nullptr) {
+        m_contentSync = new InstanceContentSync(m_assetManager, this);
+        connect(m_contentSync, &InstanceContentSync::progress, this,
+                [this](const QString &id, const QString &message) {
+                    if (id == m_contentSyncingServer) {
+                        appendLaunchLog(message);
+                        refreshLaunchUi();
+                    }
+                });
+        connect(m_contentSync, &InstanceContentSync::finished, this,
+                [this](const QString &id) {
+                    if (id != m_contentSyncingServer)
+                        return;
+                    m_contentError.clear();
+                    showStatus(tr("A játékpéldány fájljai naprakészek."));
+                    // A sync started by Play hands over to the launch right away.
+                    if (m_contentSyncBeforeLaunch) {
+                        launchAfterContentSync();
+                        return;
+                    }
+                    refreshLaunchUi();
+                });
+        connect(m_contentSync, &InstanceContentSync::failed, this,
+                [this](const QString &id, const QString &reason) {
+                    if (id != m_contentSyncingServer)
+                        return;
+                    m_contentError = reason;
+                    const bool wasBeforeLaunch = m_contentSyncBeforeLaunch;
+                    m_contentSyncBeforeLaunch = false;
+                    if (wasBeforeLaunch)
+                        m_playFlowActive = false;
+                    appendLaunchLog(tr("A példány fájljainak frissítése nem sikerült: %1")
+                                        .arg(reason));
+                    refreshLaunchUi();
+                });
+    }
+
+    m_contentSyncingServer = serverId;
+    m_contentError.clear();
+    InstanceContentSync::Request request;
+    request.serverId = serverId;
+    request.backendUrl = backend;
+    request.instanceRoot = instance->instanceRoot();
+    m_contentSync->start(request);
+    refreshLaunchUi();
+    return true;
 }
 
 void LauncherWindow::reloadInstancesForServer(const QString &serverId)
@@ -2897,15 +3451,24 @@ void LauncherWindow::refreshLaunchUi()
         m_provisioner != nullptr && m_provisioner->isRunning()
         && (instance == nullptr || m_provisioningServer.isEmpty()
             || instance->id() == m_provisioningServer);
+    const bool contentSyncing =
+        m_contentSync != nullptr && m_contentSync->isRunning()
+        && (instance == nullptr || m_contentSyncingServer.isEmpty()
+            || instance->id() == m_contentSyncingServer);
     const QString javaExe = effectiveJavaPath(instance);
     const bool javaProvisioning =
         m_javaProvisioner != nullptr && m_javaProvisioner->isRunning()
         && instance != nullptr && instance->instanceRoot() == m_javaProvisioningRoot;
 
+    const bool contentSyncBeforeLaunch = contentSyncing && m_contentSyncBeforeLaunch;
     // One eligibility rule for both the idle button and the retry button, so a
     // failed launch can only be retried when the real preconditions hold.
-    const bool canStart = !isUpdateRequired() && !m_offline && isLoggedIn()
-                          && instance != nullptr && prepared && !javaExe.isEmpty();
+    const bool canRetry = !isUpdateRequired() && !m_offline && isLoggedIn()
+                          && instance != nullptr && prepared && !javaExe.isEmpty()
+                          && !contentSyncing;
+    const bool canStart = canRetry && m_contentError.isEmpty()
+                          && !m_launchUpdateCheckPending && !m_playFlowActive
+                          && !m_gameStarting;
 
     QString label = idleLabel;
     QString reason;
@@ -2914,15 +3477,26 @@ void LauncherWindow::refreshLaunchUi()
     bool runningStyle = false;
 
     if (m_launching) {
-        // The pipeline has no step progress yet, so the phase stays at
-        // "Ellenőrzés…" with an indeterminate 2 lp bar instead of inventing a
-        // percentage.
+        // The button keeps its stable "Ellenőrzés…" label; the status line
+        // names the current phase and, when the step can measure it, shows
+        // how many files are already done.
         label = tr("Ellenőrzés…");
-        reason = tr("Ellenőrzés…");
+        reason = m_launchProgressText.isEmpty() ? tr("Ellenőrzés…") : m_launchProgressText;
+    } else if (m_gameStarting) {
+        // The JVM exists, but the Minecraft window has not appeared yet: keep
+        // the starting state instead of claiming that the game is running.
+        label = tr("JÁTÉK INDUL…");
+        reason = tr("A Minecraft indul…");
     } else if (m_launchSucceeded) {
         label = tr("JÁTÉK FUT");
         reason = tr("A játék fut. Bezárhatod a launchert.");
         runningStyle = true;
+    } else if (m_launchUpdateCheckPending) {
+        label = tr("Ellenőrzés…");
+        reason = tr("Frissítés ellenőrzése…");
+    } else if (contentSyncBeforeLaunch) {
+        label = tr("Ellenőrzés…");
+        reason = tr("A játékpéldány fájljainak frissítése…");
     } else if (!m_lastLaunchError.isEmpty()) {
         label = tr("ÚJRAPRÓBÁLÁS");
         reason = m_lastLaunchError;
@@ -2934,7 +3508,7 @@ void LauncherWindow::refreshLaunchUi()
     } else if (!isLoggedIn()) {
         reason = tr("Jelentkezz be az indításhoz.");
         state = QStringLiteral("error");
-    } else if (provisioning || (javaProvisioning && javaExe.isEmpty())) {
+    } else if (provisioning || contentSyncing || (javaProvisioning && javaExe.isEmpty())) {
         label = tr("ELŐKÉSZÍTÉS…");
         reason = tr("A játékpéldány előkészítése folyamatban van.");
     } else if (m_instanceList == nullptr || m_instanceList->count() == 0) {
@@ -2948,9 +3522,15 @@ void LauncherWindow::refreshLaunchUi()
                      : tr("A játékpéldány előkészítése nem sikerült: %1")
                            .arg(m_provisioningError);
         state = QStringLiteral("error");
+    } else if (!m_contentError.isEmpty()) {
+        label = tr("ÚJRAPRÓBÁLÁS");
+        reason = tr("A példány fájljainak frissítése nem sikerült: %1").arg(m_contentError);
+        state = QStringLiteral("error");
+        enabled = canRetry;
     } else if (javaExe.isEmpty()) {
         reason = m_javaProvisioningError.isEmpty()
-                     ? tr("Nem található Java 21 vagy újabb, ezért a játék nem indítható.")
+                     ? tr("Nem található Java %1 vagy újabb, ezért a játék nem indítható.")
+                           .arg(activeJavaMajor())
                      : tr("A Java előkészítése nem sikerült: %1").arg(m_javaProvisioningError);
         state = QStringLiteral("error");
     } else {
@@ -2969,14 +3549,31 @@ void LauncherWindow::refreshLaunchUi()
     m_playButton->style()->unpolish(m_playButton);
     m_playButton->style()->polish(m_playButton);
 
-    m_playProgress->setVisible(m_launching);
+    m_playProgress->setVisible(m_launching || m_gameStarting || m_launchUpdateCheckPending
+                               || contentSyncBeforeLaunch);
+    if (!m_launching && !m_gameStarting && !m_launchUpdateCheckPending && !contentSyncBeforeLaunch
+        && m_playProgress->maximum() == 0) {
+        m_playProgress->setRange(0, 100);
+        m_playProgress->setValue(0);
+    }
     m_launchHintLabel->setText(tr("Ez tovább tart a szokásosnál."));
-    m_launchHintLabel->setVisible(m_launching && m_launchSlow);
+    m_launchHintLabel->setVisible((m_launching || m_gameStarting) && m_launchSlow);
 
     m_launchStatusLabel->setText(reason);
     m_launchStatusLabel->setProperty("state", state);
     m_launchStatusLabel->style()->unpolish(m_launchStatusLabel);
     m_launchStatusLabel->style()->polish(m_launchStatusLabel);
+
+    // A launcher relaunched by an update resumes the Play action as soon as the
+    // session, instance and Java are ready. Deferred so this runs outside the
+    // current UI refresh instead of re-entering it.
+    if (m_autoPlayPending && !m_autoPlayScheduled) {
+        m_autoPlayScheduled = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_autoPlayScheduled = false;
+            maybeRunPendingLaunch();
+        });
+    }
 }
 
 void LauncherWindow::appendLaunchLog(const QString &line)
@@ -3038,7 +3635,7 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     }
     const QString javaExe = effectiveJavaPath(instance);
     if (javaExe.isEmpty()) {
-        showLaunchFailure(tr("Nem található Java 21 vagy újabb."));
+        showLaunchFailure(tr("Nem található Java %1 vagy újabb.").arg(activeJavaMajor()));
         return;
     }
     persistJavaPath(instance, javaExe);
@@ -3054,15 +3651,17 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
     m_launching = true;
     m_launchSucceeded = false;
     m_launchSlow = false;
+    m_launchProgressText.clear();
     m_lastLaunchError.clear();
     m_launchLog.clear();
+    m_playProgress->setRange(0, 0);
     m_playProgress->setValue(0);
     refreshLaunchUi();
     appendLaunchLog(tr("Csatlakozási jegy kérése…"));
 
-    auto requestTicket = [this, session](bool takeover) {
+    auto requestTicket = [this, session](bool takeover, const QString &accessToken) {
         m_authClient->requestJoinTicket(
-            session->access_token, takeover,
+            accessToken, takeover,
             [this, session](const JoinTicketResult &ticket) {
                 if (!ticket.success) {
                     showLaunchFailure(
@@ -3096,41 +3695,55 @@ void LauncherWindow::startLaunch(const AuthSessionPtr &session)
             });
     };
 
-    // Ask the backend whether the account already holds a live game session.
-    // Only an explicit "close the other one" answer carries takeover=true; a
-    // failed check proceeds without it, and the proxy then refuses the join if
-    // a session truly exists.
-    m_authClient->requestPresenceStatus(
-        session->access_token, [this, requestTicket](const PresenceStatus &presence) {
-            if (presence.ok && presence.inGame) {
-                if (presence.switchesRemaining <= 0) {
-                    showLaunchFailure(
-                        tr("Ez a fiók már bent van, és a váltási keret elfogyott. "
-                           "Próbáld később."));
-                    m_launching = false;
-                    refreshLaunchUi();
-                    return;
-                }
-                const QString where = presence.serverName.isEmpty()
-                    ? tr("egy másik szerveren")
-                    : tr("a(z) %1 szerveren").arg(presence.serverName);
-                const bool proceed = ConfirmDialog::ask(
-                    this, tr("A fiók már bent van"),
-                    tr("Ez a fiók jelenleg %1 fut. Ha folytatod, a másik "
-                       "játék-kapcsolat azonnal lecsatlakozik, és a másik kliens "
-                       "elveszítheti a nem mentett állapotát.")
-                        .arg(where),
-                    tr("Másik kör bezárása"), QString(), 1500, m_uiScale);
-                if (!proceed) {
-                    m_launching = false;
-                    refreshLaunchUi();
-                    return;
-                }
-                appendLaunchLog(tr("A másik kör bezárása kérve."));
-                requestTicket(true);
+    // The presence check and the ticket request both authenticate with the
+    // access token; get a currently valid one first (refreshing if the long
+    // session outlived it) so a launch does not fail with 401 right after the
+    // token's 24 h lifetime.
+    m_sessions->withValidAccessToken(
+        [this, requestTicket](const QString &accessToken, const QString &error) {
+            if (accessToken.isEmpty()) {
+                showLaunchFailure(
+                    tr("A munkamenet lejárt, jelentkezz be újra: %1").arg(error));
+                m_launching = false;
+                refreshLaunchUi();
                 return;
             }
-            requestTicket(false);
+            // Ask the backend whether the account already holds a live game
+            // session. Only an explicit "close the other one" answer carries
+            // takeover=true; a failed check proceeds without it, and the proxy
+            // then refuses the join if a session truly exists.
+            m_authClient->requestPresenceStatus(
+                accessToken, [this, requestTicket, accessToken](const PresenceStatus &presence) {
+                    if (presence.ok && presence.inGame) {
+                        if (presence.switchesRemaining <= 0) {
+                            showLaunchFailure(
+                                tr("Ez a fiók már bent van, és a váltási keret elfogyott. "
+                                   "Próbáld később."));
+                            m_launching = false;
+                            refreshLaunchUi();
+                            return;
+                        }
+                        const QString where = presence.serverName.isEmpty()
+                            ? tr("egy másik szerveren")
+                            : tr("a(z) %1 szerveren").arg(presence.serverName);
+                        const bool proceed = ConfirmDialog::ask(
+                            this, tr("A fiók már bent van"),
+                            tr("Ez a fiók jelenleg %1 fut. Ha folytatod, a másik "
+                               "játék-kapcsolat azonnal lecsatlakozik, és a másik kliens "
+                               "elveszítheti a nem mentett állapotát.")
+                                .arg(where),
+                            tr("Másik kör bezárása"), QString(), 1500, m_uiScale);
+                        if (!proceed) {
+                            m_launching = false;
+                            refreshLaunchUi();
+                            return;
+                        }
+                        appendLaunchLog(tr("A másik kör bezárása kérve."));
+                        requestTicket(true, accessToken);
+                        return;
+                    }
+                    requestTicket(false, accessToken);
+                });
         });
 }
 
@@ -3139,16 +3752,33 @@ void LauncherWindow::beginLaunchTask(const AuthSessionPtr &session, BaseInstance
     if (instance == nullptr)
         return;
 
+    resetGameWindowWait();
     m_launching = true;
     m_launchSucceeded = false;
     m_launchSlow = false;
+    m_launchProgressText.clear();
     m_lastLaunchError.clear();
     m_launchLog.clear();
+    m_playProgress->setRange(0, 0);
     m_playProgress->setValue(0);
     refreshLaunchUi();
     appendLaunchLog(tr("Indítás: %1").arg(instance->name()));
 
     auto target = std::make_shared<MinecraftTarget>();
+    // The server address comes from the launcher config. The game joins it
+    // right after start (Minecraft 1.20+ quick play).
+    if (const ServerConfig::Server *server = activeServer();
+        server != nullptr && !server->address.isEmpty()) {
+        const int colon = server->address.lastIndexOf(QLatin1Char(':'));
+        if (colon > 0) {
+            target->address = server->address.left(colon);
+            const int port = server->address.mid(colon + 1).toInt();
+            if (port > 0 && port <= 65535)
+                target->port = static_cast<quint16>(port);
+        } else {
+            target->address = server->address;
+        }
+    }
     std::unique_ptr<LaunchTask> task = instance->createLaunchTask(session, target);
     if (!task) {
         showLaunchFailure(tr("Az indítási feladat nem hozható létre."));
@@ -3160,21 +3790,36 @@ void LauncherWindow::beginLaunchTask(const AuthSessionPtr &session, BaseInstance
     if (m_launchTask->parent() == nullptr)
         m_launchTask->setParent(this);
     connect(m_launchTask, &LaunchTask::logLine, this, &LauncherWindow::appendLaunchLog);
+    connect(m_launchTask, &LaunchTask::progress, this,
+            [this](const QString &message, int percent) {
+                m_launchProgressText = message;
+                if (m_playProgress != nullptr && percent >= 0) {
+                    m_playProgress->setRange(0, 100);
+                    m_playProgress->setValue(qBound(0, percent, 100));
+                }
+                refreshLaunchUi();
+            });
+    connect(m_launchTask, &LaunchTask::gameProcessStarted, this, [this](qint64 pid) {
+        m_gameProcessPid = pid;
+        appendLaunchLog(tr("A játék folyamata elindult (pid %1), a Minecraft ablaka betöltés alatt…")
+                            .arg(pid));
+    });
     connect(m_launchTask, &LaunchTask::succeeded, this, [this]() {
-        appendLaunchLog(tr("A játék elindult."));
         m_launching = false;
-        m_launchSucceeded = true;
         m_launchSlow = false;
-        if (m_slowLaunchTimer != nullptr)
-            m_slowLaunchTimer->stop();
-        // The task is NOT destroyed here: it owns the QProcess, and a QProcess
-        // destructor kills the running game. It stays alive until the player
-        // quits the game (gameStopped) or the launcher exits (detach).
-        refreshLaunchUi();
-        showStatus(tr("A játék elindult."));
+        // The JVM exists, but "JÁTÉK FUT" waits until the Minecraft window is
+        // actually on screen. The task is NOT destroyed here: it owns the
+        // QProcess, and a QProcess destructor kills the running game. It stays
+        // alive until the player quits the game (gameStopped) or the launcher
+        // exits (detach).
+        if (m_gameProcessPid > 0)
+            beginGameWindowWait(m_gameProcessPid);
+        else
+            finishGameWindowWait();
     });
     connect(m_launchTask, &LaunchTask::gameStopped, this, [this]() {
         appendLaunchLog(tr("A játék bezárult."));
+        resetGameWindowWait();
         m_launching = false;
         m_launchSucceeded = false;
         m_launchSlow = false;
@@ -3187,10 +3832,19 @@ void LauncherWindow::beginLaunchTask(const AuthSessionPtr &session, BaseInstance
             m_launchTask->deleteLater();
         m_launchTask = nullptr;
         refreshLaunchUi();
+        // Leaving the server (the launcher skin mod closes the game on
+        // disconnect) or quitting Minecraft brings the launcher straight back
+        // to the front, window restored if it was minimised.
+        showNormal();
+        raise();
+        activateWindow();
+        maybeShowDeferredUpdatePrompt();
+        refreshServerStatus();
     });
     connect(m_launchTask, &LaunchTask::failed, this, [this](const QString &reason) {
         appendLaunchLog(reason);
         showLaunchFailure(reason);
+        resetGameWindowWait();
         m_launching = false;
         m_launchSucceeded = false;
         m_launchSlow = false;
@@ -3203,26 +3857,73 @@ void LauncherWindow::beginLaunchTask(const AuthSessionPtr &session, BaseInstance
             m_launchTask->deleteLater();
         m_launchTask = nullptr;
         refreshLaunchUi();
+        maybeShowDeferredUpdatePrompt();
     });
     if (m_slowLaunchTimer != nullptr)
         m_slowLaunchTimer->start();
     m_launchTask->start();
 }
 
+void LauncherWindow::beginGameWindowWait(qint64 pid)
+{
+    m_gameProcessPid = pid;
+    m_gameStarting = true;
+    m_launching = false;
+    m_launchSucceeded = false;
+    if (m_slowLaunchTimer != nullptr && !m_slowLaunchTimer->isActive())
+        m_slowLaunchTimer->start();
+    refreshLaunchUi();
+    if (m_gameProcessPid <= 0 || !m_gameWindowProbe || m_gameWindowProbe(m_gameProcessPid)) {
+        finishGameWindowWait();
+        return;
+    }
+    if (m_gameWindowTimer != nullptr)
+        m_gameWindowTimer->start();
+}
+
+void LauncherWindow::finishGameWindowWait()
+{
+    if (m_gameWindowTimer != nullptr)
+        m_gameWindowTimer->stop();
+    m_gameStarting = false;
+    m_playFlowActive = false;
+    m_launchSucceeded = true;
+    m_launchSlow = false;
+    if (m_slowLaunchTimer != nullptr)
+        m_slowLaunchTimer->stop();
+    appendLaunchLog(tr("A Minecraft ablaka megjelent, a játék elindult."));
+    refreshLaunchUi();
+}
+
+void LauncherWindow::resetGameWindowWait()
+{
+    if (m_gameWindowTimer != nullptr)
+        m_gameWindowTimer->stop();
+    m_gameStarting = false;
+    m_gameProcessPid = 0;
+}
+
 void LauncherWindow::onPlayClicked()
 {
-    if (m_launching || m_offline)
+    if (m_launching || m_offline || m_gameStarting || m_launchSucceeded || m_playFlowActive
+        || m_launchUpdateCheckPending || m_updateDownloading)
         return;
-    const AuthSessionPtr session = m_sessions ? m_sessions->currentSession() : AuthSessionPtr();
-    if (session == nullptr) {
-        showLaunchFailure(tr("Nincs bejelentkezve."));
+    // Every launch checks for an update first. If a newer version exists the
+    // game does NOT start: the installer downloads and runs, and the relaunched
+    // launcher resumes this Play automatically. A failed or timed-out check
+    // fails open so an unreachable update endpoint never blocks launching.
+    m_playFlowActive = true;
+    m_lastLaunchError.clear();
+    if (m_updateCheckAvailable) {
+        m_launchUpdateCheckPending = true;
+        if (m_launchUpdateTimeout != nullptr)
+            m_launchUpdateTimeout->start();
+        if (!m_updateCheckPending)
+            emit updateCheckRequested();
+        refreshLaunchUi();
         return;
     }
-    if (selectedInstance() == nullptr) {
-        showLaunchFailure(tr("Nincs kiválasztott szerver."));
-        return;
-    }
-    startLaunch(session);
+    proceedPlayFlow();
 }
 
 void LauncherWindow::applyTier()
@@ -3438,6 +4139,10 @@ void LauncherWindow::resizeEvent(QResizeEvent *event)
 void LauncherWindow::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
+    // Restoring the window is a good moment to refresh the rail status at once
+    // instead of waiting for the next poll tick.
+    if (m_serverStatus != nullptr && !m_serverStatus->address().isEmpty())
+        m_serverStatus->refreshNow();
 #ifdef Q_OS_WIN
     // Keep the native thick frame for resize/snap, but remove the non-client
     // area so the client draws the full window (spec 5.1, route B).
@@ -3473,6 +4178,15 @@ void LauncherWindow::keyPressEvent(QKeyEvent *event)
     QMainWindow::keyPressEvent(event);
 }
 
+QPoint LauncherWindow::physicalClientToLogical(const QPoint &clientPhysical,
+                                               qreal devicePixelRatio)
+{
+    if (devicePixelRatio <= 0.0)
+        return clientPhysical;
+    return QPoint(qRound(clientPhysical.x() / devicePixelRatio),
+                  qRound(clientPhysical.y() / devicePixelRatio));
+}
+
 bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
 {
 #ifdef Q_OS_WIN
@@ -3500,8 +4214,13 @@ bool LauncherWindow::nativeEvent(const QByteArray &eventType, void *message, qin
             }
             break;
         case WM_NCHITTEST: {
+            // The message carries physical screen pixels; bring the point into
+            // physical client pixels and then into Qt's logical widget space,
+            // otherwise the resize border scales with the display DPI.
+            POINT cursor{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+            ScreenToClient(msg->hwnd, &cursor);
             const QPoint local =
-                mapFromGlobal(QPoint(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)));
+                physicalClientToLogical(QPoint(cursor.x, cursor.y), devicePixelRatioF());
             // The caption buttons are ordinary widgets inside the client area.
             // Returning HTMINBUTTON/HTMAXBUTTON/HTCLOSE here makes Windows paint
             // its own pressed frame (the retro flash) and consume the first

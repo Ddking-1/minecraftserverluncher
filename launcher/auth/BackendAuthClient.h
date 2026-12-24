@@ -19,6 +19,10 @@ struct AuthResult {
     QString accessToken;
     QString refreshToken;
     int expiresIn = 0; // seconds until the access token expires
+    // Canonical account name as stored by the backend (login/register). Empty
+    // when the response does not carry it; callers then fall back to what the
+    // player typed.
+    QString username;
 };
 
 // Result of asking the backend for a single-use join ticket. The ticket is a
@@ -84,6 +88,10 @@ public:
                const QString &deviceId, const QString &deviceName, Callback cb);
     void refresh(const QString &refreshToken, Callback cb);
     void logout(const QString &refreshToken, Callback cb);
+    // Logout with the caller's access token as the Bearer header as well, so
+    // the backend revokes that access token together with the refresh token
+    // (and its idempotent-retry grace entry).
+    void logout(const QString &refreshToken, const QString &accessToken, Callback cb);
     void logoutAll(const QString &accessToken, Callback cb);
 
     // Asks the backend for a single-use join ticket for the authenticated

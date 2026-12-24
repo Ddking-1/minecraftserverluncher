@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QRegularExpression>
 #include <QUrl>
 
 namespace ServerConfig {
@@ -38,6 +39,22 @@ bool isSafeUrl(const QString &url)
                || host == QLatin1String("::1");
     }
     return false;
+}
+
+bool isSafeServerAddress(const QString &address)
+{
+    static const QRegularExpression re(
+        QStringLiteral("^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,252}[A-Za-z0-9])?(?::([0-9]{1,5}))?$"));
+    const QRegularExpressionMatch match = re.match(address);
+    if (!match.hasMatch())
+        return false;
+    if (match.capturedStart(1) >= 0) {
+        bool ok = false;
+        const int port = match.captured(1).toInt(&ok);
+        if (!ok || port < 1 || port > 65535)
+            return false;
+    }
+    return true;
 }
 
 bool versionAtLeast(const QString &version, const QString &minimum)
@@ -110,6 +127,27 @@ ParseResult parse(const QByteArray &payload, const QString &runningVersion)
             continue;
         }
         server.minLauncherVersion = trimmedString(object.value(QStringLiteral("min_launcher_version")));
+
+        const QString address = trimmedString(object.value(QStringLiteral("address")));
+        if (address.isEmpty()) {
+            result.warnings.append(QStringLiteral("server %1 has no address").arg(server.id));
+        } else if (isSafeServerAddress(address)) {
+            server.address = address;
+        } else {
+            result.warnings.append(QStringLiteral("server %1: unsafe address dropped").arg(server.id));
+        }
+
+        static const QRegularExpression versionPattern(
+            QStringLiteral("^[A-Za-z0-9._-]{1,32}$"));
+        const QString mcVersion = trimmedString(object.value(QStringLiteral("minecraft_version")));
+        if (versionPattern.match(mcVersion).hasMatch())
+            server.minecraftVersion = mcVersion;
+        const QString loaderVersion =
+            trimmedString(object.value(QStringLiteral("fabric_loader_version")));
+        if (versionPattern.match(loaderVersion).hasMatch())
+            server.fabricLoaderVersion = loaderVersion;
+        const int javaMajor = object.value(QStringLiteral("java_major")).toInt(25);
+        server.javaMajor = (javaMajor >= 8 && javaMajor <= 99) ? javaMajor : 25;
         if (!versionAtLeast(runningVersion, server.minLauncherVersion)) {
             // Not an error: the hub shows the "update required" screen.
             result.warnings.append(QStringLiteral("server %1 requires launcher %2")

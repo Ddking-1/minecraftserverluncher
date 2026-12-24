@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QByteArray>
 #include <QImage>
 #include <QSize>
 #include <QString>
@@ -8,6 +9,7 @@
 
 #include "Theme.h"
 
+class QMovie;
 class QNetworkAccessManager;
 
 // Background layer of the hub (docs/LAUNCHER_GUI_DESIGN.md 7.2.1). Order from
@@ -59,6 +61,8 @@ protected:
 
 private:
     void requestImage(Theme::Mode mode);
+    void startMovie(Theme::Mode mode);
+    void stopMovie();
     void ensureCache();
     [[nodiscard]] const QImage &currentImage() const;
     [[nodiscard]] QColor paletteScrim() const;
@@ -68,6 +72,11 @@ private:
     QString m_darkUrl;
     QImage m_lightImage;
     QImage m_darkImage;
+    // Animated GIF backgrounds are decoded through QMovie; the raw bytes of
+    // each animated mode are kept here so a theme switch can restart playback.
+    QByteArray m_lightGif;
+    QByteArray m_darkGif;
+    QMovie *m_movie = nullptr;
     QString m_error;
     Theme::Mode m_mode = Theme::Mode::Dark;
     int m_blur = 16;

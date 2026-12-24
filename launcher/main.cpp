@@ -7,7 +7,9 @@
 #include <QApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFileInfo>
 #include <QIcon>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QVector>
 
@@ -30,6 +32,7 @@ namespace {
 struct CliOptions
 {
     QString instancesDir;
+    bool instancesDirSet = false;
     QString filter;
     bool showVersion = false;
 };
@@ -51,9 +54,37 @@ CliOptions parseArgs(const QStringList &args)
             options.filter = arg.mid(static_cast<int>(qstrlen("--filter=")));
         } else if (!arg.startsWith(QLatin1Char('-'))) {
             options.instancesDir = arg;
+            options.instancesDirSet = true;
         }
     }
     return options;
+}
+
+// An installed launcher runs from Program Files (or from System32 when a
+// shortcut has no working directory), where a plain user cannot create files.
+// The old default, the relative path "instances", made mkpath fail there, so
+// no instance was ever created and the hub said "Nincs játék példány".
+// Rule: an existing writable ./instances wins (development runs), otherwise a
+// per-user directory under AppData.
+QString resolveInstancesDir(const CliOptions &options)
+{
+    if (options.instancesDirSet)
+        return options.instancesDir;
+
+    const QString localDir = QDir::current().absoluteFilePath(QStringLiteral("instances"));
+    if (QFileInfo(localDir).isDir()) {
+        const QString probe = localDir + QStringLiteral("/.write-probe-")
+                              + QString::number(QCoreApplication::applicationPid());
+        if (QDir().mkpath(probe)) {
+            QDir(probe).removeRecursively();
+            return localDir;
+        }
+    }
+
+    QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (base.isEmpty())
+        base = QDir::homePath() + QStringLiteral("/.barelauncher");
+    return base + QStringLiteral("/instances");
 }
 
 std::unique_ptr<BaseInstance> makeInstance(const InstanceMetadata &meta, const QString &rootDir)
@@ -180,8 +211,9 @@ int main(int argc, char *argv[])
 
     // The list must outlive the window: the window only holds a pointer to it.
     // Declared first, destroyed last.
+    const QString instancesDir = resolveInstancesDir(options);
     InstanceList list;
-    list.setInstancesDir(options.instancesDir);
+    list.setInstancesDir(instancesDir);
     list.setInstanceFactory(&makeInstance);
 
     LauncherWindow window;
@@ -190,8 +222,8 @@ int main(int argc, char *argv[])
         // First run on a fresh machine: the instances directory does not exist
         // yet. Create it and continue with an empty list - exiting here closed
         // the launcher right after the window appeared.
-        if (!QDir().mkpath(options.instancesDir) || !list.loadList())
-            qWarning() << "Could not load instances from" << options.instancesDir;
+        if (!QDir().mkpath(instancesDir) || !list.loadList())
+            qWarning() << "Could not load instances from" << instancesDir;
     }
 
     applyFilter(list, options.filter);
@@ -202,7 +234,7 @@ int main(int argc, char *argv[])
         qInfo() << " -" << inst->id() << ":" << inst->name();
         ++shown;
     }
-    qInfo() << "Loaded" << list.count() << "instance(s) from" << options.instancesDir
+    qInfo() << "Loaded" << list.count() << "instance(s) from" << instancesDir
             << "- showing" << shown;
 
     window.setInstanceList(&list);
@@ -212,7 +244,11 @@ int main(int argc, char *argv[])
     // key every manifest is rejected, so checking would only be noise. The key
     // is read from the environment of the build, never hardcoded in the repo.
     {
-        const QString signingKey = qEnvironmentVariable("MCSERVER_UPDATE_SIGNING_KEY");
+        QString signingKey = qEnvironmentVariable("MCSERVER_UPDATE_SIGNING_KEY").trimmed();
+#ifdef MCSERVER_UPDATE_SIGNING_KEY_DEFAULT
+        if (signingKey.isEmpty())
+            signingKey = QStringLiteral(MCSERVER_UPDATE_SIGNING_KEY_DEFAULT);
+#endif
         if (signingKey.isEmpty()) {
             qInfo() << "update check skipped: no signing key configured";
         } else {
@@ -225,8 +261,9 @@ int main(int argc, char *argv[])
                 source->setSigningKey(signingKey);
                 AppStartup::startUpdateCheck(
                     source,
-                    [&window](const QString &version, const QString &, const QString &, bool) {
-                        window.showUpdateAvailable(version);
+                    [&window](const QString &version, const QString &url, const QString &sha256,
+                              bool mandatory) {
+                        window.showUpdateAvailable(version, url, sha256, mandatory);
                     },
                     [&window](const QString &reason) {
                         window.showUpdateCheckFailed(reason);

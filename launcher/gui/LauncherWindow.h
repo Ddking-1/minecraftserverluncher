@@ -6,6 +6,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPair>
+#include <QPoint>
 #include <QString>
 
 #include <functional>
@@ -14,12 +15,15 @@
 #include "ServerConfig.h"
 #include "Theme.h"
 #include "core/InstanceTypes.h"
+#include "core/ServerStatus.h"
 #include "core/SettingsStore.h"
 
 class AuthView;
 class BackendAuthClient;
 class BaseInstance;
+class DownloadAsset;
 class HubBackdrop;
+class InstanceContentSync;
 class InstanceList;
 class InstanceProvisioner;
 class JavaProvisioner;
@@ -76,8 +80,36 @@ public:
     // update source. main.cpp sets this before the window is shown.
     void setUpdateCheckAvailable(bool available);
 
+    // Test hook: replaces the modal "new version available" question with a
+    // plain callback (return true to accept the install). Offscreen tests
+    // cannot answer a QMessageBox without blocking.
+    void setUpdatePromptAskerForTesting(std::function<bool(const QString &version)> asker);
+
+    // Test hook: replaces the real installer download with a callback so a
+    // play-gated update check does not touch the network in offscreen tests.
+    void setUpdateDownloadHandlerForTesting(
+        std::function<void(const QString &version, bool pendingLaunch)> handler);
+
+    // Test hook: lets a test control when the game window is considered
+    // visible, and enter the waiting phase directly without a JVM.
+    void setGameWindowProbeForTesting(std::function<bool(qint64 pid)> probe);
+    void enterGameWindowWaitForTesting(qint64 pid);
+
+    // Test hook: points the right-rail server status at a local SLP endpoint
+    // immediately, independent of the auth/hub screen state.
+    void setServerStatusAddressForTesting(const QString &address, int pollIntervalMs = 60000);
+
     [[nodiscard]] QString settingsPath() const;
     [[nodiscard]] static QString defaultSettingsPath();
+
+    // Win32 hit testing (WM_NCHITTEST lParam, ScreenToClient) works in physical
+    // pixels, while Qt widgets live in logical (device-independent) pixels.
+    // Comparing the two directly lets the resize border grow with the display
+    // scale: at 125% the right ~24% and bottom ~20% of the window answered as
+    // the window edge and swallowed clicks meant for buttons there. This turns
+    // a physical client-area point into Qt logical widget coordinates.
+    [[nodiscard]] static QPoint physicalClientToLogical(const QPoint &clientPhysical,
+                                                        qreal devicePixelRatio);
 
     [[nodiscard]] Screen currentScreen() const;
     void showSettings(bool open);
@@ -135,7 +167,8 @@ public:
 
 public slots:
     void onPlayClicked();
-    void showUpdateAvailable(const QString &version);
+    void showUpdateAvailable(const QString &version, const QString &url = QString(),
+                             const QString &sha256 = QString(), bool mandatory = false);
     void showUpdateCheckFailed(const QString &reason);
 
 signals:
@@ -189,6 +222,22 @@ private:
     void onCheckUpdateClicked();
     void setUpdateCheckState(const QString &text, const QString &state);
     void startUpdateCooldown();
+    // Downloads and launches the installer. pendingLaunch remembers that the
+    // player pressed Play before the update, so the new launcher resumes it.
+    bool startUpdateDownload(bool pendingLaunch = false);
+    void proceedPlayFlow();
+    void launchAfterContentSync();
+    QString pendingLaunchMarkerPath() const;
+    bool writePendingLaunchMarker(const QString &version);
+    void readPendingLaunchMarker();
+    void maybeRunPendingLaunch();
+    void beginGameWindowWait(qint64 pid);
+    void finishGameWindowWait();
+    void resetGameWindowWait();
+    // Offers the stored update (question + optional download). Called directly
+    // when no game is running, or after gameStopped/failed for a deferred one.
+    void promptUpdateInstall();
+    void maybeShowDeferredUpdatePrompt();
 
     void loadSettings();
     bool saveSettings();
@@ -213,11 +262,19 @@ private:
     // network request.
     void ensureServerInstance(const ServerConfig::Server &server);
     void startProvisioning(const QString &serverId);
+    bool startContentSync(const QString &serverId);
     void startJavaProvisioning(const BaseInstance *instance);
+    [[nodiscard]] int activeJavaMajor() const;
+    [[nodiscard]] QString activeMinecraftVersion() const;
+    [[nodiscard]] QString activeFabricLoaderVersion() const;
     void reloadInstancesForServer(const QString &serverId);
     [[nodiscard]] QString effectiveJavaPath(const BaseInstance *instance) const;
     [[nodiscard]] BaseInstance *selectedInstance() const;
     [[nodiscard]] const ServerConfig::Server *activeServer() const;
+    // Right-rail server status: polls the active server while the hub is on
+    // screen and renders "Online · N/M játékos" or "Offline" into the rail.
+    void refreshServerStatus();
+    void updateRailStatus(const ServerStatus::Result &result);
     void fetchLauncherConfig();
     void applyLauncherConfig(const QByteArray &payload, bool loadAssets);
     void applyServerIdentity(bool loadAssets);
@@ -286,6 +343,8 @@ private:
     QWidget *m_rail = nullptr;
     QLabel *m_railStatusLabel = nullptr;
     QLabel *m_railNewsLabel = nullptr;
+    ServerStatus *m_serverStatus = nullptr;
+    bool m_serverStatusForcedForTesting = false;
     QPushButton *m_settingsButton = nullptr;
     QPushButton *m_themeToggleButton = nullptr;
     QWidget *m_extraButtonsRow = nullptr;
@@ -353,6 +412,14 @@ private:
     int m_updateCooldownSeconds = 0;
     bool m_updateCheckPending = false;
     bool m_updateCheckAvailable = false;
+    bool m_updateDownloading = false;
+    DownloadAsset *m_updateDownloader = nullptr;
+    QString m_updateVersion;
+    QString m_updateUrl;
+    QString m_updateSha256;
+    QString m_updatePromptedFor;
+    bool m_updatePromptDeferred = false;
+    std::function<bool(const QString &)> m_updatePromptAsker;
     // Logical state, not visibility: a closing overlay is still visible for the
     // 120 ms fade, but it is already closed for Esc / focus / test purposes.
     bool m_settingsOpen = false;
@@ -394,6 +461,9 @@ private:
     InstanceProvisioner *m_provisioner = nullptr;
     QString m_provisioningServer;
     QString m_provisioningError;
+    InstanceContentSync *m_contentSync = nullptr;
+    QString m_contentSyncingServer;
+    QString m_contentError;
     JavaProvisioner *m_javaProvisioner = nullptr;
     QString m_javaProvisioningRoot;
     QString m_javaProvisioningError;
@@ -415,4 +485,26 @@ private:
     QTimer *m_slowLaunchTimer = nullptr;
     bool m_launchSucceeded = false;
     bool m_launchSlow = false;
+    // Phase text from the running launch step (download progress etc.).
+    QString m_launchProgressText;
+
+    // Play-gated update check: Play waits for the answer and installs a newer
+    // version instead of starting the game. The timeout fails open so an
+    // unreachable update server cannot block launching forever.
+    bool m_playFlowActive = false;
+    bool m_launchUpdateCheckPending = false;
+    QTimer *m_launchUpdateTimeout = nullptr;
+    bool m_contentSyncBeforeLaunch = false;
+    // Set after an update installed from Play brought a new launcher up.
+    bool m_autoPlayPending = false;
+    bool m_autoPlayScheduled = false;
+    std::function<void(const QString &version, bool pendingLaunch)> m_updateDownloadHandler;
+    bool m_updateDownloadPendingLaunch = false;
+
+    // The game process exists as soon as the JVM starts, but the window needs
+    // a few seconds. "JÁTÉK FUT" appears only after the window is visible.
+    bool m_gameStarting = false;
+    qint64 m_gameProcessPid = 0;
+    QTimer *m_gameWindowTimer = nullptr;
+    std::function<bool(qint64 pid)> m_gameWindowProbe;
 };

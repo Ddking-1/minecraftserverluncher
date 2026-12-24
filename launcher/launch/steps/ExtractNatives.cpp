@@ -43,6 +43,7 @@ void ExtractNatives::executeTask()
         emit failed(QStringLiteral("no instance for native extraction"));
         return;
     }
+    emit progress(QStringLiteral("Natív fájlok kicsomagolása…"), -1);
     const QString nativesDir = m_instance->nativesDir();
     if (!QDir().mkpath(nativesDir)) {
         emit failed(QStringLiteral("could not create natives directory: %1").arg(nativesDir));

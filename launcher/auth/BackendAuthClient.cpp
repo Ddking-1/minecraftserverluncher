@@ -187,9 +187,17 @@ void BackendAuthClient::refresh(const QString &refreshToken, Callback cb)
 
 void BackendAuthClient::logout(const QString &refreshToken, Callback cb)
 {
+    logout(refreshToken, QString(), std::move(cb));
+}
+
+void BackendAuthClient::logout(const QString &refreshToken, const QString &accessToken, Callback cb)
+{
     QJsonObject body;
     body.insert(QStringLiteral("refresh_token"), refreshToken);
-    post(QLatin1String(kLogoutPath), QJsonDocument(body).toJson(QJsonDocument::Compact), {}, cb);
+    // With a bearer token the backend also revokes the access token (and the
+    // grace entry of the rotated-out refresh token) of this session.
+    post(QLatin1String(kLogoutPath), QJsonDocument(body).toJson(QJsonDocument::Compact), accessToken,
+         std::move(cb));
 }
 
 void BackendAuthClient::logoutAll(const QString &accessToken, Callback cb)
@@ -369,6 +377,7 @@ void BackendAuthClient::handleReply(QNetworkReply *reply, Callback cb)
         result.accessToken = obj.value(QStringLiteral("access_token")).toString();
         result.refreshToken = obj.value(QStringLiteral("refresh_token")).toString();
         result.expiresIn = obj.value(QStringLiteral("expires_in")).toInt();
+        result.username = obj.value(QStringLiteral("username")).toString();
         if (!result.accessToken.isEmpty())
             m_accessToken = result.accessToken;
     } else if (status == 0) {

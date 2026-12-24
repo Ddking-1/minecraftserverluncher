@@ -11,10 +11,19 @@ add_library(launcher_minecraft STATIC
     VersionManifestBuilder.cpp
     InstanceProvisioner.h
     InstanceProvisioner.cpp
+    InstanceContentSync.h
+    InstanceContentSync.cpp
     JarFingerprint.h
     JarFingerprint.cpp
     IntegritySnapshot.h
     IntegritySnapshot.cpp
+    # Instance content downloads (InstanceContentSync) use the shared downloader.
+    ../core/DownloadAsset.h
+    ../core/DownloadAsset.cpp
+    ../core/DownloadQueue.h
+    ../core/DownloadQueue.cpp
+    ../core/FileIntegrity.h
+    ../core/FileIntegrity.cpp
     # Classpath construction for the launch command line (GamePaths is the
     # single implementation; it refuses jars outside the library dir).
     ../core/GamePaths.h
@@ -27,6 +36,8 @@ add_library(launcher_minecraft STATIC
     ../launch/NativePlatform.cpp
     ../launch/PathGuards.h
     ../launch/PathGuards.cpp
+    ../launch/GameWindowProbe.h
+    ../launch/GameWindowProbe.cpp
     ../launch/steps/ClaimAuthSession.h
     ../launch/steps/ClaimAuthSession.cpp
     ../launch/steps/ResolveLibraries.h
@@ -50,4 +61,8 @@ target_include_directories(launcher_minecraft PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 # API). The dependency is PRIVATE, so the private include directories reach that
 # one translation unit and no public header of this library depends on them.
 target_link_libraries(launcher_minecraft PUBLIC launcher_core Qt6::Core Qt6::Network)
+if(WIN32)
+    # GameWindowProbe uses EnumWindows/GetWindowTextW for the window wait phase.
+    target_link_libraries(launcher_minecraft PUBLIC user32)
+endif()
 target_link_libraries(launcher_minecraft PRIVATE Qt6::CorePrivate)

@@ -42,6 +42,12 @@ struct Server
 {
     QString id;
     QString displayName;
+    // Minecraft server address as host:port (port may be omitted, default 25565).
+    // The hub passes it to the game when Play is pressed.
+    QString address;
+    QString minecraftVersion;
+    QString fabricLoaderVersion;
+    int javaMajor = 25;
     QString bannerUrl;
     Background background;
     QString accentFill;
@@ -60,6 +66,9 @@ struct ParseResult
 
 // https everywhere; plain http only for loopback development.
 [[nodiscard]] bool isSafeUrl(const QString &url);
+
+// host or host:port, letters/digits/dots/hyphens/underscore; the port is 1-65535.
+[[nodiscard]] bool isSafeServerAddress(const QString &address);
 
 // True when `version` (dotted numeric) is at least `minimum`. An unparsable
 // minimum is treated as satisfied so a typo in a config cannot lock everyone

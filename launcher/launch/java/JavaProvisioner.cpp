@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Project-owned launcher core. Adoptium-backed per-instance Java runtime.
+// Project-owned launcher core. Azul Zulu backed per-instance Java runtime.
 #include "JavaProvisioner.h"
 
 #include <QCryptographicHash>
@@ -187,9 +187,9 @@ void JavaProvisioner::setProbeForTesting(ProbeFn probe)
 QString JavaProvisioner::hostOs()
 {
 #if defined(Q_OS_WIN)
-    return QStringLiteral("windows");
+    return QStringLiteral("win");
 #elif defined(Q_OS_MACOS)
-    return QStringLiteral("mac");
+    return QStringLiteral("macos");
 #else
     return QStringLiteral("linux");
 #endif
@@ -209,13 +209,21 @@ QString JavaProvisioner::metadataUrl(int javaMajor, const QString &architecture,
 {
     const QString arch = architecture.isEmpty() ? hostArchitecture() : architecture;
     const QString image = imageType.isEmpty() ? QStringLiteral("jre") : imageType;
-    QUrl url(QStringLiteral("https://api.adoptium.net/v3/assets/latest/%1/hotspot")
-                 .arg(javaMajor));
+    // Azul metadata API. The plain JRE (no JavaFX) is requested so the
+    // smallest official Zulu archive is selected.
+    QUrl url(QStringLiteral("https://api.azul.com/metadata/v1/zulu/packages/"));
     QUrlQuery query;
-    query.addQueryItem(QStringLiteral("architecture"), arch);
-    query.addQueryItem(QStringLiteral("image_type"), image);
+    query.addQueryItem(QStringLiteral("java_version"), QString::number(javaMajor));
     query.addQueryItem(QStringLiteral("os"), hostOs());
-    query.addQueryItem(QStringLiteral("vendor"), QStringLiteral("eclipse"));
+    query.addQueryItem(QStringLiteral("arch"), arch);
+    query.addQueryItem(QStringLiteral("archive_type"), QStringLiteral("zip"));
+    query.addQueryItem(QStringLiteral("java_package_type"), image);
+    query.addQueryItem(QStringLiteral("javafx_bundled"), QStringLiteral("false"));
+    query.addQueryItem(QStringLiteral("latest"), QStringLiteral("true"));
+    query.addQueryItem(QStringLiteral("release_status"), QStringLiteral("ga"));
+    query.addQueryItem(QStringLiteral("availability_types"), QStringLiteral("CA"));
+    query.addQueryItem(QStringLiteral("include_fields"),
+                       QStringLiteral("download_url,sha256_hash,size,name,java_version"));
     url.setQuery(query);
     return url.toString();
 }
@@ -233,16 +241,15 @@ JavaProvisioner::Package JavaProvisioner::selectPackage(const QByteArray &metada
         if (!value.isObject())
             continue;
         const QJsonObject asset = value.toObject();
-        const QJsonObject version = asset.value(QStringLiteral("version")).toObject();
-        if (version.value(QStringLiteral("major")).toInt() != javaMajor)
+        // Azul returns "java_version" as an array such as [25, 0, 5, 1].
+        const QJsonArray versionParts = asset.value(QStringLiteral("java_version")).toArray();
+        if (versionParts.isEmpty() || versionParts.at(0).toInt() != javaMajor)
             continue;
 
-        const QJsonObject binary = asset.value(QStringLiteral("binary")).toObject();
-        const QJsonObject package = binary.value(QStringLiteral("package")).toObject();
         const QString checksum =
-            normalizedHex(package.value(QStringLiteral("checksum")).toString());
-        const QString link = package.value(QStringLiteral("link")).toString();
-        const QJsonValue sizeValue = package.value(QStringLiteral("size"));
+            normalizedHex(asset.value(QStringLiteral("sha256_hash")).toString());
+        const QString link = asset.value(QStringLiteral("download_url")).toString();
+        const QJsonValue sizeValue = asset.value(QStringLiteral("size"));
         if (link.isEmpty() || !isHttpsUrl(QUrl(link)) || !isHexSha256(checksum))
             continue;
         if (!sizeValue.isDouble())
@@ -257,8 +264,11 @@ JavaProvisioner::Package JavaProvisioner::selectPackage(const QByteArray &metada
         result.link = link;
         result.checksum = checksum;
         result.size = size;
-        result.releaseName = asset.value(QStringLiteral("release_name")).toString();
-        result.semver = version.value(QStringLiteral("semver")).toString();
+        result.releaseName = asset.value(QStringLiteral("name")).toString();
+        QStringList parts;
+        for (const QJsonValue &part : versionParts)
+            parts.append(QString::number(part.toInt()));
+        result.semver = parts.join(QLatin1Char('.'));
         return result;
     }
     return result;
@@ -543,7 +553,7 @@ void JavaProvisioner::onMetadata(bool ok, const QByteArray &body, const QString 
 
     m_package = selectPackage(body, m_request.javaMajor);
     if (!m_package.isValid()) {
-        finishWithError(QStringLiteral("no Java %1 archive in the Adoptium metadata")
+        finishWithError(QStringLiteral("no Java %1 archive in the Zulu metadata")
                             .arg(m_request.javaMajor));
         return;
     }
@@ -604,20 +614,17 @@ void JavaProvisioner::onDownloadReadyRead(QNetworkReply *reply, quint64 generati
     if (chunk.isEmpty())
         return;
 
+    // The metadata "size" field is NOT byte-exact on Azul (observed
+    // 58634200 declared vs 58634229 served for zulu25.38.201-ca-jre25 win
+    // x64; the SHA-256 matched exactly). The download is therefore bounded by
+    // kArchiveLimit only and authenticated by the metadata SHA-256 below; a
+    // strict compare against the declared size would reject a valid archive.
     if (m_downloadedBytes > kArchiveLimit - chunk.size()) {
         ++m_generation;
         m_reply = nullptr;
         reply->abort();
         reply->deleteLater();
         finishWithError(QStringLiteral("java archive is larger than the limit"));
-        return;
-    }
-    if (m_package.size > 0 && m_downloadedBytes + chunk.size() > m_package.size) {
-        ++m_generation;
-        m_reply = nullptr;
-        reply->abort();
-        reply->deleteLater();
-        finishWithError(QStringLiteral("java archive size exceeds metadata"));
         return;
     }
 
@@ -657,10 +664,6 @@ void JavaProvisioner::onDownloadFinished(QNetworkReply *reply, quint64 generatio
             finishWithError(QStringLiteral("java archive is larger than the limit"));
             return;
         }
-        if (m_package.size > 0 && m_downloadedBytes + tail.size() > m_package.size) {
-            finishWithError(QStringLiteral("java archive size exceeds metadata"));
-            return;
-        }
         if (m_archiveFile->write(tail) != tail.size()) {
             finishWithError(QStringLiteral("short write for the java archive"));
             return;
@@ -682,10 +685,8 @@ void JavaProvisioner::onDownloadFinished(QNetworkReply *reply, quint64 generatio
         finishWithError(QStringLiteral("java archive download is empty"));
         return;
     }
-    if (m_package.size > 0 && m_downloadedBytes != m_package.size) {
-        finishWithError(QStringLiteral("java archive size mismatch"));
-        return;
-    }
+    // No compare against m_package.size here: the Azul metadata size is
+    // approximate (see onDownloadReadyRead). SHA-256 is the integrity check.
 
     if (!verifySha256(m_archivePath, m_package.checksum)) {
         finishWithError(QStringLiteral("java archive checksum mismatch"));

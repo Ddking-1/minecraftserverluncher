@@ -190,6 +190,20 @@ void InstanceProvisioner::start(const Request &request)
                                   }
                                   m_manifest = built.manifest;
                                   m_libraries = m_manifest.value(QStringLiteral("libraries")).toArray();
+                                  int missingHashes = 0;
+                                  for (const QJsonValue &value : m_libraries) {
+                                      if (value.toObject()
+                                              .value(QStringLiteral("sha1"))
+                                              .toString()
+                                              .isEmpty()) {
+                                          ++missingHashes;
+                                      }
+                                  }
+                                  if (missingHashes > kMaxMissingHashes) {
+                                      finishWithError(QStringLiteral(
+                                          "túl sok hiányzó hash a manifesztben"));
+                                      return;
+                                  }
                                   emit progress(m_request.serverId,
                                                 QStringLiteral("Hiányzó hash-ek feloldása…"));
                                   resolveMissingHashes(m_libraries, 0);
@@ -257,10 +271,6 @@ void InstanceProvisioner::resolveMissingHashes(const QJsonArray &libraries, int 
         resolveMissingHashes(libraries, index + 1);
         return;
     }
-    if (index >= kMaxMissingHashes) {
-        finishWithError(QStringLiteral("túl sok hiányzó hash a manifesztben"));
-        return;
-    }
 
     QString url = library.value(QStringLiteral("url")).toString();
     if (url.isEmpty()) {
@@ -289,6 +299,9 @@ void InstanceProvisioner::resolveMissingHashes(const QJsonArray &libraries, int 
         QJsonObject library = updated.at(index).toObject();
         library.insert(QStringLiteral("sha1"), hash);
         updated[index] = library;
+        // writeManifest() validates m_libraries, so the resolved hash must be
+        // stored there and not only in the local recursion copy.
+        m_libraries = updated;
         resolveMissingHashes(updated, index + 1);
     });
 }

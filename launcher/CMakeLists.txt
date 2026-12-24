@@ -89,6 +89,19 @@ target_link_libraries(test_java_provisioning PRIVATE
     Qt6::Core Qt6::CorePrivate Qt6::Network Qt6::Test)
 add_test(NAME java_provisioning COMMAND test_java_provisioning)
 
+# Instance content sync: manifest validation, download, update and obsolete file
+# removal against a loopback HTTP server.
+add_executable(test_instance_content_sync tests/test_instance_content_sync.cpp)
+target_include_directories(test_instance_content_sync PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_instance_content_sync PRIVATE
+    launcher_minecraft Qt6::Core Qt6::Network Qt6::Test)
+add_test(NAME instance_content_sync COMMAND test_instance_content_sync)
+if(MSVC)
+    target_compile_options(test_instance_content_sync PRIVATE /W4 /WX)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
+    target_compile_options(test_instance_content_sync PRIVATE -Wall -Wextra -Werror)
+endif()
+
 add_executable(test_skin_cache tests/test_skin_cache.cpp core/SkinCache.cpp core/SkinModel.cpp)
 target_include_directories(test_skin_cache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_skin_cache PRIVATE Qt6::Core Qt6::Test)
@@ -140,6 +153,22 @@ endif()
 target_compile_features(test_skin_client PRIVATE cxx_std_17)
 
 add_test(NAME skin_client COMMAND $<TARGET_FILE:test_skin_client>)
+
+# Minecraft Server List Ping client for the right-rail server status: packet
+# encoding/decoding and a real local SLP server, no external network.
+add_executable(test_server_status
+    tests/test_server_status.cpp
+    core/ServerStatus.cpp
+    core/ServerStatus.h
+)
+target_include_directories(test_server_status PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_server_status PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+if(MSVC)
+    target_compile_options(test_server_status PRIVATE /W4 /WX)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
+    target_compile_options(test_server_status PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME server_status COMMAND test_server_status)
 
 add_executable(test_download_asset tests/test_download_asset.cpp core/DownloadAsset.cpp core/FileIntegrity.cpp core/FriendlyError.cpp)
 target_include_directories(test_download_asset PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -310,7 +339,12 @@ add_executable(MinecraftLauncher
     # so the linker never has to pull the archive's mocs_compilation object and
     # duplicate every other meta-object.
     minecraft/InstanceProvisioner.cpp
+    minecraft/InstanceContentSync.cpp
     minecraft/ModScanner.cpp
+    # Same Q_OBJECT pattern as above: keep the downloader meta-objects in this
+    # target so the linker never pulls the library's mocs object.
+    core/DownloadAsset.cpp
+    core/DownloadQueue.cpp
     launch/LaunchTask.cpp
     launch/LaunchStep.cpp
     launch/java/JavaVersion.cpp
@@ -351,6 +385,15 @@ target_link_libraries(MinecraftLauncher PRIVATE
     launcher_auth launcher_core launcher_minecraft Qt6::Core Qt6::Network Qt6::Widgets
 )
 
+# The HMAC key that authenticates the update manifest is taken from the build
+# environment at configure time and compiled into the executable, so an
+# installed launcher can check for updates without extra setup. It never lives
+# in the repository; runtime MCSERVER_UPDATE_SIGNING_KEY still overrides it.
+if(DEFINED ENV{MCSERVER_UPDATE_SIGNING_KEY} AND NOT "$ENV{MCSERVER_UPDATE_SIGNING_KEY}" STREQUAL "")
+    target_compile_definitions(MinecraftLauncher PRIVATE
+        MCSERVER_UPDATE_SIGNING_KEY_DEFAULT="$ENV{MCSERVER_UPDATE_SIGNING_KEY}")
+endif()
+
 # ExtractNatives.cpp is compiled directly into this executable and uses Qt's
 # private QZipReader (Qt 6.6 has no public zip API). PRIVATE only: the private
 # include directories must not leak into anything else.
@@ -362,6 +405,8 @@ target_link_libraries(MinecraftLauncher PRIVATE Qt6::CorePrivate)
 # symbols break the link).
 target_sources(MinecraftLauncher PRIVATE
     core/SkinClient.cpp
+    core/ServerStatus.cpp
+    core/ServerStatus.h
 )
 
 if(WIN32)
@@ -504,6 +549,20 @@ if(WIN32)
 endif()
 add_test(NAME token_storage COMMAND test_token_storage)
 
+add_executable(test_session_manager
+    tests/test_session_manager.cpp
+    auth/SessionManager.cpp
+    auth/BackendAuthClient.cpp
+    auth/TokenStorage.cpp
+    core/HWIDExtractor.cpp
+)
+target_include_directories(test_session_manager PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_session_manager PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+if(WIN32)
+    target_link_libraries(test_session_manager PRIVATE bcrypt iphlpapi crypt32)
+endif()
+add_test(NAME session_manager COMMAND test_session_manager)
+
 add_executable(test_resolve_libraries tests/test_resolve_libraries.cpp)
 target_include_directories(test_resolve_libraries PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_resolve_libraries PRIVATE
@@ -592,6 +651,7 @@ add_executable(test_launcher_gui
     gui/ServerConfig.h
     gui/HubBackdrop.cpp
     gui/HubBackdrop.h
+    core/SystemMotion.cpp
     gui/AuthView.cpp
     gui/AuthView.h
 )
@@ -648,7 +708,11 @@ add_executable(test_launcher_window
     auth/SessionManager.cpp
     auth/TokenStorage.cpp
     core/HWIDExtractor.cpp
+    updates/UpdateChecker.cpp
+    updates/UpdateChecker.h
     game/JavaDetector.cpp
+    core/ServerStatus.cpp
+    core/ServerStatus.h
     resources/branding.qrc
 )
 target_include_directories(test_launcher_window PRIVATE

@@ -42,6 +42,12 @@ signals:
     // Emitted when a process this step started ended on its own (the player
     // quit the game). A crash or a failed start reports through failed().
     void gameStopped();
+    // Human-readable phase text for the launch button's status line.
+    // percent is 0..100 when the step can measure progress, -1 otherwise.
+    void progress(const QString &message, int percent);
+    // Emitted right after the game process exists, so the UI can wait for its
+    // window before claiming that the game is running.
+    void gameProcessStarted(qint64 pid);
 
 protected:
     LaunchTask *m_parent;

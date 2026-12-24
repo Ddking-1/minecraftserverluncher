@@ -209,3 +209,40 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   next server restart.
 - Note: since the 22:25 UTC restart `logs/latest.log` stops after startup; live
   server console output is available via `docker logs` of the server container.
+
+
+### BareLauncher 0.2.12: update-first Play gate and window-based running state (2026-12-24)
+
+- **Update-first Play:** every Play click checks the signed update manifest
+  before doing anything else. If a newer version exists the game does NOT
+  start: the installer is downloaded automatically, a single-use
+  pending-launch marker is written, and the installer takes over. The new
+  launcher consumes the marker and resumes Play automatically once the
+  session, instance and Java are ready. A failed or timed-out check (12 s)
+  fails open so an unreachable update server cannot block launching.
+- **Content sync before launch:** after the update gate, Play always runs a
+  fresh server manifest sync (mods/configs) and only starts Minecraft when it
+  finished. A failed sync aborts the launch and leaves an `ÚJRAPRÓBÁLÁS`
+  retry button. This also fixes the missing client-side mod after an update
+  published while the launcher was already open.
+- **Running state waits for the window:** after the JVM starts the launcher
+  shows `JÁTÉK INDUL…` / „A Minecraft indul…" and keeps the progress bar and
+  slow-launch hint. `JÁTÉK FUT` appears only when `GameWindowProbe` detects
+  the visible Minecraft window (Win32 `EnumWindows`, `GLFW30`/`LWJGL` class or
+  `Minecraft` title for the launched PID). Non-Windows platforms treat the
+  window as visible.
+- Version bump to 0.2.12 (`Version.h`, `barelauncher.rc`, `BareLauncher.nsi`,
+  `build-installer.ps1`); HMAC signing key embedded at configure time. New
+  tests: `playBlocksLaunchUntilUpdateCheckAnswers`,
+  `gameRunningStateWaitsForMinecraftWindow`; full ctest 44/44.
+- Installer `BareLauncher-0.2.12-setup.exe` (15440812 bytes, SHA-256
+  `de4e369a5c121dcfc8fdf453032f951059748e2499fb5f79092fee8754290fe3`)
+  deployed to LXC 141 `/opt/mc-launcher-lite/updates/`; `config.json`
+  `update.version = 0.2.12`, `update.sha256` set, backup
+  `config.json.bak-before-0.2.12`; `mc-launcher-lite` active. Verified live:
+  `/api/v1/updates/manifest` returns 0.2.12 with valid HMAC signature, the
+  downloaded installer hash/size matches, root page links 0.2.12.
+- **Manual action:** server restart is still needed to load the server-side
+  Player Locator Plus jar and drop the old datapack; existing clients must
+  relaunch/update BareLauncher to 0.2.12 (the update installs and resumes
+  Play automatically).

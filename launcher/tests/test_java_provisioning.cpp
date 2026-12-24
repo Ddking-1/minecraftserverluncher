@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Tests for the Adoptium-backed per-instance Java runtime provisioning.
+// Tests for the Azul Zulu backed per-instance Java runtime provisioning.
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
@@ -36,25 +36,15 @@ QByteArray sha256Hex(const QByteArray &data)
 QByteArray metadataWith(int major, const QString &checksum, const QString &link = QString(),
                         qint64 size = 1024)
 {
-    QJsonObject package;
-    package.insert(QStringLiteral("link"),
-                   link.isEmpty()
-                       ? QStringLiteral("https://example.invalid/jre-%1.zip").arg(major)
-                       : link);
-    package.insert(QStringLiteral("checksum"), checksum);
-    package.insert(QStringLiteral("size"), size);
-
-    QJsonObject binary;
-    binary.insert(QStringLiteral("package"), package);
-
-    QJsonObject version;
-    version.insert(QStringLiteral("major"), major);
-    version.insert(QStringLiteral("semver"), QStringLiteral("%1.0.1+12").arg(major));
-
     QJsonObject asset;
-    asset.insert(QStringLiteral("binary"), binary);
-    asset.insert(QStringLiteral("version"), version);
-    asset.insert(QStringLiteral("release_name"), QStringLiteral("jdk-%1.0.1+12").arg(major));
+    asset.insert(QStringLiteral("download_url"),
+                 link.isEmpty()
+                     ? QStringLiteral("https://example.invalid/jre-%1.zip").arg(major)
+                     : link);
+    asset.insert(QStringLiteral("sha256_hash"), checksum);
+    asset.insert(QStringLiteral("size"), size);
+    asset.insert(QStringLiteral("name"), QStringLiteral("zulu%1.0.1-ca-jre%1.0.1-win_x64.zip").arg(major));
+    asset.insert(QStringLiteral("java_version"), QJsonArray{major, 0, 1, 12});
 
     return QJsonDocument(QJsonArray{asset}).toJson(QJsonDocument::Compact);
 }
@@ -375,6 +365,7 @@ private slots:
     void isProvisionedNeedsASafeRecord();
     void probeRuntimeRejectsInvalidTargets();
     void provisionsRuntimeEndToEndAndIsIdempotent();
+    void metadataSizeDriftStillProvisions();
     void checksumMismatchPreservesExistingRuntime();
     void failedProbePreservesExistingRuntime();
     void recordWriteFailureFailsProvisioning();
@@ -383,27 +374,28 @@ private slots:
 
 void TestJavaProvisioning::metadataUrlCarriesTheRequest()
 {
-    const QString url = JavaProvisioner::metadataUrl(21, QStringLiteral("x64"),
+    const QString url = JavaProvisioner::metadataUrl(25, QStringLiteral("x64"),
                                                      QStringLiteral("jre"));
-    QVERIFY(url.contains(QStringLiteral("/21/")));
-    QVERIFY(url.contains(QStringLiteral("architecture=x64")));
-    QVERIFY(url.contains(QStringLiteral("image_type=jre")));
+    QVERIFY(url.contains(QStringLiteral("java_version=25")));
+    QVERIFY(url.contains(QStringLiteral("arch=x64")));
+    QVERIFY(url.contains(QStringLiteral("java_package_type=jre")));
     QVERIFY(url.contains(QStringLiteral("os=%1").arg(JavaProvisioner::hostOs())));
-    QVERIFY(url.startsWith(QStringLiteral("https://api.adoptium.net/")));
+    QVERIFY(url.startsWith(QStringLiteral("https://api.azul.com/")));
+    QVERIFY(url.contains(QStringLiteral("javafx_bundled=false")));
 #ifdef Q_OS_WIN
-    QVERIFY(url.contains(QStringLiteral("os=windows")));
+    QVERIFY(url.contains(QStringLiteral("os=win")));
 #elif defined(Q_OS_MACOS)
-    QVERIFY(url.contains(QStringLiteral("os=mac")));
+    QVERIFY(url.contains(QStringLiteral("os=macos")));
 #else
     QVERIFY(url.contains(QStringLiteral("os=linux")));
 #endif
 
     const QString injected = JavaProvisioner::metadataUrl(
-        21, QStringLiteral("x64&evil=1"), QStringLiteral("jre#frag"));
+        25, QStringLiteral("x64&evil=1"), QStringLiteral("jre#frag"));
     QVERIFY(!injected.contains(QStringLiteral("&evil=1")));
     QVERIFY(!injected.contains(QStringLiteral("jre#frag")));
-    QVERIFY(injected.contains(QStringLiteral("architecture=x64%26evil%3D1")));
-    QVERIFY(injected.contains(QStringLiteral("image_type=jre%23frag")));
+    QVERIFY(injected.contains(QStringLiteral("arch=x64%26evil%3D1")));
+    QVERIFY(injected.contains(QStringLiteral("java_package_type=jre%23frag")));
 }
 
 void TestJavaProvisioning::selectPackagePicksTheMatchingMajor()
@@ -420,7 +412,7 @@ void TestJavaProvisioning::selectPackagePicksTheMatchingMajor()
 
     QVERIFY(package.isValid());
     QCOMPARE(package.checksum, checksum);
-    QCOMPARE(package.semver, QStringLiteral("21.0.1+12"));
+    QCOMPARE(package.semver, QStringLiteral("21.0.1.12"));
     QCOMPARE(package.size, 1024);
     QVERIFY(package.link.endsWith(QStringLiteral("jre-21.zip")));
 }
@@ -773,6 +765,55 @@ void TestJavaProvisioning::provisionsRuntimeEndToEndAndIsIdempotent()
     provisioner.start(req);
     QCOMPARE(finishedSpy.count(), 2);
     QCOMPARE(server.requestCount, countBefore);
+}
+
+void TestJavaProvisioning::metadataSizeDriftStillProvisions()
+{
+    // Azul's metadata "size" is not byte-exact: for zulu25.38.201-ca-jre25
+    // win x64 it declared 58634200 while the CDN served 58634229 bytes (the
+    // older 25.0.3 was 31 bytes shorter than declared); the SHA-256 matched
+    // both times. The download must trust the checksum, not the declared size.
+    const QByteArray zipBytes = makeValidJreZip(QByteArrayLiteral("fake-jre-25"));
+    const QString checksum = QString::fromLatin1(sha256Hex(zipBytes));
+    const QList<qint64> declaredSizes = { zipBytes.size() + 29, zipBytes.size() - 31 };
+
+    for (const qint64 declared : declaredSizes) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString instanceRoot = dir.filePath(QStringLiteral("survival"));
+
+        LocalHttpServer server;
+        QVERIFY(server.start());
+        server.routes.insert(QByteArrayLiteral("/assets"),
+                             {QByteArrayLiteral("application/json"),
+                              metadataWith(25, checksum, QString(), declared)});
+
+        FakePackageNetworkManager nam;
+        nam.packageRoutes.insert(QStringLiteral("/jre-25.zip"), zipBytes);
+        JavaProvisioner provisioner(&nam);
+        provisioner.setProbeForTesting([](const QString &exe, JavaVersion *version) {
+            if (!QFileInfo(exe).isFile())
+                return false;
+            if (version)
+                version->major = 25;
+            return true;
+        });
+
+        QSignalSpy finishedSpy(&provisioner, &JavaProvisioner::finished);
+        QSignalSpy failedSpy(&provisioner, &JavaProvisioner::failed);
+
+        JavaProvisioner::Request req;
+        req.instanceRoot = instanceRoot;
+        req.javaMajor = 25;
+        req.metadataUrl = server.urlFor(QStringLiteral("/assets"));
+        provisioner.start(req);
+
+        QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() == 1 || failedSpy.count() == 1, 5000);
+        QVERIFY2(failedSpy.isEmpty(),
+                 failedSpy.isEmpty() ? "" : qPrintable(failedSpy.first().at(1).toString()));
+        QCOMPARE(finishedSpy.count(), 1);
+        QVERIFY(JavaProvisioner::isProvisioned(instanceRoot, 25));
+    }
 }
 
 void TestJavaProvisioning::checksumMismatchPreservesExistingRuntime()

@@ -57,6 +57,10 @@ signals:
     // The game process this task started ended on its own. A crash arrives as
     // failed() instead, so the two cases never both fire.
     void gameStopped();
+    // Forwarded phase text from the running step (percent -1 = indeterminate).
+    void progress(const QString &message, int percent);
+    // The game process started (pid is the JVM's process id).
+    void gameProcessStarted(qint64 pid);
 
 private:
     void runNextStep();

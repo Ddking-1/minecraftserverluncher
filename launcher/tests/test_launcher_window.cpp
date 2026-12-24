@@ -24,6 +24,8 @@
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QUrl>
 
@@ -62,6 +64,7 @@ private slots:
     void hubTierFollowsWidth();
     void playIsDisabledWithoutSession();
     void titleBarHasTheThreeWindowButtons();
+    void resizeBorderConvertsPhysicalHitPointsToLogical();
     void skinViewRendersAWalkingCharacter();
     void skinViewDistinguishesClickFromDrag();
     void skinViewEasesBackAfterIdle();
@@ -72,6 +75,8 @@ private slots:
     void skinViewTexturesFrontAndBackFace();
     void skinViewOuterLayerKeepsItsTexture();
     void skinViewAcceptsSinglePngDrop();
+    void skinViewDetectsSlimModel();
+    void skinViewSlimArmsSkipTransparentStrip();
     void skinEditorOpensFromTheHubAndClosesWithEscape();
     void skinEditorListsCachedSlots();
     void skinEditorFitsTheCardAroundThePreview();
@@ -85,6 +90,11 @@ private slots:
     void validAccentIsAppliedAndRejectedFallsBack();
     void settingsServerCardShowsConfigState();
     void crashReportListsWhatIsSent();
+    void playClickRequestsUpdateCheckBeforeLaunch();
+    void playBlocksLaunchUntilUpdateCheckAnswers();
+    void gameRunningStateWaitsForMinecraftWindow();
+    void deferredUpdatePromptWaitsForGameStop();
+    void railShowsServerStatusAndPlayerCount();
 
 private:
     static QString slotRoot()
@@ -400,6 +410,34 @@ void TestLauncherWindow::titleBarHasTheThreeWindowButtons()
     QVERIFY(window.isMaximized());
     maximize->click();
     QVERIFY(!window.isMaximized());
+}
+
+void TestLauncherWindow::resizeBorderConvertsPhysicalHitPointsToLogical()
+{
+    // WM_NCHITTEST arrives in physical pixels while Qt widgets are laid out in
+    // logical pixels. At 100% both are the same.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(0, 0), 1.0), QPoint(0, 0));
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(1024, 576), 1.0), QPoint(1024, 576));
+
+    // 125% display: a 1024x576 logical window is 1280x720 physical, so the 6 lp
+    // resize strip starts at physical 1272 (logical 1018) on the right and
+    // physical 713 (logical 570) at the bottom. Comparing the physical point
+    // straight against the logical size moved that edge to physical 1018 / 570,
+    // turning the right ~24% and bottom ~20% of the window into a resize border
+    // that swallowed clicks aimed at buttons there.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(1272, 500), 1.25), QPoint(1018, 400));
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(700, 713), 1.25), QPoint(560, 570));
+    const QPoint rightOfPlayButton =
+        LauncherWindow::physicalClientToLogical(QPoint(1018, 570), 1.25);
+    QVERIFY(rightOfPlayButton.x() < 1024 - 6);
+    QVERIFY(rightOfPlayButton.y() < 576 - 6);
+
+    // 150% display: 1536x864 physical for the same logical window.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(1527, 400), 1.5), QPoint(1018, 267));
+    QVERIFY(LauncherWindow::physicalClientToLogical(QPoint(1176, 400), 1.5).x() < 1024 - 6);
+
+    // A junk ratio must not divide by zero.
+    QCOMPARE(LauncherWindow::physicalClientToLogical(QPoint(12, 34), 0.0), QPoint(12, 34));
 }
 
 void TestLauncherWindow::skinViewRendersAWalkingCharacter()
@@ -727,6 +765,127 @@ void TestLauncherWindow::skinViewAcceptsSinglePngDrop()
     skin.dropEvent(&txtDrop);
     QCOMPARE(dropped.count(), 1);
     QVERIFY(!txtDrop.isAccepted());
+}
+
+void TestLauncherWindow::skinViewDetectsSlimModel()
+{
+    QVERIFY(!SkinView::detectSlimSkin(QImage()));
+
+    QImage classic(64, 64, QImage::Format_ARGB32);
+    classic.fill(QColor(120, 80, 60));
+    QVERIFY(!SkinView::detectSlimSkin(classic));
+
+    // One transparent column is not enough: a slim strip is 2 px wide.
+    QImage partial = classic;
+    for (int y = 20; y < 32; ++y)
+        partial.setPixelColor(54, y, Qt::transparent);
+    QVERIFY(!SkinView::detectSlimSkin(partial));
+
+    QImage right = classic;
+    for (int y = 20; y < 32; ++y) {
+        for (int x = 54; x < 56; ++x)
+            right.setPixelColor(x, y, Qt::transparent);
+    }
+    QVERIFY(SkinView::detectSlimSkin(right));
+
+    QImage left = classic;
+    for (int y = 52; y < 64; ++y) {
+        for (int x = 46; x < 48; ++x)
+            left.setPixelColor(x, y, Qt::transparent);
+    }
+    QVERIFY(SkinView::detectSlimSkin(left));
+
+    // Legacy 64x32 textures never have slim arms.
+    QImage legacy(64, 32, QImage::Format_ARGB32);
+    legacy.fill(QColor(120, 80, 60));
+    for (int y = 20; y < 32; ++y) {
+        for (int x = 54; x < 56; ++x)
+            legacy.setPixelColor(x, y, Qt::transparent);
+    }
+    QVERIFY(!SkinView::detectSlimSkin(legacy));
+
+    // setSkinImage drives the preview's model flag.
+    SkinView skin;
+    skin.setSkinImage(right);
+    QVERIFY(skin.isSlimModel());
+    skin.setSkinImage(classic);
+    QVERIFY(!skin.isSlimModel());
+    skin.setSkinImage(legacy);
+    QVERIFY(!skin.isSlimModel());
+}
+
+void TestLauncherWindow::skinViewSlimArmsSkipTransparentStrip()
+{
+    // Slim marker: transparent right-arm strip. The left-arm strip is painted
+    // bright green: a classic 4 px arm samples that last unwrap column in the
+    // back view, a 3 px slim arm must stop before it.
+    QImage slim(64, 64, QImage::Format_ARGB32);
+    slim.fill(Qt::transparent);
+    {
+        QPainter painter(&slim);
+        const QColor red(220, 30, 30);
+        painter.fillRect(QRect(0, 16, 16, 16), red);   // right leg
+        painter.fillRect(QRect(16, 48, 16, 16), red);  // left leg
+        painter.fillRect(QRect(16, 16, 24, 16), red);  // body
+        painter.fillRect(QRect(40, 16, 16, 16), red);  // right arm
+        painter.fillRect(QRect(32, 48, 16, 16), red);  // left arm
+        painter.fillRect(QRect(0, 0, 32, 16), red);    // head
+        painter.fillRect(QRect(46, 52, 2, 12), QColor(30, 220, 40)); // left arm strip
+    }
+    for (int y = 20; y < 32; ++y) {
+        for (int x = 54; x < 56; ++x)
+            slim.setPixelColor(x, y, Qt::transparent);
+    }
+    QVERIFY(SkinView::detectSlimSkin(slim));
+
+    QImage classic = slim;
+    for (int y = 20; y < 32; ++y) {
+        for (int x = 54; x < 56; ++x)
+            classic.setPixelColor(x, y, QColor(220, 30, 30));
+    }
+    QVERIFY(!SkinView::detectSlimSkin(classic));
+
+    struct Shot
+    {
+        QImage image;
+        int opaque = 0;
+        int green = 0;
+    };
+    auto render = [](const QImage &texture, float yaw) {
+        SkinView skin;
+        skin.setFixedSize(160, 220);
+        skin.setWalking(false);
+        skin.setSkinImage(texture);
+        skin.show();
+        Shot shot;
+        if (!QTest::qWaitForWindowExposed(&skin))
+            return shot;
+        skin.setYawDegrees(yaw);
+        shot.image = skin.grab().toImage();
+        for (int y = 0; y < shot.image.height(); ++y) {
+            for (int x = 0; x < shot.image.width(); ++x) {
+                const QColor c = shot.image.pixelColor(x, y);
+                if (c.alpha() <= 200)
+                    continue;
+                ++shot.opaque;
+                if (c.green() > 110 && c.green() > c.red() + 60 && c.green() > c.blue() + 60)
+                    ++shot.green;
+            }
+        }
+        return shot;
+    };
+
+    const Shot slimFront = render(slim, 0.0f);
+    const Shot classicFront = render(classic, 0.0f);
+    QVERIFY(!slimFront.image.isNull());
+    QVERIFY(!classicFront.image.isNull());
+    QVERIFY2(slimFront.opaque < classicFront.opaque,
+             "the slim preview must use narrower arms than classic");
+
+    const Shot slimBack = render(slim, 180.0f);
+    const Shot classicBack = render(classic, 180.0f);
+    QVERIFY(classicBack.green > 20);
+    QVERIFY2(slimBack.green < 5, "slim arms must stop before the transparent strip");
 }
 
 void TestLauncherWindow::skinEditorOpensFromTheHubAndClosesWithEscape()
@@ -1116,8 +1275,9 @@ void TestLauncherWindow::settingsServerCardShowsConfigState()
     auto *backgroundError = window.findChild<QLabel *>(QStringLiteral("backgroundErrorLabel"));
     QVERIFY(summary != nullptr && links != nullptr && backgroundError != nullptr);
 
-    // No backend configured, so the neutral state is honest about that.
-    QVERIFY(summary->text().contains(QStringLiteral("Nincs szerver konfiguráció")));
+    // The default backend is set, but its configuration has not arrived yet, so
+    // the neutral state says it is still loading.
+    QVERIFY(summary->text().contains(QStringLiteral("A szerver konfiguráció betöltése folyamatban")));
 
     window.applyLauncherConfigForTesting(twoServerPayload());
     QVERIFY(summary->text().contains(QStringLiteral("Alfa Szerver")));
@@ -1155,6 +1315,187 @@ void TestLauncherWindow::crashReportListsWhatIsSent()
     QVERIFY(disclosure->text().contains(QStringLiteral("DESKTOP-TEST")));
     QVERIFY(disclosure->text().contains(QStringLiteral("Windows 11 Pro")));
     QVERIFY(!disclosure->text().contains(QStringLiteral("indítási naplójával")));
+}
+
+void TestLauncherWindow::playClickRequestsUpdateCheckBeforeLaunch()
+{
+    LauncherWindow window;
+    QSignalSpy requested(&window, &LauncherWindow::updateCheckRequested);
+
+    // No signing key (no real update source): clicking play asks nothing.
+    window.setUpdateCheckAvailable(false);
+    window.onPlayClicked();
+    QCOMPARE(requested.count(), 0);
+
+    // With a source configured every play click re-checks before launching,
+    // even when the launch itself cannot start (here: no session).
+    window.setUpdateCheckAvailable(true);
+    window.onPlayClicked();
+    QCOMPARE(requested.count(), 1);
+}
+
+void TestLauncherWindow::playBlocksLaunchUntilUpdateCheckAnswers()
+{
+    LauncherWindow window;
+    window.setUpdateCheckAvailable(true);
+    QSignalSpy requested(&window, &LauncherWindow::updateCheckRequested);
+    auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
+    auto *status = window.findChild<QLabel *>(QStringLiteral("launchStatusLabel"));
+    QVERIFY(play != nullptr && status != nullptr);
+
+    window.onPlayClicked();
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(play->text(), QStringLiteral("Ellenőrzés…"));
+    QCOMPARE(status->text(), QStringLiteral("Frissítés ellenőrzése…"));
+
+    // A failed check fails open and continues the launch path (here it stops at
+    // the missing session instead of launching).
+    window.showUpdateCheckFailed(QStringLiteral("offline"));
+    QCOMPARE(requested.count(), 1);
+    QVERIFY(status->text().contains(QStringLiteral("Nincs bejelentkezve")));
+
+    // A newer version takes over: the game does not start, the installer is
+    // requested with the pending-launch marker, and no question dialog appears.
+    QStringList asked;
+    window.setUpdatePromptAskerForTesting([&asked](const QString &version) {
+        asked.append(version);
+        return false;
+    });
+    QStringList downloads;
+    window.setUpdateDownloadHandlerForTesting(
+        [&downloads](const QString &version, bool pendingLaunch) {
+            downloads.append(version + (pendingLaunch ? QStringLiteral(":play")
+                                                      : QStringLiteral(":manual")));
+        });
+    window.onPlayClicked();
+    QCOMPARE(requested.count(), 2);
+    const QString sha(64, QLatin1Char('a'));
+    window.showUpdateAvailable(QStringLiteral("99.0.0"),
+                               QStringLiteral("https://example.com/setup.exe"), sha);
+    QCOMPARE(downloads, QStringList{QStringLiteral("99.0.0:play")});
+    QVERIFY(asked.isEmpty());
+    QVERIFY(!status->text().contains(QStringLiteral("Nincs bejelentkezve")));
+}
+
+void TestLauncherWindow::gameRunningStateWaitsForMinecraftWindow()
+{
+    LauncherWindow window;
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    bool visible = false;
+    qint64 probedPid = 0;
+    window.setGameWindowProbeForTesting([&visible, &probedPid](qint64 pid) {
+        probedPid = pid;
+        return visible;
+    });
+    auto *play = window.findChild<QPushButton *>(QStringLiteral("playButton"));
+    auto *bar = window.findChild<QProgressBar *>(QStringLiteral("playProgress"));
+    auto *status = window.findChild<QLabel *>(QStringLiteral("launchStatusLabel"));
+    QVERIFY(play != nullptr && bar != nullptr && status != nullptr);
+
+    window.enterGameWindowWaitForTesting(4242);
+    QCoreApplication::processEvents();
+    QCOMPARE(play->text(), QStringLiteral("JÁTÉK INDUL…"));
+    QCOMPARE(status->text(), QStringLiteral("A Minecraft indul…"));
+    QCOMPARE(play->property("launchState").toString(), QStringLiteral("idle"));
+    QVERIFY(!bar->isHidden());
+    QCOMPARE(probedPid, qint64(4242));
+
+    // Only when the Minecraft window is actually visible does it say running.
+    visible = true;
+    QTRY_COMPARE_WITH_TIMEOUT(play->text(), QStringLiteral("JÁTÉK FUT"), 3000);
+    QCOMPARE(status->text(), QStringLiteral("A játék fut. Bezárhatod a launchert."));
+    QCOMPARE(play->property("launchState").toString(), QStringLiteral("running"));
+    QVERIFY(bar->isHidden());
+}
+
+void TestLauncherWindow::deferredUpdatePromptWaitsForGameStop()
+{
+    LauncherWindow window;
+    QStringList asked;
+    window.setUpdatePromptAskerForTesting([&asked](const QString &version) {
+        asked.append(version);
+        return false;
+    });
+
+    const QString url = QStringLiteral("https://example.com/setup.exe");
+    const QString sha(64, QLatin1Char('a'));
+
+    // The game is running: a newly found update must not pop a dialog over it.
+    window.setLaunchStateForTesting(false, true);
+    window.showUpdateAvailable(QStringLiteral("99.0.0"), url, sha);
+    QVERIFY(asked.isEmpty());
+
+    // Leaving the game offers the deferred update exactly once.
+    window.setLaunchStateForTesting(false);
+    QCOMPARE(asked, QStringList{QStringLiteral("99.0.0")});
+    window.showUpdateAvailable(QStringLiteral("99.0.0"), url, sha);
+    QCOMPARE(asked.size(), 1);
+
+    // While the launch is still being prepared the prompt waits as well.
+    window.setLaunchStateForTesting(true);
+    window.showUpdateAvailable(QStringLiteral("99.1.0"), url, sha);
+    QCOMPARE(asked.size(), 1);
+    window.setLaunchStateForTesting(false, false, QStringLiteral("boom"));
+    QCOMPARE(asked.size(), 2);
+    QCOMPARE(asked.last(), QStringLiteral("99.1.0"));
+}
+
+void TestLauncherWindow::railShowsServerStatusAndPlayerCount()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray json =
+        R"({"version":{"name":"1.20.1","protocol":763},"players":{"max":20,"online":3},)"
+        R"("description":{"text":"A Minecraft Server"}})";
+    connect(&server, &QTcpServer::newConnection, &server, [&server, json]() {
+        while (QTcpSocket *socket = server.nextPendingConnection()) {
+            connect(socket, &QTcpSocket::readyRead, &server, [socket, json]() {
+                socket->readAll();
+                if (socket->property("answered").toBool())
+                    return;
+                socket->setProperty("answered", true);
+                const auto varint = [](QByteArray &out, quint32 value) {
+                    while ((value & ~0x7Fu) != 0) {
+                        out.append(static_cast<char>((value & 0x7Fu) | 0x80u));
+                        value >>= 7;
+                    }
+                    out.append(static_cast<char>(value));
+                };
+                QByteArray body;
+                varint(body, 0);
+                varint(body, static_cast<quint32>(json.size()));
+                body.append(json);
+                QByteArray frame;
+                varint(frame, static_cast<quint32>(body.size()));
+                frame.append(body);
+                socket->write(frame);
+                socket->flush();
+            });
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        }
+    });
+
+    LauncherWindow window;
+    window.resize(1024, 576);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *status = window.findChild<QLabel *>(QStringLiteral("railStatusLabel"));
+    QVERIFY(status != nullptr);
+    QCOMPARE(status->text(), QStringLiteral("Nem érhető el"));
+
+    const QString address = QStringLiteral("127.0.0.1:%1").arg(server.serverPort());
+    window.setServerStatusAddressForTesting(address);
+    QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("Online · 3/20 játékos"), 5000);
+    QCOMPARE(status->property("state").toString(), QStringLiteral("online"));
+
+    // Server goes down: the next query reads Offline.
+    server.close();
+    window.setServerStatusAddressForTesting(address);
+    QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("Offline"), 5000);
+    QCOMPARE(status->property("state").toString(), QStringLiteral("offline"));
 }
 
 QTEST_MAIN(TestLauncherWindow)

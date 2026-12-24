@@ -599,6 +599,17 @@ QLabel#railCardBody {
     font-size: 12px;
     color: %4;
 }
+QLabel#railStatusLabel {
+    font-size: 12px;
+    font-weight: 600;
+    color: %4;
+}
+QLabel#railStatusLabel[state="online"] {
+    color: %9;
+}
+QLabel#railStatusLabel[state="offline"] {
+    color: %5;
+}
 QPushButton#newsButton {
     background: transparent;
     border: none;

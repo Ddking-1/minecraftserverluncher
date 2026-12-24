@@ -31,6 +31,13 @@ public:
     void setSkinImage(const QImage &image);
     [[nodiscard]] bool hasSkinImage() const;
 
+    // Slim (Alex) skins have 3 px arms: the last column of both arm unwraps
+    // (x 54-55 rows 20-31, x 46-47 rows 52-63) is left transparent. Detecting
+    // it from the texture keeps the preview in sync with the model the backend
+    // reports in the textures metadata.
+    [[nodiscard]] static bool detectSlimSkin(const QImage &image);
+    [[nodiscard]] bool isSlimModel() const;
+
     void setYawDegrees(float degrees);
     [[nodiscard]] float yawDegrees() const;
 
@@ -157,6 +164,7 @@ private:
     QImage m_skin;
     bool m_hasSkin = false;
     bool m_legacySkin = false;
+    bool m_slimSkin = false;
     QTimer *m_timer = nullptr;
     float m_yaw = 0.0f;
     float m_pitch = 0.0f;
