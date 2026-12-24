@@ -176,6 +176,26 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   `blossom-tpa 2.2.1+1.20` and `blossom-lib 2.5.4+1.20`, mods count 59,
   `server.properties` view-distance=6, simulation-distance=4.
 
+- Player Locator Plus 2.2.0 (`player-locator-plus-2.2.0.jar`, GPL-3.0-or-later,
+  client+server mod, counter-based locator bar on the XP bar) chosen to replace
+  the actionbar locator. Modrinth SHA-512 verified
+  (`50593e66...c7159f744`), SHA-256 `109c72eb7f63b154e767b65fb2adde03d14fc6ef08fb7044462e2e23e47fa76c`,
+  4428772 bytes. Deployed 2026-12-24:
+  server `$V/mods/player-locator-plus-2.2.0.jar` (mods count 60) and launcher
+  modpack `/opt/mc-launcher-lite/instance/mods/player-locator-plus-2.2.0.jar`
+  on LXC 141 (79 mods; cloth-config 11.1.165 and fabric-api 0.92.13 already
+  present both sides). Launcher instance manifest
+  `/api/v1/launcher/servers/koppany/instance` is now revision
+  `1429a2aea3df3bc2`, lists the mod with the matching SHA-256 and the
+  `/files/koppany/mods/...` download hash/size match. Client load checked in
+  the `locator-test` instance: `player-locator-plus` appears in the Fabric mod
+  list and the client joins the server without errors. The old
+  `world/datapacks/player-locator` datapack was moved to
+  `backup/player-locator-20261224` (server still has it in memory until the
+  next restart). The server-side mod activates on the next server restart
+  (no restart performed); live locator-bar verification with multiple players
+  is pending that restart.
+
 ### Open points
 
 - Re-test with a player: check `Can't keep up` / boat warnings with DH=4 + C2ME=5.
@@ -184,6 +204,8 @@ Live paths: `$V=/var/lib/pterodactyl/volumes/6af01242-c17e-4dec-8d1e-381d03c1ec4
   are active since the 22:25 UTC restart (mods count 59).
 - In-game confirmation pending for snowball damage/knockback (survival mode) and
   held-light warmth. The actionbar locator was confirmed live with 2 players
-  (`ddking` + temporary `LocatorTest` account); 3-player layout not yet seen.
+  (`ddking` + temporary `LocatorTest` account) before it was replaced by Player
+  Locator Plus; the new locator bar still needs a multi-player check after the
+  next server restart.
 - Note: since the 22:25 UTC restart `logs/latest.log` stops after startup; live
   server console output is available via `docker logs` of the server container.
