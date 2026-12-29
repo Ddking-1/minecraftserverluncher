@@ -1,3 +1,11 @@
+## 2026-12-29 - Modpack: JEI + MezzConfig, unlock-all-recipes datapack
+
+- Copied the 2 new `full01` mods to the served instance on LXC 141; live
+  manifest revision `7584ae91bda0cb13` (198 files, 81 mods) lists both.
+- Uploaded `unlock_all_recipes_1.0.0.zip` (Modrinth `BN4Hk9fL`) to the MC
+  server `world/datapacks/`; needs `/reload` or restart to activate (pending
+  user confirmation, players online). `weatherglass` local-only.
+
 ## 2026-12-29 - Join-ticket TTL 15 min + slim web skin viewer (diag/server-lag-20261223)
 
 - Ticket TTL 120 s -> 900 s (launcher asks before launch; manifest sync could

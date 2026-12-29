@@ -1,3 +1,21 @@
+## 2026-12-29 - Modpack: JEI + MezzConfig, unlock-all-recipes datapack
+
+- `full01` new mods (2026-12-29 23:04): `jei-1.20.1-fabric-15.75.0.244.jar`
+  (depends on `mezz_config`) + `mezz_config-1.20.1-fabric-0.7.6.jar`. Copied to
+  `/opt/mc-launcher-lite/instance/mods/` (mclauncher:mclauncher 644, sha256
+  verified); live manifest revision `7584ae91bda0cb13` (198 files, 81 mods)
+  includes both. No backend restart needed (manifest is computed per request).
+- Datapack: Modrinth `alexs-unlock-all-recipes` (`BN4Hk9fL`), version
+  `1.0.0+1.14` (1.14-1.20.1 datapack, `pack_format` 15): `recipe give @a *`
+  every 200 ticks, covers modded recipes and new players. Installed on the MC
+  server as `world/datapacks/unlock_all_recipes_1.0.0.zip` (pterodactyl 644,
+  SHA-1 verified). Not activated yet - requires `/reload` or server restart
+  (Wings `/commands` is unusable), pending confirmation because players are
+  online. WASD Unlock All Recipes was rejected (extra library dependency,
+  vanilla-only recipe list).
+- Note: `weatherglass-0.6.2-1.20.1-fabric.jar` is in local `full01` but not in
+  the served instance (not added).
+
 ## 2026-12-29 - Join-ticket TTL 15 min + slim web skin viewer (diag/server-lag-20261223)
 
 - Live diagnosis: join tickets expired after 2 min while the launcher was

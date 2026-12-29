@@ -1,3 +1,15 @@
+**Update 2026-12-29 (2) (`diag/server-lag-20261223`):** modpack update: the two
+new `full01` mods (`jei-1.20.1-fabric-15.75.0.244.jar` sha256 `ce250df2...abf715`,
+`mezz_config-1.20.1-fabric-0.7.6.jar` sha256 `f6c84b0b...7bd8b`, JEI depends on
+it) were copied to LXC 141 `/opt/mc-launcher-lite/instance/mods/`; the live
+manifest (public GET `/api/v1/launcher/servers/koppany/instance`) now reports
+revision `7584ae91bda0cb13`, 198 files, 81 mods and lists both jars. Datapack
+`Unlock All Recipes` (Modrinth `BN4Hk9fL`, 1.14-1.20.1) uploaded to the MC
+server `world/datapacks/unlock_all_recipes_1.0.0.zip` (`recipe give @a *`
+every 200 ticks); activation needs `/reload` or a server restart - NOT yet
+activated (players were online). Local `full01` also has
+`weatherglass-0.6.2-1.20.1-fabric.jar` which is not in the served instance.
+
 **Update 2026-12-29 (1) (`diag/server-lag-20261223`):** join-ticket TTL raised
 120 s -> 900 s (`lite-server/gate.go`, test `expires_in: 900`) and the
 lite-server linux/amd64 binary (11 052 664 bytes, SHA-256

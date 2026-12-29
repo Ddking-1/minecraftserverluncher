@@ -1,3 +1,23 @@
+### Modpack: JEI + MezzConfig in the served instance, unlock-all-recipes datapack (2026-12-29)
+
+- Added the two new `full01` mods to the served instance on LXC 141
+  (`/opt/mc-launcher-lite/instance/mods/`, owner `mclauncher:mclauncher` 644):
+  `jei-1.20.1-fabric-15.75.0.244.jar` (6 669 563 bytes, SHA-256
+  `ce250df22d48d5c1229307e7f5fbe42b7bb7a2530e74622c299b8d85cbabf715`, depends on
+  `mezz_config`) and `mezz_config-1.20.1-fabric-0.7.6.jar` (389 181 bytes,
+  SHA-256 `f6c84b0b9bc98cb27be1a0d64f6ecd84b5d4cf991340c6368cb60c502162bd8b`).
+  The manifest is recomputed from disk per request; revision is now
+  `7584ae91bda0cb13` (198 files, 81 mods) and lists both jars, so launchers
+  pick them up on their next start. `weatherglass-0.6.2-1.20.1-fabric.jar`
+  exists only in the local `full01` profile, not in the served instance.
+- Unlock-all-recipes datapack (`Unlock All Recipes by Alex Godly`, Modrinth
+  project `BN4Hk9fL`, version `1.0.0+1.14`, 1.14-1.20.1, `pack_format` 15,
+  5361 bytes, SHA-1 `9b956c1ea2f5bff33c1e4d66c9db6dff2d99b6f1`): installed as
+  `world/datapacks/unlock_all_recipes_1.0.0.zip` on the Minecraft server
+  (owner `pterodactyl:pterodactyl` 644). It runs `recipe give @a *` every 200
+  ticks, so it unlocks modded recipes too and picks up new players/recipes.
+  Takes effect on the next `/reload` or server restart (not yet activated).
+
 ### Join-ticket TTL 15 minutes + slim web skin viewer fix (2026-12-29)
 
 - `lite-server`: join-ticket TTL raised from 120 s to 900 s (15 min)
