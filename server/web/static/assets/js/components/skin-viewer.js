@@ -36,6 +36,18 @@ const LIMB_RECTS = {
   bottom: [8, 0, 4, 4],
 };
 
+// A slim (3 px wide) arm unwrap packs the same depth-4 sides tighter: the
+// front/back are 3 px wide, so the left and back faces shift one pixel left
+// and the last two columns of the 16 px region stay unused.
+const SLIM_LIMB_RECTS = {
+  front: [4, 4, 3, 12],
+  back: [11, 4, 3, 12],
+  right: [0, 4, 4, 12],
+  left: [7, 4, 4, 12],
+  top: [4, 0, 3, 4],
+  bottom: [7, 0, 3, 4],
+};
+
 /**
  * Origin = top-left of the part inside the 64x64 texture.
  * overlay = origin of the second (hat/jacket) layer.
@@ -84,6 +96,27 @@ function faceGeometry(w, h, d) {
     { name: 'top', n: [0, -1, 0], p: [-hw, -hh, -hd], u: [w, 0, 0], v: [0, 0, d] },
     { name: 'bottom', n: [0, 1, 0], p: [-hw, hh, hd], u: [w, 0, 0], v: [0, 0, -d] },
   ];
+}
+
+/**
+ * Same rule as the backend and the launcher: a 64x64 texture is slim when a
+ * 2x12 arm strip is fully transparent (cols 54-55 rows 20-31 on the right arm,
+ * or cols 46-47 rows 52-63 on the left arm). Classic skins paint those pixels.
+ */
+function detectSlimSkin(context) {
+  const stripTransparent = (x0, y0) => {
+    const data = context.getImageData(x0, y0, 2, 12).data;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] !== 0) return false;
+    }
+    return true;
+  };
+  try {
+    return stripTransparent(54, 20) || stripTransparent(46, 52);
+  } catch (error) {
+    // A cross-origin skin taints the canvas; fall back to the classic model.
+    return false;
+  }
 }
 
 function copyMirrored(source, sx, sy, sw, sh, dest, dx, dy) {
@@ -184,7 +217,13 @@ export class SkinViewer {
 
     this.texture = texture;
     this.skinUrl = url;
-    this.model = image.naturalHeight === 64 ? '64×64 · 1.8' : '64×32 · Legacy';
+    this.slim = image.naturalHeight === 64 && detectSlimSkin(context);
+    this.model =
+      image.naturalHeight !== 64
+        ? '64×32 · Legacy'
+        : this.slim
+          ? '64×64 Slim · 1.8'
+          : '64×64 · 1.8';
     this.render();
     return { width: image.naturalWidth, height: image.naturalHeight, model: this.model };
   }
@@ -323,20 +362,28 @@ export class SkinViewer {
 
     const faces = [];
     for (const part of PARTS) {
+      // Slim arms are 3 px wide, sit flush against the body and use the
+      // tighter slim unwrap. The hat/jacket/legs are unaffected.
+      const slimArm =
+        this.slim && (part.id === 'rightArm' || part.id === 'leftArm');
+      const partW = slimArm ? 3 : part.w;
+      const partX = slimArm ? (part.id === 'rightArm' ? -5.5 : 5.5) : part.x;
+      const partRects = slimArm ? SLIM_LIMB_RECTS : part.rects;
       const layers = [{ inflate: 0, overlay: false, origin: part.origin }];
       if (this.showOverlay) layers.push({ inflate: 0.55, overlay: true, origin: part.overlay });
 
       for (const layer of layers) {
-        const { w, h, d } = part;
+        const { h, d } = part;
+        const w = partW;
         const iw = w + layer.inflate;
         const ih = h + layer.inflate;
         const id = d + layer.inflate;
 
         for (const face of faceGeometry(iw, ih, id)) {
-          const rect = part.rects[face.name];
+          const rect = partRects[face.name];
           if (!rect) continue;
           const topLeft = {
-            x: part.x + face.p[0],
+            x: partX + face.p[0],
             y: part.y + face.p[1],
             z: part.z + face.p[2],
           };

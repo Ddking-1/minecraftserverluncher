@@ -1,6 +1,57 @@
+## 2026-12-29 - Join-ticket TTL 15 min + slim web skin viewer (diag/server-lag-20261223)
+
+- Live diagnosis: join tickets expired after 2 min while the launcher was
+  still syncing the manifest (issued 20:47:14, gate query 20:49:28 -> `client
+  did not answer the ticket query`). `joinTicketTTL` is now 15 min (`expires_in:
+  900`), `gate_test.go` updated; `go test -count=1 ./...` green.
+- New lite-server binary deployed to LXC 141 (11 052 664 bytes, SHA-256
+  `ccf7eddd2018cbbd6a89490982471a07590cd09728f454917629a926a575c1ee`), service
+  active, `/healthz` ok; previous binary backed up at `/tmp/lite-server.prev`.
+- Skin diagnosis: served PNG has intact overlay pixels; launcher `SkinView`
+  renders the live slim skin correctly (overlay diff 21384 px, 4 yaw views
+  checked). Web `skin-viewer.js` lacked slim detection and used classic limb
+  UVs -> fixed with `detectSlimSkin`, 3 px slim arms, `SLIM_LIMB_RECTS`
+  (node --check, `go test ./web/` green). Web viewer is not live.
+- No Minecraft server restart needed (gate mod asks the backend on every join).
+
+## 2026-12-24 - BareLauncher 0.2.12: update-first Play + window wait (diag/server-lag-20261223)
+
+- Play gates on the signed update check; newer version auto-downloads and
+  installs the installer, pending-launch marker resumes Play after relaunch;
+  12 s timeout fails open. Pre-launch content sync mandatory, failure aborts.
+- `JÁTÉK INDUL…` until the Minecraft window is visible (`GameWindowProbe`,
+  Win32 EnumWindows), then `JÁTÉK FUT`.
+- Version 0.2.12 built with embedded HMAC key; installer SHA-256
+  de4e369a...0fe3 deployed to LXC 141 and live-verified (manifest, signature,
+  download, root link). ctest 44/44. Manual: server restart for PLP, clients
+  relaunch BareLauncher.
+
 ## 2026-12-23 — Offline reliability review
 
 [Resume from the ticket index](reliability-0211/START.md). Confirm build provenance before any repair. No deployment.
+
+## 2026-12-23 - Procedural backdrop Go port (s01) (docs/reliability-handoff-0211)
+
+`launcher/backdrop-runtime/` (module `backdropruntime`, `go run ./cmd/backdrop`
+from that folder). s01 (Havas állomás) portolva Go-ba: base + 18 réteg, seedelt
+idővonal (T 180-195 s), `Backdrop` loop-rollover új seeddel, nearest skálázás
+cover/stretch, still PNG CLI és MJPEG élő előnézet (`-serve`).
+Kész: `go build/vet/test` zöld, sweep a teljes loopra, benchmark ~0.12 ms/frame,
+light+dark still egyezik a Python reference-szel, `/stream.mjpg` smoke OK.
+Adaptív layout: a logikai vászon az ablak méretarányát veszi fel (`LayoutFor`,
+480x270-es mag középen, a jelenet körülötte bővül); `Backdrop.Resize` azonos
+seeddel és playhead-del épít újjá, a ciklus nem indul újra; `/frames`
+`[len][w][h][RGBA]` formátum, `/api/size` élő átméretezés, az előnézet canvas-a
+kitölt (nincs crop/stretch/repeat). Kész: layout/resize/adaptive sweep tesztek,
+5 arány still-ellenőrzés, 30 fps stream smoke, JS syntax check.
+Dinamika: ciklusonkénti változatok (stop+story ~45%, csak gyorsvonat ~20%,
+csendes ~35%; max 1 vonat/ciklus) és apró random (hó 120-180, felhő 3-6, raj- és
+hullócsillag-változás); előnézet véletlen seeddel indul. Az előtér-fenyők
+külön felső rétegben (`foreground`), a vonat/figurák mögöttük haladnak el.
+A kerítésen ülő madarak az emberek mögött (a house után, master előtt); a
+hógolyócsata olvasható (körvonalas hógolyó nyomvonallal, látható találat-puff,
+vállból növő dobókar).
+Következő: s02-s10 port, cgo DLL + Qt `HubBackdrop` bekötés. Nincs commit/push.
 
 ## 2026-12-23 - BareLauncher 0.2.11: restore SzetfagyunkSMP header in hub top-left (feat/launcher-brand-logo)
 
@@ -182,6 +233,616 @@ user's approval of the previews before any update is cut.
   dark theme), `artifacts/preview-dark-1280.png` and
   `artifacts/preview-light-1280.png` (offscreen/local harness, test-mode
   profile; not committed). No user settings or installed files were modified.
+
+## 2026-12-22 - bug hunt P1-1..P1-4 fixed (auth hardening, session lifecycle, canonical username, news + crash-report endpoints)
+
+Status: all four deployed live on LXC 141 (`mc-launcher-lite`, backend
+`https://szetfagyunksmp.hopto.org`), each verified with a live full-cycle
+PASS (launcher start -> logout -> login -> play -> join -> server restart
+-> game closes). Launcher-side changes are in the source tree (not
+committed; working branch `test/join-ticket-transport-e2e`).
+
+- P1-1 auth: `handleLogin` no longer runs PBKDF2 under the global `a.mu`
+  (the hash is computed before taking the lock, with a dummy KDF on
+  unknown users so timing does not reveal whether an account exists).
+  Login is throttled per account+IP: 8 attempts / 15 min -> 429 with
+  `Retry-After`; register 30/hour/IP. Tests in `login_test.go`; live:
+  8 x 401 then 429.
+- P1-2 session lifecycle: launcher `SessionManager::withValidAccessToken`
+  refreshes an expiring access token (5 min skew) with single-flight
+  dedup (`m_refreshInFlight` / `m_refreshWaiters`) and an epoch guard so
+  a refresh that lands after logout or a new login never resurrects the
+  old session (the shared client's bearer token is restored to what the
+  current session actually is). `fetchProfile`, `startLaunch` (presence +
+  join ticket) and the crash-report send all use it. Backend: rotated-out
+  refresh tokens are parked in a 60 s idempotent-retry grace
+  (`state.RefreshGrace`, json `refresh_grace`) that replays the same
+  replacement pair; a replay after the grace or for a deleted user is 401
+  (token removed). `POST /api/v1/auth/logout` with the access token as
+  Bearer revokes access token + refresh token + grace entry + join
+  tickets; `logout-all` does the same for all sessions + grace + join
+  tickets. Launcher `BackendAuthClient::logout(refreshToken, accessToken,
+  cb)` sends the Bearer header. Tests: `session_test.go` (4),
+  `tests/test_session_manager.cpp` (6 cases); live `p2_api_check.py`
+  13/13.
+- P1-3 canonical username: login and register responses now carry
+  `"username"` (the spelling as stored); the launcher's
+  `AuthResult.username` is used by `SessionManager` (session name, token
+  file key, refresh/restore) and `LauncherWindow` (saved
+  `settings.username`), so the typed casing never becomes `--username`
+  and the offline UUID always matches the account. Tests:
+  `TestLoginAndRegisterReturnCanonicalUsername`,
+  `loginUsesCanonicalUsernameFromResponse`; live: typed `p1test3bd9wc`
+  -> response `P1Test3BD9Wc`, token file `P1Test3BD9Wc.json`, join in the
+  server log with the canonical name.
+- P1-4 content endpoints (`lite-server/content.go`): `GET /api/v1/news`
+  (public, `Cache-Control: no-store`) serves `data_dir/news.json`, a bare
+  array or `{"items":[...]}` of `{title, body, published_at}` (ISO 8601),
+  capped at 40 items; a missing file is 200 `{"items":[]}`, invalid JSON
+  is 500. `POST /api/v1/crash-reports` (Bearer) has its own 1 MiB body
+  limit (413 over), clips `message` to 4000 runes and `logs` to 512 KiB,
+  `machine`/`os` to 200 runes, rejects an empty report (400), stores
+  `data_dir/crash-reports/<20060102T150405Z>-<16 hex>.json` (dir 0700,
+  file 0600: id, canonical username, created_at, message, logs, machine,
+  os) and returns 201 `{"status":"ok","id":...}`. Only metadata (id, user,
+  byte sizes) is logged, never the report text. Tests: `content_test.go`
+  (5). Live: `data_dir/news.json` with 2 items served, crash 401 without
+  auth / 201 with auth; the launcher news overlay showed both items and
+  the crash dialog sent a report that landed in `data_dir/crash-reports/`
+  as `P1Test3BD9Wc` (the temp harness driver opens the news reader, opens
+  the crash dialog from the settings overlay and sends a test message
+  before Play).
+- Builds: P1-4 backend sha256
+  `3f0bcd9da71ee9f4ba58807966d3f3ceaefce42018e009740f8aeb4cd61be77a`
+  (11052960 bytes); backups `lite-server.bak-before-p1/p2/p3/p4` in
+  `/opt/mc-launcher-lite/`; live news file
+  `/opt/mc-launcher-lite/data/news.json` (mclauncher:mclauncher 644).
+- Not done here: commit (not requested); `%TEMP%\opencode` still holds
+  test leftovers (`p1test.json`, API check scripts) to clean up later.
+
+## 2026-12-22 - snowfix datapack replaced by server-side Fabric mod (live 1.0.3)
+
+Status: deployed live. `snowfix-1.0.3.jar` 9383 bytes, SHA-256
+`215bf3924ca7c7e82320e1fb884c3254bc50fd4ceddeff22dc20e200f2acc83d`
+(`$V/mods/`, `pterodactyl:pterodactyl` 644). The old `snowfix` datapack is
+gone from `$V/world/datapacks` (only `freecode-fixes` and `storm-datapack`
+remain; both untouched). Small Fabric 1.20.1 server-side mod; no Velocity
+dependency, the server stays `online-mode=false` on its existing port
+(10203 -> 192.168.1.5:5009).
+
+- Behavior: overworld `CHUNK_LOAD` enqueues the chunk; every 40 ticks every
+  loaded chunk within `Math.max(8, viewDistance)` of an overworld player is
+  queued; time-sliced scan (4 ms/tick, queue limit 8192) converts
+  `powder_snow` to `snow_block` (`NOTIFY_ALL`) when the block above is air or
+  a snow layer (`minecraft:snow`, `snowrealmagic:snow`), or when any of the
+  four horizontal neighbours is air; `structure_void` on the bottom layer
+  (`world.getBottomY()`, -64 in the overworld) becomes `bedrock`; one-time
+  spawn sweep after 100 ticks; old scoreboard objectives and marker entities
+  are removed; INFO report every 6000 ticks. Optional debug logs are guarded
+  by `-Dsnowfix.debug=true`; the shipped jar has no diagnostic code.
+- Root cause of "1 loaded chunk per sweep": ddking's live playerdata had
+  `Health = 0.0` (dead, on the death screen) when joining. A dead player gets
+  no vanilla PLAYER chunk tickets: only the player's own chunk had a level-33
+  teleport ticket and its neighbours level 34/35 (INACCESSIBLE), and the
+  client on the death screen sends no movement. Local reproduction with
+  Tester `Health=0.0` matched (`viewDistance=6`, `simulationDistance=6`,
+  `loadedChunks=495`, `alive=false`, own chunk `[155,160]` level 33 FULL,
+  neighbours 34, distance-2 35 INACCESSIBLE); with alive Tester and the same
+  settings the sweep queued 289 chunks (17x17, radius 8). Ruled out:
+  spectator/gamemode, view/simulation distance, c2me, lithium, starlight,
+  modernfix, DistantHorizons, ferritecore, resourcefulconfig,
+  structure_layout_optimizer, launcher-join-gate, ServerCore dynamic
+  settings. Resolved live when the user logged in and respawned ddking
+  (10:51:22 UTC).
+- Version history: 1.0.0 deployed 03:25 UTC (22 bottom-layer repairs), 1.0.1
+  at 03:56 UTC (`dea4ffa6151b94b5df854a59f3f74a67a9346632e48e3a17afbc27c0b497d341`,
+  13 repairs), 1.0.2 at 04:16 UTC
+  (`87af1a888babd2cebbc88132f0f1a0b4a8f9274c158e420f786324037cf87c18`,
+  2 CHUNK_LOAD repairs, dead-player 1-chunk sweeps), 1.0.3 deployed 05:14:02
+  UTC. The shipped 1.0.3 class is byte-identical to 1.0.2; only
+  `fabric.mod.json` differs (version). Backups of the removed datapack:
+  `/var/backups/snowfix-20261222/`.
+- Local test (final clean 1.0.3, alive Tester): sweep `289 loaded chunks
+  queued` (radius 8, viewDistance 6) every 2 s, no snowfix WARN/ERROR; a
+  direct reproduction with 256 `structure_void` placed in loaded chunk
+  `[155,160]` logged `repaired 256 bottom-layer structure_void blocks in
+  chunk [155, 160]` in one scan. Local server stopped cleanly.
+- Live verification 10:51-10:54 UTC: ddking joined at `(135.65, 71, 206)`;
+  `[10:51:24] snowfix: sweep around [8, 12] radius 10: 441 loaded chunks
+  queued (online in overworld: 1)`; `[10:54:13] snowfix: converted 5388 powder
+  snow blocks and repaired 582 bottom-layer blocks since last report (totals:
+  5388 converted, 582 repaired; sweeps: 10200, loaded queued: 37485, scanned:
+  38164, missing: 626)`. 37485 = 85 x 441; the 626 missing are transient
+  login/CHUNK_LOAD enqueues. The next report at 10:59:12 UTC showed 0 new
+  conversions/repairs (totals unchanged; loaded queued 103635 = 235 x 441,
+  scanned 104276); ddking left at 11:03:55 UTC. No snowfix WARN/ERROR after
+  the restart.
+- Region-file check: pre-respawn copies of `r.0.0.mca` and `r.-1.0.mca` had
+  313 chunks with bottom-layer `structure_void` in the swept area x -2..18,
+  z 2..22 (4992 blocks: 309 chunks x 16, 4 chunks x 12; the old ledger is a
+  16-block row along local z=0). Post-respawn copies (saved 10:54:12 UTC) had
+  0 damaged chunks / 0 blocks in the same area. The mod's per-chunk log says
+  `repaired 1` even though the old region snapshot stores 16 markers per
+  chunk; the exact reason for that in-memory/log count difference is not
+  established, but the region before/after check and the live report agree
+  that the swept area is clean. Outside the swept area the old ledger remains
+  until those chunks load (post-respawn copy: 195 chunks/3104 blocks in
+  `r.0.0`, 14 chunks/224 blocks in `r.-1.0`), and the mod repairs them when
+  loaded/swept.
+- Docs: `docs/CHANGELOG.md`, `docs/ALLAPOT_ES_DEPLOY.md`. Nothing committed.
+
+## 2026-12-22 - intermittent client login-query timeout fixed (client-skin-mod read re-arm)
+
+Status: deployed live. `launcher-skin-0.1.0.jar` 12837 bytes, SHA-256
+`7ec9eb9724cff950cc8d4a0d9ad24718244dcc1dd3a9461d430262a7761eee2a`
+(`/opt/mc-launcher-lite/instance/mods/`, manifest 195 files, revision
+`5bfbd6c568aef530`). No launcher/server/backend code change.
+
+- Root cause (vanilla 1.20.1 + Netty 4.1.82 race, not gate logic):
+  `ConnectScreen$1.run` unblocks from `connect().syncUninterruptibly()` as soon
+  as Netty fulfils the connect promise, and `fulfillConnectPromise` does that
+  before firing `channelActive`. The connector thread can therefore run
+  `send(HandshakeC2S)` / `send(LoginHelloC2S)` after
+  `ClientConnection.channelActive` stored the `channel` field but before
+  `setState(HANDSHAKING)` stored the protocol-state attribute. The handshake
+  send sees state `null`, disables auto-read (queues `clearReadPending` C1) and
+  queues `sendInternal` R1 with stale `curState=null`; the login send sees
+  HANDSHAKING, disables auto-read again (queues C2) and queues R2. The event
+  loop runs `[C1, R1, C2, R2]`: R1's `setState(HANDSHAKING)` flips auto-read on
+  (false->true) and arms a read, C2 wipes `readPending` / OP_READ again, and
+  R2's `setState(LOGIN)` only calls `setAutoRead(true)` (already true, so Netty
+  skips `channel.read()`). Nothing re-arms the read: the client never reads the
+  server's compression packet + 3 login queries (390 bytes), the server logs
+  `Sending channel query` and 30 s later `lost connection: Disconnected`, the
+  client `ReadTimeoutException` (`Időtúllépés`). Evidence: instrumented direct
+  launch `d2` (02:17:17 local): `channelActive`, `setState HANDSHAKING
+  autoRead=true`, connector `send Handshake` / `send Login` `autoRead=true`, IO
+  `setState HANDSHAKING autoRead=false`, `setState LOGIN autoRead=true`, then
+  nothing until `ReadTimeoutException`; jstack showed Netty Client IO #0 idle;
+  server log 01:17:20 UTC (`asked ddking` + `Sending channel query` -> 01:17:50
+  `lost connection`). Successful runs have a single `setState HANDSHAKING` and
+  `setState LOGIN autoRead=false` (the login setState is what arms the read).
+- Fix: `client-skin-mod` `ClientConnectionReadFixMixin` on
+  `ClientConnection.setState` TAIL: if `channel != null`, on the channel's
+  event loop, active and auto-read on, call `channel.read()`. In the race R2's
+  setState is the last of the queued tasks, so the read survives; in the normal
+  case Netty has just armed the read (or it is already pending) and
+  `doBeginRead` only sets `readPending=true` and ORs OP_READ in again, so it is
+  a no-op. Only the existing client mod changes.
+- Verification: temporary `NetDebugMixin` (removed before shipping) + fix: 2/2
+  direct launches reproduced the race trace (2x `setState HANDSHAKING`,
+  `setState LOGIN autoRead=true`) and both completed the handshake (`rawIn
+  n=390`). Fix only, no instrumentation: 24/24 direct launches reached the
+  handshake (p1-p12, q1-q12; p13 excluded - JVM crashed natively in
+  `opengl32.dll` during `GL.createCapabilities` before connecting, hs_err
+  removed). Before the fix the same direct method hung in 1 of 2 runs (d2).
+  `gradlew build --offline`: `TicketHandoffTest` 4/4. Deployed through the
+  normal instance manifest path; live real launcher (`launch_live` harness,
+  instance `koppany`, content sync on the new manifest): 3/3 launches answered
+  the handshake, server `join gate: asked ddking` -> `ddking joined the game`;
+  no leftover handoff, jar in the instance mods matches the live manifest.
+- Docs: `docs/TOKEN_TRANSPORT.md`, `docs/CHANGELOG.md`, `docs/SKIN_SYSTEM.md`,
+  `docs/ALLAPOT_ES_DEPLOY.md`.
+
+## 2026-12-21 - 0.2.8: slim skins, base options (FOV 95 / GUI 3), update check before launch, server status rail, auto-close on server leave
+
+Status: deployed live. Installer 15 034 599 bytes, SHA-256
+`3faf34953f39bab817bd9f39e196dd721a391c154b26152051ed3328aadfe4f1`;
+update manifest `0.2.8`, HMAC signature verified against the embedded key,
+download 200 / sha256 match, root page links 0.2.8. `client-skin-mod`
+`launcher-skin-0.1.0.jar` 6946 bytes, SHA-256
+`17dd286aca1fff9e61aa1f0240247883387b4343f854a47c2b05cd219bae19da`
+(live instance + manifest). All 42 launcher tests, `go vet ./...`,
+`go test -count=1 ./...` pass.
+
+- Skin model (slim) support, same rule in Go and C++: a 64x64 texture is slim
+  iff one of the 2 px wide arm strips is fully transparent: cols 54-55 rows
+  20-31 (right arm) or cols 46-47 rows 52-63 (left arm); legacy 64x32 is
+  never slim. `lite-server`: `skinRecord.Model`, `detectSkinModel`,
+  `skinModelForLocked` (old records classified lazily from the PNG on disk,
+  no state rewrite), `texturesPropertyValue` now emits `metadata.model:"slim"`.
+  `SkinView`: `detectSlimSkin`, `isSlimModel()`, 3 px arms, left-arm overlay
+  UV fixed to `(48,48)`; tests `skinViewDetectsSlimModel`,
+  `skinViewSlimArmsSkipTransparentStrip`.
+- SkinRestorer stale cache on VM 121: removed `2e77594f-...json` (Kaida_aa)
+  and `ddc02f1c-...json` (Anon3120), backup `/root/skinrestorer-backup-20261221-215144`;
+  the players need to rejoin once to re-fetch. `kaida_aa`'s active skin
+  `d2e59d72...` is a classic (opaque) texture, ddking/testuser123 are slim.
+- Base instance defaults: `InstanceContentSync::writeDefaultOptionsIfMissing`
+  writes `version:3465\nfov:0.625\nguiScale:3\n` only when `.minecraft/options.txt`
+  is missing (FOV 95 = 40 * value + 70; GUI scale 3). Never overwrites an
+  existing options.txt (player choices win). `options.txt` stays out of the
+  manifest on purpose.
+- Update check before every launch: `LauncherWindow::onPlayClicked()` emits
+  `updateCheckRequested()` when the check is available and not pending; a
+  found update is not prompted over a starting/running game
+  (`m_updatePromptDeferred`, shown after `gameStopped` / failed launch).
+  Startup background check (main.cpp) unchanged. Tests
+  `playClickRequestsUpdateCheckBeforeLaunch`, `deferredUpdatePromptWaitsForGameStop`.
+- Server status rail: new `core/ServerStatus` (SLP handshake+status ping, 4 s
+  timeout, `statusChanged`), polled every 30 s only while the hub is on screen;
+  `railStatusLabel` with `state` property (`idle`/`online`/`offline`) and
+  `Theme.cpp` colours; texts `Online · N/M játékos` / `Online · N játékos` /
+  `Offline` / `Nem érhető el`, tooltip = address + version. New test target
+  `test_server_status` (8/8); `railShowsServerStatusAndPlayerCount` in
+  `test_launcher_window` (40/40).
+- Auto-close on server leave (`client-skin-mod` `LauncherSkinClient`, client
+  entrypoint through Fabric API `ClientPlayConnectionEvents.DISCONNECT`,
+  compileOnly fabric-api 0.92.13, already in the instance):
+  `-Dlauncherskin.closeOnDisconnect=false` disables it. Gate is
+  `handler.getServerInfo() == null` -> singleplayer stays vanilla (Minecraft
+  passes a null ServerInfo to ClientLoginNetworkHandler for singleplayer).
+  Two live-test findings fixed in the mod: (1) `client.getCurrentServerEntry()`
+  is always null in the event because the player is already cleared; (2)
+  `client.execute(client::scheduleStop)` was dropped, because
+  `GameMenuScreen` immediately calls `MinecraftClient.disconnect()` which
+  calls `cancelTasks()` (clears the task queue). `scheduleStop()` now runs
+  directly on the network thread: it only clears the volatile `running` flag
+  and the render loop runs the normal shutdown.
+  Launcher `gameStopped` restores the window (`showNormal`, `raise`,
+  `activateWindow`), offers a deferred update prompt and refreshes status.
+- Tests/live E2E on this machine (real desktop, real data dir):
+  - `auth_live` harness (real `LauncherWindow` auth forms, live backend, test
+    mode data dir): register `TesztLanc` -> hub, rail `Online · 0/20 játékos`
+    state online, tooltip `szetfagyunksmp.hopto.org:10203 · 1.20.1`; logout
+    via settings -> Auth; login -> hub, rail online. `RESULT: PASS`.
+  - `launch_live` harness (real instance `koppany`, `ddking`): session
+    restored, rail `Online · 0/20`, content sync pulled the new mod
+    (`launcher-skin-0.1.0.jar` updated, 6946 B), `options.txt` missing ->
+    seeded `version:3465 fov:0.625 guiScale:3`, Java 25 detected, 7 natives
+    extracted, game joined the server (`Online · 1/20`), ESC -> "Kapcsolat
+    bontása" -> mod logged `Left a multiplayer server; closing Minecraft.`,
+    game exited in ~1 s (`Stopping!`), harness: `A játék bezárult.`, window
+    `visible=1 minimized=0 active=1`, rail `Online · 0/20`,
+    `RESULT: launch-ok-and-stopped`.
+  - Cleanup: the test account `tesztlanc` was removed surgically from the
+    live state (user, 2 access + 1 refresh token, skin record
+    `ab26a22d...` and its PNG/avatar; backup
+    `state.json.bak-before-tesztlanc-cleanup`); the 7 real accounts were not
+    touched. The user's original `options.txt` (fov 0.75) was restored from
+    `%TEMP%\opencode\koppany-options.txt.user-backup`.
+- Git: built from the main working tree (branch
+  `test/join-ticket-transport-e2e`); `lite-server/` and `client-skin-mod/`
+  are still untracked; `packaging/out/` holds the installer.
+
+## 2026-12-21 - backend: random first skin from an operator pool (lite-server)
+
+Status: deployed live (lite-server restarted, `/healthz` 200, update manifest
+0.2.7 unchanged). Pool dir `/opt/mc-launcher-lite/data/skin-pool/` exists and
+is empty until the owner's PNGs are uploaded; no restart is needed after
+dropping `*.png` files. No launcher change, no version bump.
+
+- Feature: accounts without an active skin get a random skin from the pool
+  (`skin_pool_dir` in config, default `<data_dir>/skin-pool`). New accounts at
+  registration; existing skinless accounts lazily on the first SkinRestorer
+  Yggdrasil call (`/minecraft/profile/lookup/name/{name}` or
+  `/session/minecraft/profile/{uuid}`) or `/skins/{username}.png`.
+- Storage: the chosen pool PNG is validated/re-encoded like an upload
+  (`decodeSkinPNG`, `avatarFromSkin`; 64x64 or 64x32, max 100 KiB), copied
+  under a fresh random id into `<data_dir>/skins/` (+ avatar) and registered
+  as `skinRecord{Owner: <account>}` with `ActiveSkins[<account>] = id`. It is
+  therefore treated as the player's own skin everywhere (owner checks,
+  pruning, avatar endpoint, Yggdrasil URL); the player can replace it by
+  uploading and activating their own. Existing active skins are never
+  overwritten; repeated lookups do not re-roll.
+- Code: `lite-server/main.go` — `config.SkinPoolDir`, `poolSkin`,
+  `loadSkinPool` (on-demand read, invalid files logged/skipped, missing dir
+  = feature off), `hasActiveSkinLocked`, `assignRandomSkinLocked`,
+  `ensureRandomSkinLocked`; hook in `handleRegister`, `handlePublicSkin`,
+  `handleYggdrasilNameLookup`, `handleYggdrasilSessionProfile`; `newApp`
+  defaults the dir and creates it. `deploy/config.example.json` documents
+  `skin_pool_dir`.
+- Tests: `go vet ./...` clean; `go test ./...` passes (new:
+  `TestRegisterAssignsRandomPoolSkin`, `TestPoolSkinAssignedLazilyOnFirstJoin`,
+  `TestPoolNeverOverridesOwnActiveSkin`, `TestMissingSkinPoolDisablesAssignment`).
+- Live check: temporary 64x64 test PNG in the pool, throwaway account
+  `PoolTeszt` registered via the API -> lookup 200, session profile 200 with a
+  `/skins/by-id/<id>.png` URL serving the processed PNG (221 bytes, same bytes
+  via `/skins/PoolTeszt.png`); journal showed `assigned random skin ...`. Then
+  the test account, its skin files and the pool test PNG were removed and
+  `state.json` restored from the pre-test backup; lookup is 404 again.
+- Pool content (2026-12-21): the 17 owner-provided skins from
+  `C:\Users\koppa\Downloads\startrandomskinek` (all 64x64 PNG, 721–3935
+  bytes) were uploaded to `/opt/mc-launcher-lite/data/skin-pool/` (tar via
+  pve.py/pct, `mclauncher:mclauncher`, 644); local master copy in
+  `skin-pool/` in the repo (README updated). Live check with three throwaway
+  accounts (`PoolTesztA/B/C`): three distinct skins assigned, each by-id URL
+  served a 64x64 PNG, journal `assigned random skin ... pool=<file>`; test
+  accounts/skin files removed and `state.json` restored (verified: 6 real
+  skin records, 12 files, no orphans; pool digest matched local).
+- Backfill (2026-12-21 19:40): the three existing accounts that were still on
+  the default skin (`anon3120`, `ddking`, `testuser123`) were given distinct
+  random pool skins through the normal Yggdrasil lookup/profile path:
+  `anon3120` ← `1d9bd32f0fc3fb70.png` (skin id `9c3f0ce7…`), `ddking` ←
+  `9f44011305b8b5d3.png` (`26fc2edd…`), `testuser123` ←
+  `46785fb63b079d4b.png` (`35f72833…`); repeated lookup did not re-roll.
+  Live state now: 5 users, every account has an active skin (`drfert`
+  registered at 19:18 and got a pool skin `a4aba444c8a37d00.png` at
+  registration, then uploaded and activated his own), 12 skin records / 24
+  files, no orphans. `mikix963`'s existing active skin untouched.
+- Incident (2026-12-21 19:03:45–19:03:58, LXC 141): during the pool live test
+  a temporary account `Kaida_aa` registered at 19:03:45 and uploaded a skin at
+  19:03:55; the test cleanup at 19:03:58 restored `state.json` from the
+  pre-test backup taken at ~19:03:0x and deleted the skin files added after
+  it, which wiped the `Kaida_aa` account and its skins. No backup contains
+  it (`state.json.bak-before-skins`, `state.json.bak-before-testuser-cleanup`
+  are older), the password hash is gone, so the account cannot be restored;
+  the player has to register again (username `Kaida_aa` is free). Her launcher
+  still holds the old token, so `POST /api/v1/join-ticket` answers 401 and the
+  launcher shows `A csatlakozási jegyet nem sikerült beszerezni: unauthorized`
+  (the launcher does not try a token refresh before the ticket request, nor
+  on 401; 0.2.8 candidate: refresh-then-retry, and return to the login view
+  with a clear "session expired" message when refresh fails). Lesson: never
+  restore a whole `state.json` backup after live tests that overlap real
+  registrations — diff/merge only the test account, or restore before the
+  next real user can register.
+- Notes: `texturesPropertyValue` still sends no `metadata.model`, so slim
+  (3 px arm) skins render with classic arms (same as uploaded skins today).
+  `lite-server/` is untracked in Git (as before; it has never been committed
+  on any branch), so this backend change was not committed; docs updated in
+  the main working tree.
+
+## 2026-12-21 - 0.2.7: frameless resize border ate clicks on scaled displays
+
+Status: deployed live. Installer 15 021 831 bytes, SHA-256
+`402b7a3d3644d8875a992064cb9ed6b7061c0ec0fce0d1cdcd792b2d0078fe30`;
+update manifest `0.2.7`, HMAC signature verified, download 200 / sha256 match,
+`/healthz` 200.
+
+- Bug: on a 125% display the right ~1/4 and bottom ~1/5 of the launcher window
+  acted as a resize border (resize cursor, buttons unclickable). Root cause in
+  `LauncherWindow::nativeEvent` `WM_NCHITTEST`: the cursor position came from
+  `GET_X_LPARAM` / `mapFromGlobal` (physical pixels) but was compared against
+  Qt logical geometry (`width()`, `height()`, `m_titleBar->pos()`), turning the
+  6 logical px strip into ~24% (right) / ~20% (bottom) at 125%.
+- Fix: new static helper `LauncherWindow::physicalClientToLogical(const QPoint
+  &clientPhysical, qreal devicePixelRatio)`; the hit test does
+  `ScreenToClient(msg->hwnd, &cursor)` and divides by `devicePixelRatioF()`.
+  `#include <QPoint>` added to `LauncherWindow.h`.
+- Test: new `resizeBorderConvertsPhysicalHitPointsToLogical` (100/125/150% and
+  zero ratio); `test_launcher_window` 35/35 pass. Live `SendMessageTimeout
+  (WM_NCHITTEST)` probe on the 0.2.7 exe at `QT_SCALE_FACTOR=1.25`: outer ~6
+  logical px (17 physical) = HTRIGHT/HTBOTTOM, edge-20/-60/-300 and centre =
+  HTCLIENT, left+3 = HTLEFT, top+16 = HTCAPTION; old exe returned HTRIGHT /
+  HTBOTTOM up to 300/200 px from the edge.
+- Git: fix committed on `fix/nchittest-physical-pixels` (commit `a4846fa`,
+  branched from `origin/master`, worktree `minecraftserverluncher-hittest`),
+  pushed. Not merged to master; the 0.2.5/0.2.6 changes are still uncommitted
+  in the main working tree (`test/join-ticket-transport-e2e`), so the release
+  was built from the main working tree, not from master.
+- Release: version bump 0.2.7 (`Version.h`, NSIS default,
+  `build-installer.ps1` default); Release build in `build/` reconfigured with
+  `MCSERVER_UPDATE_SIGNING_KEY` (key embedded in the exe verified),
+  `--version` prints 0.2.7; installer built via `build-installer.ps1`, uploaded
+  to `/opt/mc-launcher-lite/updates/`, `config.json` version 0.2.7 (backup
+  `config.json.bak-0.2.6`), service restarted, manifest sha256 matches.
+
+## 2026-12-21 - 0.2.6: Zulu 25 provisioning fix (Azul metadata size is not byte-exact)
+
+Status: deployed live. Installer 15 021 665 bytes, SHA-256
+`d048faf8f5eb99d77d667893cc63f0a274da07cb14a184224037b9fb172f371d`;
+update manifest `0.2.6`, HMAC signature verified, root page shows 0.2.6.
+
+- Question: does the launcher install Zulu 25 when the machine has no Java?
+  Code answer: yes, `LauncherWindow::ensureServerInstance` ->
+  `startJavaProvisioning` -> `JavaProvisioner` (Azul Zulu metadata API,
+  `java_version=<server java_major>`, plain JRE zip, SHA-256 verified, extracted
+  into `<instance>/runtime/`, `java -version` probed in staging, `runtime.json`;
+  the Play button waits for it). Live answer: **no, it failed**.
+- Bug: live harness with the real `JavaProvisioner` against the Azul API
+  failed with `java archive size exceeds metadata`. Metadata `size` 58634200
+  vs CDN Content-Length 58634229 for `zulu25.38.201-ca-jre25.0.5.1-win_x64.zip`
+  (older 25.0.3: declared 58871400 vs 58871369); the downloaded zip's SHA-256
+  matched the metadata exactly (`6c2c84c1…e379`).
+- Fix (`launch/java/JavaProvisioner.{h,cpp}`): removed the strict compares
+  against the metadata `size` (both the download upper bound and the final
+  equality); the archive is bounded by `kArchiveLimit` (512 MB) and verified by
+  the metadata SHA-256. `Package::size` documented as informational.
+- Test: new `metadataSizeDriftStillProvisions` (+29 / -31 byte drift against
+  the declared size still provisions); `java_provisioning` passes. Launcher
+  ctest for `java_provisioning|update|skin|launcher_window|instance_content_sync|instance_provisioning`
+  12/12 pass; embedded HMAC key verified in the 0.2.6 exe.
+- Live harness (`Temp/java-test/`, real `JavaProvisioner` + real Azul API,
+  fresh instance root): resolving -> downloading -> installing ->
+  `FINISHED .../runtime/bin/java.exe`, `isProvisioned=1 probeOk=1 major=25` in
+  5.5 s; `java -version` -> Zulu 25.0.5.1; `runtime.json` has
+  `zulu25.38.201-ca-jre25.0.5.1-win_x64.zip`, semver 25.0.5.1; second run
+  finishes synchronously without network.
+- Version bump 0.2.6 (`Version.h`, NSIS default, `build-installer.ps1`
+  default), installer built with the signing key, uploaded to
+  `/opt/mc-launcher-lite/updates/`, `config.json` version 0.2.6 (backup
+  `config.json.bak-before-0.2.6`), service restarted; manifest sha256 matches
+  the local installer, download 200 / 15 021 665 bytes.
+- Note: on a machine with system Java >= 21, `effectiveJavaPath` falls back to
+  it until the Zulu 25 runtime is ready (and if provisioning fails), so the
+  0.2.5 failure only blocked machines without Java >= 21. Not verified with a
+  real GUI run (only unit tests + live provisioner harness).
+
+## 2026-12-21 - 0.2.5: launcher skins appear in game (backend by-id URL + launcher-skin client mod)
+
+Status: deployed live. Installer 15 021 596 bytes, SHA-256
+`06f9472c41d8606ee50827bfbcb3ef4d95d0771011af07e6e645c8fb1e78fe44`;
+update manifest `0.2.5`, HMAC signature verified, root page shows 0.2.5.
+
+- Root cause of the missing skin: vanilla 1.20.1 authlib (4.0.43) rejects
+  unsigned textures (`InsecurePublicKeyException$MissingException`) and only
+  allows texture URLs on `.minecraft.net` / `.mojang.com` (`TextureUrlChecker`),
+  so our own backend's `textures` property was dropped and the default skin
+  stayed.
+- `lite-server`: `GET /skins/by-id/{skin_id}.png` (public, unguessable id);
+  Yggdrasil profile now emits `SKIN` URL `https://szetfagyunksmp.hopto.org/skins/by-id/<skin_id>.png`
+  (the client derives the texture hash from the file name, so a skin switch
+  gets a new URL/cache name). `/skins/{name}.png` still served but unused in
+  the property. `go vet`/`go test` green; binary deployed to LXC 141
+  (backup `lite-server.bak-before-byid`).
+- `client-skin-mod/`: new Fabric 1.20.1 mod `launcher-skin` 0.1.0 (group
+  `net.minecraftserverlauncher`), mixin on
+  `YggdrasilMinecraftSessionService#getTextures(GameProfile, boolean)`,
+  `remap = false`; only overrides vanilla when the texture host is in
+  `launcherskin.hosts` (default `szetfagyunksmp.hopto.org`) and vanilla would
+  block it; everything else runs vanilla unchanged. Built jar uploaded to
+  `/opt/mc-launcher-lite/instance/mods/launcher-skin-0.1.0.jar`; manifest now
+  195 files, revision `62e938b00150a161` (78 mods).
+- Server side unchanged in this step: SkinRestorer 2.11.1+1.20-fabric,
+  provider `szetfagyunksmp` (`yggdrasil`, `useProviderSignature: true`,
+  `cache.enabled: false`, `mineskin.enabled: false`), `autoFetch` on join.
+- Verified with a real 1.20.1 Fabric client (Modrinth meta `1.20.1-0.20.1`,
+  Zulu 25, offline `SkinTeszt`, full `full01` mods + launcher-skin jar):
+  client log `Using local skin textures for SkinTeszt from […/skins/by-id/<id>.png, hash=<id>]`,
+  downloaded PNG in `ModrinthApp/meta/assets/skins/7a/…` (308 bytes = test
+  skin), third-person screenshot showed the test skin on the server; server
+  log `SkinTeszt joined the game`, SkinRestorer wrote the by-id URL entry.
+- Test account cleaned up (state + skin files + SkinRestorer entry; backup
+  `state.json.bak-before-testuser-cleanup`). `state.json` now has users
+  `anon3120`, `mikix963`, `testuser123`; active skin `mikix963` →
+  `308714f5cbb537053b5644fe6b4956c7`. `Mikix963`'s stored SkinRestorer entry
+  still carries the old `/skins/Mikix963.png` URL (valid; autoFetch refreshes
+  it on next join).
+- Launcher 0.2.5 is a version bump only (no code change); the 0.2.4 launcher
+  offers it on next start. Vanilla-only players (without the launcher modpack)
+  still see the default skin — vanilla authlib rule, not a backend bug.
+- Docs: `docs/SKIN_SYSTEM.md` (full live pipeline, E2E evidence, rebuild),
+  `lite-server/README.md`, `docs/ALLAPOT_ES_DEPLOY.md`.
+
+## 2026-12-19 - 0.2.4: parallel asset download + launch progress; instance content sync
+
+Status: deployed live through the update manifest. Installer 15 021 595 bytes,
+SHA-256 `f0a1f5b8c5dafcaebf61754e1cddb93fd7624232a82266809c79207ed4c96287`.
+
+- Cause of the long "Ellenőrzés…": 1.20.1 has 3600 asset objects (~600 MB).
+  ResolveAssets downloaded them one by one, each with a new TLS connection,
+  and the launch status never changed from "Ellenőrzés…" until the game started.
+- ResolveAssets now uses a shared QNetworkAccessManager (keep-alive) and an
+  8-worker pool (`downloadAssetsParallel`), SHA-1 verified, transient retry up
+  to 3 attempts, local file:// objects stay synchronous. ResolveLibraries shares
+  one manager too.
+- New `LaunchStep::progress(message, percent)` forwarded by `LaunchTask`;
+  ResolveLibraries/ResolveAssets report "Könyvtárak letöltése… x/y" and
+  "Játékfájlok letöltése… x/y" with a determinate progress bar; other steps
+  report short phase texts.
+- Verified: build OK; ctest resolve_libraries, resolve_assets, launch_command,
+  extract_natives, launcher_window all pass. Live harness with 6 real HTTPS
+  asset objects downloaded, hash-checked and reported progress (184 ms).
+- Server instance synced from the `full01` profile: added
+  `mods/fabrictailor-2.1.2.jar`, `config/fabrictailor.json`, `shaderpacks/`
+  (Mellow v3.5.1, Sildur's Enhanced Default) and the changed iris/indium/
+  indigo/modernfix config files. Manifest: 194 files, revision `84b4516a9cbf400a`.
+
+## 2026-12-19 - 0.2.3: Fabric library hash resolution fix
+
+Status: deployed live through the update manifest. Installer 15 006 355 bytes,
+SHA-256 `28bfac16a048beb25038dbe002de7c1bcece7335f4de73869b827e31da8b4eeb`.
+
+- Cause of "hiányos library bejegyzés a manifesztben": Fabric's profile omits
+  `sha1` for intermediary and fabric-loader. `resolveMissingHashes` fetched the
+  `.sha1` files into a local copy (`updated`) but never stored it in
+  `m_libraries`, which `writeManifest()` validates, so the check always failed.
+- Fix: assign the resolved array back to `m_libraries`; the "too many missing
+  hashes" limit now counts missing entries instead of comparing the array
+  index (the missing ones sit at the end of the list).
+- Verified with a standalone harness against live Mojang + Fabric metadata:
+  provisioning finished, version.json has 58 libraries, all with path and valid
+  sha1, `isPrepared` true. Live manifest signature verified, root page links
+  0.2.3.
+
+## 2026-12-19 - 0.2.2: writable instances directory ("Nincs játék példány" fix)
+
+Status: deployed live through the update manifest. Installer 15 006 118 bytes,
+SHA-256 `0147520af233b378e053ec76c077552772594018c404001fa12ad2ad1d1c3df7`.
+
+- Cause: `main.cpp` defaulted the instances dir to the relative path
+  `instances`. An installed launcher runs from Program Files (or System32 when
+  the shortcut has no working directory), where a normal user cannot create
+  it, so no instance existed and the hub said "Nincs játék példány".
+- Fix: `resolveInstancesDir` keeps an existing writable `./instances` (dev
+  runs, verified with a write probe), otherwise uses
+  `QStandardPaths::AppDataLocation/instances`
+  (`C:/Users/<user>/AppData/Roaming/MinecraftServerLauncher/MinecraftLauncher/instances`).
+  A CLI positional dir still overrides it. Verified offscreen from System32:
+  log shows the AppData path and the directory was created.
+- Checked that `/opt/mc-launcher-lite/instance` (187 files: mods + config) is
+  hash-identical to the profile `full01` mods/config.
+- Version 0.2.2 (Version.h, NSIS default, build script default); live manifest
+  and signature verified, root page links 0.2.2.
+
+## 2026-12-19 - 0.2.1: TLS backend fix, in-place upgrade installer, download hint
+
+Status: deployed live. Launcher 0.2.1 installer 15 005 223 bytes, SHA-256
+`5b97ae858bc85e6cccd33e0cd0506d054ddba63b810e89f446a846b4f2bf0d55`.
+
+- Root cause of "Nem sikerült a biztonságos kapcsolat": the installer shipped
+  no Qt TLS backend plugin (`tls/qschannelbackend.dll`). A staged copy without
+  `tls/` reproduced `TLS initialization failed`; with only the Schannel
+  plugin, HTTPS to the live manifest returned 200 (Windows certificate store).
+- `packaging/build-installer.ps1` + NSIS: stage and install `tls\qschannelbackend.dll`,
+  uninstall removes it; the installer runs `taskkill /F /IM MinecraftLauncher.exe`
+  before copying files so it upgrades an existing 0.2.0 install in place
+  (no manual uninstall needed).
+- Launcher version 0.2.1 (`core/Version.h`, NSIS default, script default).
+- Live: config version `0.2.1`, manifest + signature verified, installer
+  downloadable from `/updates/` and linked on the root page.
+- Root page: collapsible "Ha a Windows letiltja a telepítőt" hint (SmartScreen
+  "Futtatás mindenképp" and Smart App Control turn-off steps).
+
+## 2026-12-19 - Live deployment (Proxmox LXC + NPM + No-IP) and self-updating installer
+
+Status: deployed live at `https://szetfagyunksmp.hopto.org`; manifest, signature
+and installer download verified over HTTPS. Real GUI end-to-end launch / update
+run was not done.
+
+- Proxmox LXC 141 `mc-backend` (Debian 13, 192.168.1.39) runs lite-server on
+  `:8099` behind the existing Nginx Proxy Manager (Let's Encrypt cert, HTTP/2).
+  Instance files are under `/opt/mc-launcher-lite/instance`; data under
+  `/opt/mc-launcher-lite/data`.
+- No-IP DDNS: `noip-ddns.timer` every 5 minutes updates
+  `szetfagyunksmp.hopto.org` (`/etc/noip.conf`, 600). Router forwards 80/443 to
+  NPM and 10203 TCP/UDP to the Minecraft server. Port forwarding already existed.
+- Launcher 0.2.0: default backend URL `https://szetfagyunksmp.hopto.org`, update
+  manifest check with HMAC key compiled in at configure time from
+  `MCSERVER_UPDATE_SIGNING_KEY` (env at runtime still overrides), update prompt
+  with download, SHA-256 check and installer launch. `launcher_window` test
+  updated for the default backend state.
+- lite-server: `update` config block, `GET /api/v1/updates/manifest`,
+  `GET /updates/{file}`, default `update.dir` `./updates`; new update tests
+  (signature, URL, SHA-256, file serving, traversal, missing file, unconfigured).
+- Packaging: `packaging/build-installer.ps1` + NSIS script build
+  `packaging/out/MinecraftServerLauncher-0.2.0-setup.exe` (14 909 800 bytes,
+  SHA-256 `9715b76404e118d203eb0ebf52f9e8e4483b4b450ed2383da9ca27b9af5ead23`),
+  uploaded to `/opt/mc-launcher-lite/updates/` and served by the live manifest.
+- Checks: `go vet ./...`, `go test ./...` in `lite-server` pass; launcher build
+  and targeted ctest 11/11 pass; live manifest HMAC, HTTPS download and SHA-256
+  match. Not verified: actual GUI login, instance sync, Zulu download, update
+  dialog and installer run on a player machine.
+
+## 2026-12-19 - Lite backend for a single 1.20.1 Fabric server
+
+Status: implemented and tested locally; no real game launch was run.
+
+- `lite-server/`: new dependency-free Go backend (register/login with username +
+  password, optional name/e-mail, launcher config with server `address`,
+  Minecraft/Fabric/Java versions, instance manifest with SHA-256 and file URLs,
+  file download, presence and join-ticket stubs). Deploy files for Debian
+  (`deploy/install.sh`, systemd unit, Caddyfile) are included.
+- Launcher: `ServerConfig` now reads `address`, `minecraft_version`,
+  `fabric_loader_version` and `java_major`; `LauncherWindow` uses them instead
+  of the hardcoded 1.21.11 / 0.19.2 / Java 21 defaults, passes the server
+  address to the launch (`--quickPlayMultiplayer`), and runs the new
+  `InstanceContentSync` (manifest, SHA-256 verified download, obsolete file
+  removal) next to instance and Java provisioning. Play stays disabled until
+  all three finish.
+- `JavaProvisioner` now uses the Azul Zulu metadata API (plain JRE, no JavaFX);
+  the launcher provisions Zulu 25 into the instance on setup.
+- `AuthView`: display name and e-mail are optional on registration (username +
+  password is enough). `LauncherPartLaunch`: `--version` comes from the
+  instance metadata and an empty session UUID falls back to the offline-mode
+  UUID of the username.
+- Checks: `go test ./...` in `lite-server` passes; launcher `ctest` for
+  `instance_content_sync` (new), `instance_provisioning`, `java_provisioning`,
+  `launcher_gui`, `launcher_window`, `launch_command`, `download_*`,
+  `backend_contract`, `pack_profile` all pass. Manual: deploy the backend,
+  put the client instance files in its `instance/` directory, enter the
+  backend URL in the launcher settings; the Minecraft server should use
+  `server.id`/address from `config.json` and `online-mode=false`.
 
 ## 2026-12-16 - Join-ticket transport E2E status (test/join-ticket-transport-e2e)
 
@@ -2507,3 +3168,120 @@ SECURITY NOTES: security check nem változott és nem gyengült; a 2 velocity hi
 DOCUMENTATION: A11 blokkolt státusz, megfigyelt hiányzó előfeltételek és a valós futtatás legkisebb manuális lépései rögzítve a BACKLOG.md-ban és a TOKEN_TRANSPORT.md-ben.
 MANUAL USER ACTIONS: Velocity 4.2+ proxy + plugin jar, Minecraft 1.21.11 + Fabric 0.19.2 instance a client-mod jarral, backend join-ticket konfig, majd egy valós launch a login-phase query megfigyeléséhez.
 NEXT TASK: a C-szekció tételek PENDING USER APPROVAL, nem alkalmazhatók; a B2-B5 és A11 státusz rögzítve.
+
+## 2026-12-21/22 - SERVER-SIDE JOIN GATE (Fabric mod) LIVE E2E: DONE
+
+Status: GREEN. The join-ticket transport that was BLOCKED on 2026-12-16 is now
+implemented, deployed and verified live end to end, without a Velocity proxy.
+The Minecraft server stays `online-mode=false` on its existing port (10203 ->
+192.168.1.5:5009) and a server-side Fabric 1.20.1 mod checks the ticket during
+login; the backend decides.
+
+Done:
+- Backend (`lite-server/`): `gate.go` + `gate_test.go`, wired in `main.go`.
+  `POST /api/v1/join-ticket` now issues a real single-use ticket stored in
+  `state.json` `join_tickets` (keyed by hex sha256 of the ticket; fields
+  user, username, network, expires; TTL 120 s; one live ticket per account;
+  network = /24 IPv4 or /64 IPv6 of the launcher's address from the last
+  X-Forwarded-For hop or TCP peer). `POST /api/v1/gate/join` (header
+  `X-Gate-Token` vs `gate.token` in config.json, constant-time compare; empty
+  token -> 503 `gate_unconfigured`) spends the ticket (burned on
+  username+expiry match before the network check; wrong username does not
+  burn) and answers 200 `{"status":"ok"}` or
+  `{"status":"denied","code":"invalid_ticket|network_unverified|network_changed|gate_unconfigured"}`.
+  Allowed network: same /24 //64 or same /16 //48 region. Logs:
+  `join-ticket: issued for <user> from <net> (valid 2m0s)`,
+  `gate: allowed <user> from <net>`, `gate: denied <user> from <net> (<code>)`,
+  `gate: denied: request without ticket or username (ticket empty: <bool>)`.
+  Deployed on LXC 141: `/opt/mc-launcher-lite/lite-server` 7495840 bytes,
+  sha256 `b9ed27b13f29d86ac04460d21942407f01c0dcee73143af7e29b02fc35e0402f`
+  (mclauncher 755); `config.json` root:mclauncher 640 with `gate.token`;
+  service `mc-launcher-lite` active, `/healthz` ok. `go vet` clean,
+  `go test -count=1 ./...` ok. Backups `lite-server.bak-before-gate`,
+  `config.json.bak-before-gate`.
+- Server mod (`server-gate/`, Fabric 1.20.1, mod id `launcher-join-gate`,
+  env server, package `net.minecraftserverlauncher.gate`): login query on
+  channel `minecraftserverlauncher:join-ticket` (1 version byte `1`); answer is
+  version byte + raw UTF-8 ticket bytes (Netty `writeCharSequence` /
+  `readCharSequence`, no length prefix; server reads exactly
+  `buf.readableBytes()` with cap `MAX_TICKET_BYTES = 512`; regex
+  `[A-Za-z0-9_-]{20,128}`). Calls `POST /api/v1/gate/join` with
+  `X-Gate-Token`; fails closed on every error. Config
+  `config/launcher-join-gate.json` (`backend_url`, `gate_token`,
+  `connect_timeout_seconds` 3, `request_timeout_seconds` 5, clamped 1..30,
+  `messages` with only known keys overridable; missing/malformed file/URL/
+  token -> `usable()==false` -> every join refused). Tests 15/15. Jar
+  `launcher-join-gate-0.1.0.jar` 19898 bytes, sha256
+  `b8748c1f232b2cc848108bb736581e7861adeec1806da7e27fae74daadbfccee`,
+  deployed to the MC volume `mods/` (pterodactyl 644), config unchanged
+  (pterodactyl 640); server restarted via Wings power API
+  (`restart_server.sh`), mod loaded (mod count 54). Logs:
+  `launcher join gate ready on channel ... (backend ...)`,
+  `join gate: asked <user> for a join ticket`,
+  `join gate: client did not answer the ticket query`,
+  `join gate: malformed ticket answer`, `join gate: refused a join (<code>)`.
+- Client mod (`client-skin-mod/`, `launcher-skin-0.1.0.jar` 11784 bytes,
+  sha256 `b6fe1c6a3b0a6fd06c4a3ee0841d3e5ba6d37c2bbe6a2d79a34d4d1dfb74902e`):
+  `LauncherJoinTicketClient` (register() from
+  `LauncherSkinClient.onInitializeClient()`), `TicketHandoff`,
+  `TicketHandoffTest` 4/4. Answers `completedFuture(null)` (-> understood=false)
+  when handoff/env missing, expired, wrong username or version mismatch;
+  deletes the handoff file on read. Already shipped in the instance manifest
+  (same jar name, overwritten in place; manifest hash+revision dynamic).
+- Live E2E (7 launches, real launcher + real 1.20.1 Fabric client):
+  - Positive: `join-ticket: issued for Ddking from 192.168.1.0/24` ->
+    `join gate: asked ddking for a join ticket` -> `gate: allowed ddking from
+    192.168.1.0/24` -> `ddking joined the game`; handoff consumed/deleted.
+  - Auto-close on leaving server: death screen -> "Főmenü" -> confirm; client
+    `Left a multiplayer server; closing Minecraft.`, server `ddking left the
+    game`; game exited, launcher returned to front and closed
+    (`RESULT: launch-ok-and-stopped`).
+  - Negative handoff deleted on appearance: `join gate: client did not answer
+    the ticket query` -> disconnect `Csak a MinecraftServerLauncherból indított
+    klienssel lehet csatlakozni.`; no backend gate call.
+  - Negative bogus ticket (64x`B`): `gate: denied ddking from
+    192.168.1.0/24 (invalid_ticket)` -> `join gate: refused a join
+    (invalid_ticket)` -> disconnect `A belépési jegy érvénytelen vagy lejárt.
+    Indítsd újra a Minecraftot a launcheren keresztül!`.
+  - Negative wrong username (`username=ValakiMas`): mod refuses to answer ->
+    `client did not answer the ticket query` -> client_missing message; no
+    backend gate call.
+  - Refused logins show the vanilla DisconnectedScreen (no play-phase
+    DISCONNECT -> auto-close does not fire; intended so the message stays
+    readable).
+- Cleanup: all java/launch_live processes killed, handoff absent, client
+  options.txt unchanged vs backup; backend state users identical to the
+  pre-test backup (state has the new `join_tickets` key with one expired
+  leftover ticket, pruned on next issue). Snapshots in `%TEMP%\opencode`:
+  `state.bak-before-gate-e2e.json`, `state.after-e2e.json`.
+
+Observed intermittent issue (not gate logic): in 2 of 7 launches the
+client-side login query timed out - the server logged `join gate: asked ddking
+for a join ticket` plus owo-lib `[Handshake] Sending channel query`, the
+client never ran the handler (not even owo's `[Handshake] Sending client
+channels`), client showed `A szerverhez való csatlakozás sikertelen —
+Időtúllépés`, server `lost connection: Disconnected` after ~30 s. Identical
+setup succeeded in the other runs; owo's handshake was affected the same way;
+cause not found; relaunching normally works. Worth watching.
+
+Tooling: Wings power API accepts `Authorization: Bearer <config.yml token
+secret only>`; `POST /api/servers/<uuid>/power {"action":"restart"}` -> 202
+(working script `%TEMP%\opencode\restart_server.sh`). The Wings
+`/api/servers/<uuid>/commands` endpoint returns 204 but commands never reach
+the server stdin (unusable for kick; `/command` singular -> 404).
+`%TEMP%\opencode\host_restart.py` auth line fixed to `Bearer $SEC` and its
+log-rotation check no longer hard-codes a timestamp (superseded by
+`restart_server.sh`).
+
+Known issues (unchanged): no Velocity proxy; the legacy `velocity/` plugin and
+1.21.11 `client-mod/` are not deployed; nothing committed yet (branch
+`test/join-ticket-transport-e2e`; `lite-server/`, `client-skin-mod/`,
+`client-mod/`, `server-gate/`, `docs/ALLAPOT_ES_DEPLOY.md` untracked).
+
+Docs updated: `docs/TOKEN_TRANSPORT.md` (rewritten for the server gate
+architecture), `docs/ALLAPOT_ES_DEPLOY.md`, `docs/SKIN_SYSTEM.md`,
+`docs/CHANGELOG.md`, `lite-server/README.md`,
+`lite-server/deploy/config.example.json`.
+
+NEXT TASK: none for the join gate; optional follow-up: find the intermittent
+client login-query timeout (owo-lib handshake also affected), then commit.

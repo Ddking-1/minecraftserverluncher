@@ -1,0 +1,20 @@
+[Unit]
+Description=Minecraft launcher lite backend
+After=network.target
+
+[Service]
+Type=simple
+User=mclauncher
+Group=mclauncher
+WorkingDirectory=/opt/mc-launcher-lite
+ExecStart=/opt/mc-launcher-lite/lite-server -config /opt/mc-launcher-lite/config.json
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/mc-launcher-lite/data
+
+[Install]
+WantedBy=multi-user.target

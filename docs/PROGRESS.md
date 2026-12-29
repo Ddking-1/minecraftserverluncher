@@ -1,3 +1,20 @@
+## 2026-12-29 - Join-ticket TTL 15 min + slim web skin viewer (diag/server-lag-20261223)
+
+- Ticket TTL 120 s -> 900 s (launcher asks before launch; manifest sync could
+  outlast 2 min). Deployed lite-server to LXC 141 (sha256 ccf7eddd...c1ee),
+  healthz ok, backup `/tmp/lite-server.prev`.
+- Web skin viewer slim detection + 3 px slim limbs (base + overlay); launcher
+  SkinView confirmed correct on the live slim skin.
+- Docs updated (TOKEN_TRANSPORT, SKIN_SYSTEM, ALLAPOT_ES_DEPLOY, AI_CONTEXT,
+  WORK_STATE, CHANGELOG).
+
+## 2026-12-24 - BareLauncher 0.2.12 release (diag/server-lag-20261223)
+
+- Update-first Play gate with auto-install + pending-launch resume; mandatory
+  pre-launch content sync; running state only after the Minecraft window
+  appears. Version bump, signed build, installer deployed to LXC 141 and
+  live-verified; ctest 44/44. Server restart for PLP still pending user action.
+
 # PROGRESS
 
 ## 2026-12-23 — Local reliability handoff
@@ -2536,3 +2553,46 @@ Manual user action: None.
   fetched the config and rendered the login card with the server accent.
 - Checks: `node --check`; live endpoint smoke test; existing CTest unchanged.
 - Branch: feat/launcher-gui-foundation.
+
+## 2026-12-23 - Procedural backdrop Go port: s01 live (docs/reliability-handoff-0211)
+- Added `launcher/backdrop-runtime/` (module `backdropruntime`) with a faithful
+  Go port of the long snow-station scene (s01): palette/sky/ridge/ground/pines/
+  house/track/fence art, actors, trains, 18 timed layers, randomised per-loop
+  timeline (T 180-195 s, anchored event timings, new snow/flock/star layout),
+  `Scene`/`Backdrop` runtime with loop rollover, nearest `ScaleTo` (cover/stretch).
+- `cmd/backdrop`: still PNG render (`-scene -theme -t -seed -w -h -out`) and
+  live MJPEG preview server (`-serve`, `/`, `/stream.mjpg`, `/still.png`, `/info`).
+- Checks: `go build ./...`, `go vet ./...`, `go test ./...` (sweep over full loop
+  for 2 themes x 2 seeds, timeline seed variation, loop rollover, scaling),
+  benchmark ~0.12 ms/frame; light+dark stills visually compared with the Python
+  `engine.py` stills (composition matches); MJPEG endpoint smoke-tested.
+- Adaptive layout: the logical canvas follows the window aspect ratio
+  (`LayoutFor`), the 480x270 core stays centred and the scene extends around it
+  (extra sky/ridge/ground/railway/pines on wide windows, deeper sky and two
+  foreground pine rows on tall ones). `Backdrop.Resize` rebuilds the layout with
+  the same seed and playhead, so the loop never restarts or shifts. `/frames`
+  now streams `[len][w][h][RGBA]` at the logical size and `/api/size` reflows a
+  live stream; the preview canvas scales the frame to fill the window (no crop,
+  stretch or repeat). New tests: `TestLayoutFor`, `TestResizeReflowsWithoutRestart`,
+  `TestAdaptiveLayoutsSweep`, `TestCoreLayoutMatchesBuildScene`.
+- Dynamic loops: per-loop train variants (`s1TrainQuiet/Express/Stop`) make the
+  train rare (stopping train + boarding stories ~45%, express-only ~20%,
+  quiet ~35%, at most one train per loop) and add small per-cycle randomness
+  (snow 120-180, clouds 3-6, flock sizes, shooting star ~70%, fresh layout and
+  jitter). Bird danger windows follow the events the loop actually plays; the
+  preview opens with a random seed per load. New test `TestLoopVariety`.
+- Foreground pines moved from the base image into a top `foreground` layer
+  (after train/actor layers, before lamps and weather), so trains, passengers
+  and the station master pass behind the foreground trees instead of floating
+  in front of them. Added to the layer list on every loop. The deeper bottom
+  rows are gated on `oy >= 140` (genuinely tall windows) so a near-16:9 window
+  that is 1-2 px taller than the core no longer gets rows covering the whole
+  platform.
+- Fence birds (`birds`) moved ahead of the actor layers (right after `house`),
+  so people walking in front of the fence draw over the birds instead of
+  behind them. Snowball fight readability: flying snowballs now have a
+  blue-grey rim, highlight, shadow and short trail; hit puffs have a blue rim
+  and highlight; the throwing arm grows out of the shoulder instead of floating
+  above the head.
+- Still to do: s02-s10 port, C ABI cgo DLL + Qt `HubBackdrop` wiring. Not yet
+  committed/pushed (branch carries unrelated uncommitted work).

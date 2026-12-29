@@ -1,3 +1,27 @@
+**Update 2026-12-29 (1) (`diag/server-lag-20261223`):** join-ticket TTL raised
+120 s -> 900 s (`lite-server/gate.go`, test `expires_in: 900`) and the
+lite-server linux/amd64 binary (11 052 664 bytes, SHA-256
+`ccf7eddd2018cbbd6a89490982471a07590cd09728f454917629a926a575c1ee`) deployed
+to LXC 141 (service active, `/healthz` ok, previous binary `/tmp/lite-server.prev`).
+Root cause of the join failures: ticket issued before launch preparation
+expired after 2 min while the manifest sync was still running. Web skin viewer
+(`server/web/static/assets/js/components/skin-viewer.js`) now detects slim
+skins and uses 3 px slim arms + `SLIM_LIMB_RECTS` (was classic UVs, cutting the
+outer layer); the launcher `SkinView` was verified correct on the live slim
+skin, no launcher change. Web viewer is not deployed live. Tests: `go test
+./...` (lite) green, `node --check` green, `go test ./web/` green.
+
+**Update 2026-12-24 (1) (`diag/server-lag-20261223`):** released **0.2.12**:
+Play now waits for the HMAC update check and, if a newer version exists, does
+not start the game: it downloads and launches the installer with a pending
+launch marker, and the relaunched launcher resumes Play. Pre-launch content
+sync is mandatory (failure aborts launch with retry). The running label waits
+for the visible Minecraft window (`GameWindowProbe`); until then it shows
+`JÁTÉK INDUL…`. Installer `BareLauncher-0.2.12-setup.exe` (15440812 bytes,
+SHA-256 `de4e369a5c121dcfc8fdf453032f951059748e2499fb5f79092fee8754290fe3`)
+deployed to LXC 141, manifest/HMAC/download/root page verified; ctest 44/44.
+Server restart for Player Locator Plus still pending.
+
 ﻿# AI CONTEXT
 
 Offline launcher/news triage: [resumable handoff](reliability-0211/START.md). Local fixtures only; deployment identity unverified.
@@ -987,3 +1011,6 @@ account: `teszt` / `Teszt1234` (override with `DEV_BACKEND_SEED_*`). The
 instance descriptor is signed with a fixed dev-only key
 (`DEV_BACKEND_INSTANCE_SIGNING_KEY`). State is in-memory and resets on restart.
 See `tools/dev-backend/README.md`.
+
+**Procedural backdrop Go port (2026-12-23):** `launcher/backdrop-runtime/` (module `backdropruntime`) contains the Go port of the long `dynamic-long` scenes. s01 (Havas allomas) is complete: 480x270 logical canvas art + 18 layers, per-loop randomised timeline (T 180-195 s, anchored event timings, fresh snow/flock/star layout), `Scene`/`Backdrop` runtime with loop rollover and nearest-neighbour cover/stretch scaling. `cmd/backdrop` renders stills (`-scene 1 -theme light|dark -t 20 -w 960 -h 540 -out x.png`) and serves a live MJPEG preview (`-serve 127.0.0.1:8722`). The logical canvas adapts to the window aspect ratio (`LayoutFor`: 480x270 core centred, scene extended around it; `Backdrop.Resize` rebuilds with the same seed and playhead), and the live `/frames` + `/api/size` preview reflows on resize without restarting the loop or cropping/stretching/repeating. Loops vary per cycle: the train is rare (stopping train + boarding stories ~45%, express-only ~20%, quiet ~35%; at most one train per loop) with small per-cycle randomness in snow, clouds, flocks, shooting star and timings; the preview opens with a random seed. Foreground pines are a top `foreground` layer drawn above all actor/train layers (below weather), so the train, passengers and station master pass behind them. Fence birds sit behind the platform actors (layer right after `house`), and the snowball fight draws rimmed snowballs with trails, visible hit puffs and a shoulder-attached throwing arm. s02-s10 and the cgo DLL + Qt `HubBackdrop` wiring remain. See `launcher/backdrop-runtime/README.md`.
+

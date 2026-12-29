@@ -1,0 +1,6 @@
+# Put your launcher domain here. Caddy gets a Let's Encrypt certificate
+# automatically when the domain points at this host and port 80/443 is open.
+# Replace launcher.example.com with your real domain.
+launcher.example.com {
+	reverse_proxy 127.0.0.1:8099
+}

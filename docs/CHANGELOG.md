@@ -1,6 +1,57 @@
+### Join-ticket TTL 15 minutes + slim web skin viewer fix (2026-12-29)
+
+- `lite-server`: join-ticket TTL raised from 120 s to 900 s (15 min)
+  (`joinTicketTTL`), because the launcher requests the ticket before the game
+  starts and the manifest sync / asset verification can take longer than two
+  minutes (live: issued 20:47:14, gate query 20:49:28, `client did not answer
+  the ticket query`). `gate_test.go` expects `expires_in: 900`.
+- Deployed the new linux/amd64 lite-server binary to LXC 141 (11 052 664
+  bytes, SHA-256 `ccf7eddd2018cbbd6a89490982471a07590cd09728f454917629a926a575c1ee`),
+  service active, `/healthz` ok; previous binary kept at `/tmp/lite-server.prev`.
+- Web skin viewer (`server/web/static/assets/js/components/skin-viewer.js`):
+  slim detection (2x12 transparent arm strip) plus 3 px slim arms and
+  `SLIM_LIMB_RECTS` for base and overlay layers; previously slim skins used
+  classic limb UVs, which cut the outer layer visually. `node --check` and
+  `go test ./web/` green. Launcher `SkinView` verified correct on the live
+  slim skin, no launcher change needed.
+- Docs: `TOKEN_TRANSPORT.md`, `SKIN_SYSTEM.md`, `ALLAPOT_ES_DEPLOY.md` updated.
+
+### BareLauncher 0.2.12: update-first Play and window-based running state (2026-12-24)
+
+- Play checks the signed update manifest first and refuses to start the game
+  when a newer version exists: auto-download the installer, write a pending
+  launch marker, and resume Play in the relaunched launcher. Check failure or
+  timeout fails open.
+- Fresh server manifest sync before every launch; failed sync aborts launch
+  and allows retry.
+- `JÁTÉK INDUL…` / „A Minecraft indul…" until `GameWindowProbe` sees the
+  Minecraft window, then `JÁTÉK FUT`. New tests; ctest 44/44.
+- 0.2.12 installer built with embedded HMAC key and deployed to LXC 141;
+  manifest signature, downloaded hash and root page verified.
+
 ﻿# CHANGELOG
 
 ## Unreleased
+
+- Procedural launcher backdrop, Go port (branch `docs/reliability-handoff-0211`):
+  new `launcher/backdrop-runtime/` module renders the long snow-station scene
+  (s01) live in Go (480x270 logical canvas, layered procedural art, nearest
+  scaling to any window size), randomised per loop (T 180-195 s, event timings,
+  snow/flock/star layout) and exposed both as a still-PNG CLI and a live MJPEG
+  preview. Verified against the Python reference stills (light/dark) and by
+  sweep/rollover tests; s02-s10 and the Qt cgo bridge are still to come.
+  Adaptive layout: the logical canvas follows the window aspect ratio with the
+  480x270 core centred and the scene extending around it; live resize reflows
+  without restarting the loop (`/api/size` for `/frames`); the preview fills the
+  window with no crop, stretch or repeat. Loops are no longer the same show:
+  the train is rare (stopping train with boarding stories ~45% of loops,
+  express-only ~20%, quiet ~35%) and small per-cycle randomness varies snow,
+  clouds, flocks, shooting star and timing. Foreground pines now draw in a top
+  layer above the train and actor layers, so everything passes behind them.
+  Tall-window bottom pine rows only appear when the window is really tall.
+  Fence birds now draw behind the platform actors, and the snowball fight is
+  readable (rimmed snowballs with trails, visible hit puffs, shoulder-attached
+  throwing arm).
 
 - Documentation only: [offline reliability checks and repair boundaries](reliability-0211/START.md).
 
@@ -108,6 +159,210 @@
   hint).
 - Local-only change; no version bump, update manifest change or deployment
   (waits for user approval). Tests: `ctest --test-dir build` 43/43 passed.
+
+### Bug hunt P1-1..P1-4: auth hardening, session lifecycle, canonical username, news/crash-report endpoints (2026-12-22)
+
+- P1-1 auth (`lite-server/main.go`): `handleLogin` no longer runs PBKDF2
+  under the global `a.mu` (hashing happens before the lock, with a dummy
+  KDF on unknown users so timing does not reveal account existence).
+  Login is throttled per account+IP (8 attempts / 15 min -> 429 with
+  `Retry-After`); register 30/hour/IP.
+- P1-2 session lifecycle: launcher `SessionManager::withValidAccessToken`
+  refreshes expiring access tokens (5 min skew) with single-flight
+  dedup (`m_refreshInFlight`/`m_refreshWaiters`) and an epoch guard that
+  discards a refresh finishing after logout or a new login (restoring the
+  shared client's bearer token to the current session state); used by
+  profile fetch, launch (presence + join ticket) and crash-report send.
+  `BackendAuthClient::logout(refreshToken, accessToken, cb)` sends the
+  Bearer header. Backend: a 60 s idempotent-retry grace for rotated
+  refresh tokens replays the same replacement pair; logout (Bearer)
+  revokes the access token, refresh token, grace entry and join tickets;
+  logout-all does so for all sessions. A refresh for a deleted user is
+  401 and the token is removed.
+- P1-3 canonical username: login/register responses include `"username"`
+  (as stored); launcher `AuthResult.username` drives the session name,
+  the token file key and the saved `settings.username`, so `--username`
+  (and the offline UUID) always matches the account regardless of the
+  typed casing.
+- P1-4 `lite-server/content.go`: `GET /api/v1/news` (public) serves
+  `data_dir/news.json` (array or `{"items":[...]}` of
+  `{title, body, published_at}`, max 40; missing file -> 200 empty list;
+  bad JSON -> 500). `POST /api/v1/crash-reports` (Bearer) enforces its
+  own 1 MiB body limit (413), clips message 4000 runes / logs 512 KiB /
+  machine+os 200 runes, rejects empty reports (400), stores
+  `data_dir/crash-reports/<utc-timestamp>-<16 hex>.json` (dir 0700, file
+  0600) and returns 201 with the id; the log gets metadata only, never
+  the report text.
+- Tests: Go `login_test.go`, `session_test.go`, `content_test.go`,
+  `main_test.go` (grace replay); Qt `tests/test_session_manager.cpp`
+  (6 cases, `test_session_manager` target in `CMakeLists.txt`). Live:
+  `p2_api_check.py` 13/13, `p3_api_check.py` PASS, `p4_api_check.py`
+  4/4, and a full launcher cycle (logout -> login -> news overlay with 2
+  items -> crash dialog send -> play -> join -> restart -> close) for
+  each P1. Deployed: P1-4 backend sha256
+  `3f0bcd9da71ee9f4ba58807966d3f3ceaefce42018e009740f8aeb4cd61be77a`;
+  backups `lite-server.bak-before-p1/p2/p3/p4`.
+
+### Snowfix datapack replaced by a server-side Fabric mod 1.0.3 (2026-12-22)
+
+- The broken `snowfix` datapack is replaced by a small Fabric 1.20.1
+  server-side mod, `snowfix-1.0.3.jar` (9383 bytes, SHA-256
+  `215bf3924ca7c7e82320e1fb884c3254bc50fd4ceddeff22dc20e200f2acc83d`). No
+  Velocity dependency; the server stays `online-mode=false` on its existing
+  port. Overworld `CHUNK_LOAD` enqueues chunks, every 40 ticks loaded chunks
+  around each overworld player within `max(8, viewDistance)` are queued, and a
+  time-sliced scan (4 ms/tick, queue 8192) converts exposed `powder_snow` to
+  `snow_block` and bottom-layer `structure_void` to `bedrock`. Old scoreboard
+  objectives and marker entities are removed. Debug logging only with
+  `-Dsnowfix.debug=true`.
+- Live 1.0.0/1.0.1/1.0.2 deployments were followed by 1.0.3 at 05:14:02 UTC
+  (class byte-identical to 1.0.2, only the version changed; diagnostic code
+  removed). Root cause of the "1 loaded chunk per sweep" symptom: the only
+  live player was dead (`Health = 0.0`, death screen), and vanilla gives a
+  dead player no PLAYER chunk tickets. Reproduced locally with a dead Tester
+  (own chunk level 33, neighbours 34/35 INACCESSIBLE, 1 loaded chunk) and
+  resolved with an alive Tester (289 chunks queued).
+- Live verification after the user respawned ddking (10:51-10:54 UTC):
+  `sweep around [8, 12] radius 10: 441 loaded chunks queued`; report
+  `converted 5388 powder snow blocks and repaired 582 bottom-layer blocks
+  since last report (totals: 5388 converted, 582 repaired; sweeps: 10200,
+  loaded queued: 37485, scanned: 38164, missing: 626)`; no snowfix
+  WARN/ERROR. Region files: in the swept area (x -2..18, z 2..22) the
+  pre-respawn copy had 313 damaged chunks / 4992 bottom-layer
+  `structure_void` blocks, the post-respawn copy 0 / 0. Markers outside the
+  swept area are repaired as chunks load/sweep. Datapack backups:
+  `/var/backups/snowfix-20261222/`; `freecode-fixes` and `storm-datapack`
+  untouched.
+
+### Server-side join gate (Fabric mod) + real join-ticket store, live E2E (2026-12-21/22, branch `test/join-ticket-transport-e2e`)
+
+- Join-ticket transport now runs **without Velocity**: the Minecraft server
+  stays `online-mode=false` on its existing port and a server-side Fabric
+  1.20.1 mod (`server-gate/`, `launcher-join-gate-0.1.0.jar`, 19898 bytes,
+  SHA-256 `b8748c1f232b2cc848108bb736581e7861adeec1806da7e27fae74daadbfccee`)
+  sends a login query on `minecraftserverlauncher:join-ticket` (1 version
+  byte), reads the answer (version byte + raw UTF-8 ticket bytes, no length
+  prefix, cap 512 bytes, regex `[A-Za-z0-9_-]{20,128}`), forwards it to the
+  backend `POST /api/v1/gate/join` with `X-Gate-Token` and lets the player in
+  only on `{"status":"ok"}`. Config `config/launcher-join-gate.json`
+  (`backend_url`, `gate_token`, 3/5 s timeouts clamped 1..30, Hungarian
+  `messages`); missing/broken config or token refuses every join. Logs:
+  `launcher join gate ready ...`, `join gate: asked <user> for a join ticket`,
+  `join gate: client did not answer the ticket query`,
+  `join gate: malformed ticket answer`, `join gate: refused a join (<code>)`.
+  Tests 15/15.
+- `lite-server`: real ticket store in `state.json` `join_tickets` (keyed by
+  hex SHA-256, user/username/network/expires, TTL 120 s, one live ticket per
+  account, network = /24 IPv4 //64 IPv6 from the last `X-Forwarded-For` hop or
+  TCP peer); `POST /api/v1/gate/join` gated by `gate.token` in config.json
+  (empty token -> 503 `gate_unconfigured`); denies with `invalid_ticket`,
+  `network_unverified`, `network_changed`; burn on username+expiry match
+  before the network check, wrong username does not burn; same /24 //64 or
+  /16 //48 region allowed; log lines `join-ticket: issued for ...`,
+  `gate: allowed ...`, `gate: denied ... (<code>)`. Binary 7495840 bytes,
+  SHA-256 `b9ed27b13f29d86ac04460d21942407f01c0dcee73143af7e29b02fc35e0402f`.
+- `client-skin-mod` (`launcher-skin-0.1.0.jar`, 12837 bytes, SHA-256
+  `7ec9eb9724cff950cc8d4a0d9ad24718244dcc1dd3a9461d430262a7761eee2a`): the
+  same jar now also answers the server's join-ticket login query
+  (`LauncherJoinTicketClient`, `TicketHandoff`, 4/4 tests), closes Minecraft
+  when leaving a multiplayer server, and carries the login read fix below.
+- Intermittent client login-query timeout (2 of 7 launches), root cause: a
+  vanilla 1.20.1 + Netty 4.1.82 race, not gate logic. `ConnectScreen` sends
+  the handshake and login-hello from the connector thread before
+  `channelActive` has stored the protocol state; the handshake send then
+  disables auto-read and the login send disables it again. The event loop
+  runs `clearReadPending`, `setState(HANDSHAKING)` (re-arms the read),
+  `clearReadPending`, `setState(LOGIN)`; the second clear wipes the armed read
+  and `setState(LOGIN)` only calls `setAutoRead(true)` (already on, so Netty
+  issues no `read()`). The client never reads the server's compression packet
+  + login queries and times out after 30 s. Fix: `ClientConnectionReadFixMixin`
+  in `client-skin-mod` re-arms the read at the end of
+  `ClientConnection.setState` when auto-read is on (the login state change is
+  the last queued task, so the read survives; in the normal path it is a
+  no-op). Verified: with a temporary debug mixin (removed) 2/2 direct launches
+  reproduced the race trace and completed the handshake; fix only: 24/24
+  direct launches reached the handshake (one more run excluded: native OpenGL
+  crash before connecting). Deployed live (manifest 195 files, revision
+  `5bfbd6c568aef530`); 3/3 real launcher launches joined through the gate.
+  See `docs/TOKEN_TRANSPORT.md`.
+- Live E2E verified (7 launches, real launcher + 1.20.1 Fabric client):
+  positive join (`gate: allowed ddking from 192.168.1.0/24` -> `ddking joined
+  the game`), auto-close on leaving, handoff deleted -> `client_missing`
+  message, bogus ticket -> backend `invalid_ticket`, wrong username -> mod
+  refuses to answer (no backend call). Refused logins show the vanilla
+  DisconnectedScreen. See `docs/TOKEN_TRANSPORT.md`.
+
+### 0.2.8 - slim skins, base options, update check before launch, status rail, auto-close (2026-12-21)
+
+- Slim (3 px arm) skins: `lite-server` detects the slim model from the PNG
+  (same rule as the launcher: a fully transparent 2x12 arm strip at cols
+  54-55 rows 20-31 or cols 46-47 rows 52-63 of a 64x64 texture) and emits
+  `metadata.model: "slim"` in the `textures` property; old skin records are
+  classified lazily on read. `SkinView` preview renders slim arms (3 px,
+  left-arm overlay UV fixed).
+- Server status on the hub's right rail: `Online · N/M játékos` /
+  `Offline` / `Nem érhető el`, 30 s polling while the hub is visible, tooltip
+  with address and version (`core/ServerStatus`, SLP ping).
+- Update check also runs before every launch (startup background check
+  unchanged); a found update never pops over a starting/running game, the
+  prompt is deferred until the game stops.
+- Base instance: when `.minecraft/options.txt` is missing, content sync
+  writes defaults `fov:0.625` (FOV 95) and `guiScale:3`; an existing
+  options.txt is never overwritten.
+- Leaving a multiplayer server closes Minecraft immediately; the launcher
+  comes back to the front (`LauncherSkinClient` in `launcher-skin`, Fabric
+  API `ClientPlayConnectionEvents.DISCONNECT`; singleplayer unaffected;
+  `-Dlauncherskin.closeOnDisconnect=false` disables).
+- Installer 15 034 599 bytes, SHA-256
+  `3faf34953f39bab817bd9f39e196dd721a391c154b26152051ed3328aadfe4f1`;
+  published in the live update manifest (HMAC verified), root page shows 0.2.8.
+  `launcher-skin-0.1.0.jar` 6946 bytes, SHA-256
+  `17dd286aca1fff9e61aa1f0240247883387b4343f854a47c2b05cd219bae19da`.
+
+### 0.2.6 - Zulu 25 provisioning fix (2026-12-21)
+
+- Bug: on a machine without Java the launcher failed to install Zulu 25 with
+  `java archive size exceeds metadata`. Azul's metadata `size` is not
+  byte-exact (declared 58634200, CDN served 58634229 for
+  `zulu25.38.201-ca-jre25.0.5.1-win_x64.zip`; 25.0.3 is 31 bytes shorter than
+  declared) while the SHA-256 matched.
+- Fix (`JavaProvisioner`): the download is bounded only by the hard 512 MB cap
+  and authenticated by the metadata SHA-256; the declared `size` is
+  informational. `metadataSizeDriftStillProvisions` regression test covers
+  +29 / -31 byte drift.
+- Verified live against the real Azul API into a fresh instance root: resolve,
+  download 58.6 MB, extract, `java -version` → Zulu 25.0.5.1, `runtime.json`
+  written, second start is an immediate no-op (5.5 s total, 0.8 s test).
+- Installer 15 021 665 bytes, SHA-256
+  `d048faf8f5eb99d77d667893cc63f0a274da07cb14a184224037b9fb172f371d`;
+  published in the live update manifest (HMAC verified), root page shows 0.2.6.
+
+### 0.2.5 — launcher update + launcher skins in game (2026-12-21)
+
+- Launcher 0.2.5: version bump only (`Version.h`, NSIS default,
+  `build-installer.ps1` default); no launcher code change. Installer
+  15 021 596 bytes, SHA-256
+  `06f9472c41d8606ee50827bfbcb3ef4d95d0771011af07e6e645c8fb1e78fe44`;
+  built with `MCSERVER_UPDATE_SIGNING_KEY` embedded, published through the
+  live update manifest (HMAC signature verified), root page links 0.2.5.
+  0.2.4 installations are offered the update on next start.
+- Skin system live (no external signing service):
+  - `lite-server`: new `GET /skins/by-id/{skin_id}.png`; the Yggdrasil
+    profile response now puts `<public_url>/skins/by-id/<skin_id>.png` into
+    the `textures` property (new URL per activated skin, avoids stale client
+    texture cache). `/skins/{username}.png` kept.
+  - `client-skin-mod/` (`launcher-skin-0.1.0.jar`, Fabric 1.20.1): mixin on
+    authlib `YggdrasilMinecraftSessionService#getTextures`, accepts unsigned
+    textures for our own host (`szetfagyunksmp.hopto.org`,
+    `-Dlauncherskin.hosts=` overrides); anything else falls through to vanilla.
+    Shipped through the instance manifest (`mods/launcher-skin-0.1.0.jar`,
+    195 files, revision `62e938b00150a161`).
+  - Server side: SkinRestorer 2.11.1+1.20-fabric with the `szetfagyunksmp`
+    Yggdrasil provider, `mineskin.enabled: false`.
+  - Verified with a real 1.20.1 Fabric client (Zulu 25, full modpack + skin
+    mod): client log `Using local skin textures for SkinTeszt from […/skins/by-id/<id>.png]`,
+    PNG downloaded into the skin cache, test skin visible in game. See
+    `docs/SKIN_SYSTEM.md`.
 
 ### Join-ticket transport E2E status (2026-12-16, branch `test/join-ticket-transport-e2e`)
 
