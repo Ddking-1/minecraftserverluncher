@@ -1,3 +1,10 @@
+**Update 2026-12-29 (4) (`diag/server-lag-20261223`):** added
+`weatherglass-0.6.2-1.20.1-fabric.jar` (640 400 bytes, SHA-256
+`137a640e9317ed5d1b8e73bb9e221625fef80a162fc01650f0713ed50a7281b9`) from local
+`full01` to LXC 141 `/opt/mc-launcher-lite/instance/mods/`
+(mclauncher:mclauncher 644, hash verified); live manifest revision
+`9ba0a88ea80c8ecf` (200 files, 83 mods). No backend restart needed.
+
 **Update 2026-12-29 (3) (`diag/server-lag-20261223`):** new client-side
 Fabric mod **offhand-no-place 0.1.0** (Minecraft 1.20.1, Fabric Loader 0.16.10,
 Fabric API, Java 17 toolchain): blocks placing `BlockItem` blocks from the

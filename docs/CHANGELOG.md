@@ -1,3 +1,12 @@
+### Modpack: weatherglass added to the served instance (2026-12-29)
+
+- Added `weatherglass-0.6.2-1.20.1-fabric.jar` (640 400 bytes, SHA-256
+  `137a640e9317ed5d1b8e73bb9e221625fef80a162fc01650f0713ed50a7281b9`) from the
+  local `full01` profile to LXC 141 `/opt/mc-launcher-lite/instance/mods/`
+  (`mclauncher:mclauncher` 644, SHA-256 verified). Live manifest revision is
+  now `9ba0a88ea80c8ecf` (200 files, 83 mods) and lists it; launchers pick it
+  up on their next start. No backend restart needed.
+
 ### Offhand No Place client mod (2026-12-29)
 
 - New client-side Fabric mod `offhand-no-place` 0.1.0 (Minecraft 1.20.1,

@@ -1,3 +1,10 @@
+## 2026-12-29 - weatherglass added to the served instance
+
+- Copied `weatherglass-0.6.2-1.20.1-fabric.jar` (640 400 bytes, SHA-256
+  `137a640e...a7281b9`) from local `full01` to LXC 141
+  `/opt/mc-launcher-lite/instance/mods/`; live manifest revision
+  `9ba0a88ea80c8ecf` (200 files, 83 mods) lists it. No backend restart needed.
+
 ## 2026-12-29 - Offhand No Place client mod (diag/server-lag-20261223)
 
 - New client-side Fabric 1.20.1 mod `offhand-no-place` 0.1.0: blocks offhand
