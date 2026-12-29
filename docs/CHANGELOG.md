@@ -1,3 +1,21 @@
+### Craftable Name Tag datapack (2026-12-29)
+
+- New self-made server datapack `datapacks/craftable_nametag/` (Minecraft
+  1.20.1, `pack_format` 15, no third-party code): a shapeless recipe, 2x
+  `minecraft:paper` + 1x `minecraft:string` -> 1x `minecraft:name_tag`,
+  recipe id `craftable_nametag:name_tag`. Files: `pack.mcmeta`,
+  `data/craftable_nametag/recipes/name_tag.json`, `README.md`.
+  Zip `datapacks/craftable_nametag.zip` (519 bytes, SHA-256
+  `f3676cd0aa4129c49737db50f59b690439bdcdfa1c320c46525685b99963d8b9`).
+- Local validation against a vanilla 1.20.1 server: the zip loads
+  automatically (`Found new data pack file/craftable_nametag.zip`) with no
+  recipe parse errors.
+- Deployed to the Minecraft server
+  `world/datapacks/craftable_nametag.zip` (owner `pterodactyl:pterodactyl`
+  644, SHA-256 verified). Not active until the next `/reload` or server
+  restart (the Wings `/commands` does not work, so the user reloads via the
+  Pterodactyl console).
+
 ### Modpack: weatherglass added to the served instance (2026-12-29)
 
 - Added `weatherglass-0.6.2-1.20.1-fabric.jar` (640 400 bytes, SHA-256

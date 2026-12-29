@@ -1,3 +1,13 @@
+## 2026-12-29 - Craftable Name Tag datapack
+
+- New self-made server datapack `datapacks/craftable_nametag/` (1.20.1,
+  `pack_format` 15): shapeless recipe 2x paper + 1x string -> 1x name tag
+  (`craftable_nametag:name_tag`). Zip `datapacks/craftable_nametag.zip`
+  (519 bytes, SHA-256 `f3676cd0...63d8b9`). Loads cleanly on a local vanilla
+  1.20.1 server. Deployed to the Minecraft server
+  `world/datapacks/craftable_nametag.zip` (pterodactyl:pterodactyl 644,
+  hash verified); activation waits for the user's `/reload` or server restart.
+
 ## 2026-12-29 - weatherglass added to the served instance
 
 - Copied `weatherglass-0.6.2-1.20.1-fabric.jar` (640 400 bytes, SHA-256

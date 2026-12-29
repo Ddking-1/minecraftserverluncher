@@ -1,3 +1,13 @@
+**Update 2026-12-29 (5) (`diag/server-lag-20261223`):** new self-made
+server datapack `datapacks/craftable_nametag/` (1.20.1, `pack_format` 15):
+shapeless recipe 2x paper + 1x string -> 1x name tag, id
+`craftable_nametag:name_tag`. Zip `datapacks/craftable_nametag.zip` (519
+bytes, SHA-256
+`f3676cd0aa4129c49737db50f59b690439bdcdfa1c320c46525685b99963d8b9`), validated
+on a vanilla 1.20.1 server (loads cleanly), deployed to the Minecraft server
+`world/datapacks/craftable_nametag.zip` (pterodactyl:pterodactyl 644, hash
+matched). Takes effect after the user's `/reload` or server restart.
+
 **Update 2026-12-29 (4) (`diag/server-lag-20261223`):** added
 `weatherglass-0.6.2-1.20.1-fabric.jar` (640 400 bytes, SHA-256
 `137a640e9317ed5d1b8e73bb9e221625fef80a162fc01650f0713ed50a7281b9`) from local
