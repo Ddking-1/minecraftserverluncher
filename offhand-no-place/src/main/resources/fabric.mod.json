@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "offhand-no-place",
+  "version": "0.1.0",
+  "name": "Offhand No Place",
+  "description": "Stops placing blocks from the offhand and adds a toggle button to the pause menu (Esc) and the inventory (E).",
+  "authors": ["Ddking-1"],
+  "license": "GPL-3.0-only",
+  "environment": "client",
+  "mixins": ["offhand-no-place.mixins.json"],
+  "entrypoints": {
+    "client": ["net.minecraftserverlauncher.offhand.OffhandNoPlaceClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

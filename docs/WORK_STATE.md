@@ -1,3 +1,36 @@
+## 2026-12-29 - Offhand No Place client mod (diag/server-lag-20261223)
+
+- `offhand-no-place/` (Fabric 1.20.1, Loom 1.19.7, Yarn build.10:v2, Java 17
+  toolchain, Fabric API 0.92.13+1.20.1): client mod 0.1.0. `OffhandPlacementMixin`
+  cancels `ClientPlayerInteractionManager.interactBlock`/`interactItem` at
+  HEAD with `ActionResult.PASS` when hand is `OFF_HAND` and stack is a
+  `BlockItem`, so no placement packet is sent. `OffhandNoPlaceScreens` adds a
+  176x20 toggle button via Fabric `ScreenEvents.AFTER_INIT` + `ScreenAccessor`
+  (invoker for protected `addDrawableChild`) to `GameMenuScreen` (x=8,
+  y=height-28), `InventoryScreen` (x=width/2-88, below the 166 px panel,
+  clamped) and `CreativeInventoryScreen` (bottom-left). Labels hu_hu/en_us,
+  config `config/offhand-no-place.properties` (`block_offhand_placement`,
+  default true).
+- Verification: `gradlew build` -> 7/7 JUnit tests green. Temporary dev self
+  test (deleted before final build) in `runClient` against a local vanilla
+  1.20.1 creative server on port 25599: enabled offhand stone -> `PASS`, no
+  block placed; after toggle off -> `SUCCESS`, stone placed; toggle restored;
+  pause button toggled label and wrote `block_offhand_placement=false`; pause,
+  creative inventory and (separate survival run) survival inventory buttons at
+  expected coordinates and toggling correctly; reopened pause shows persisted
+  state. The dev client needs `--quickPlay...`, a focused window or
+  `pauseOnLostFocus:false` for singleplayer, and an offhand stack synced to
+  the server (`CreativeInventoryActionC2SPacket` slot 45 in creative); the
+  survival run used `InventoryScreen`. Builds run on Java 25 (Gradle/Loom) with
+  a Java 17 toolchain (local path in `~/.gradle/gradle.properties`, not in the
+  repo).
+- Final jar 11 154 bytes, SHA-256
+  `253cda027215f370c840f5e1d1f7b2c6ae15054b4e970bc9b79841722e52045b`, deployed
+  to LXC 141 `/opt/mc-launcher-lite/instance/mods/offhand-no-place-0.1.0.jar`
+  (mclauncher:mclauncher 644, hash verified). Live manifest revision
+  `22dd0457caf2e78a`, 199 files, 82 mods, includes the jar. No backend restart
+  needed.
+
 ## 2026-12-29 - Modpack: JEI + MezzConfig, unlock-all-recipes datapack
 
 - `full01` new mods (2026-12-29 23:04): `jei-1.20.1-fabric-15.75.0.244.jar`

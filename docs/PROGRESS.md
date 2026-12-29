@@ -1,3 +1,19 @@
+## 2026-12-29 - Offhand No Place client mod (diag/server-lag-20261223)
+
+- New client-side Fabric 1.20.1 mod `offhand-no-place` 0.1.0: blocks offhand
+  block placement (`OffhandPlacementMixin`, intercepts `interactBlock` and
+  `interactItem` for `OFF_HAND` + `BlockItem`), toggle button in the pause
+  menu (Esc), survival inventory (E) and creative inventory (E in creative),
+  labels hu_hu/en_us, config `config/offhand-no-place.properties` (default
+  blocked). 7/7 JUnit tests green, real `runClient` test against a local
+  creative server passed (blocked -> allowed -> config persisted -> both screen
+  buttons verified; survival inventory verified in a survival run).
+- Jar deployed to LXC 141 `/opt/mc-launcher-lite/instance/mods/` (11 154
+  bytes, SHA-256 `253cda02...52045b`); live manifest revision
+  `22dd0457caf2e78a` (199 files, 82 mods) lists it. Clients get it on the next
+  launcher start. Docs updated.
+- Unlock All Recipes datapack confirmed active after the user's `/reload`.
+
 ## 2026-12-29 - Modpack: JEI + MezzConfig, unlock-all-recipes datapack
 
 - Copied the 2 new `full01` mods to the served instance on LXC 141; live

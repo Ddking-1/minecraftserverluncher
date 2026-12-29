@@ -72,3 +72,10 @@ alpha/
 # Optional GeoIP databases (DB-IP Lite, ~120 MB; download per docs/NETWORK_BINDING.md)
 *.mmdb
 *.mmdb.gz
+
+# Offhand No Place client mod build/runtime state
+offhand-no-place/build/
+offhand-no-place/.gradle/
+offhand-no-place/run/
+offhand-no-place/logs/
+offhand-no-place/run-client.*.log

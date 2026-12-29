@@ -1,3 +1,20 @@
+**Update 2026-12-29 (3) (`diag/server-lag-20261223`):** new client-side
+Fabric mod **offhand-no-place 0.1.0** (Minecraft 1.20.1, Fabric Loader 0.16.10,
+Fabric API, Java 17 toolchain): blocks placing `BlockItem` blocks from the
+offhand via `OffhandPlacementMixin` (`interactBlock`/`interactItem` HEAD ->
+`ActionResult.PASS`, no packet). Toggle button in the pause menu (Esc),
+survival inventory (E), and creative inventory (E in creative); labels hu_hu /
+en_us; persisted in `config/offhand-no-place.properties`
+(`block_offhand_placement`, default true). 7/7 JUnit tests green; real
+`runClient` verification against a local creative server passed (blocked ->
+`PASS`/no block; after toggle off -> `SUCCESS`/stone placed; config
+false/true; both screen buttons at expected positions; survival inventory
+button checked in a survival world). Final jar 11 154 bytes, SHA-256
+`253cda027215f370c840f5e1d1f7b2c6ae15054b4e970bc9b79841722e52045b`
+deployed to LXC 141 `/opt/mc-launcher-lite/instance/mods/`; live manifest
+revision `22dd0457caf2e78a` (199 files, 82 mods). Unlock All Recipes
+datapack was reloaded by the user and is active.
+
 **Update 2026-12-29 (2) (`diag/server-lag-20261223`):** modpack update: the two
 new `full01` mods (`jei-1.20.1-fabric-15.75.0.244.jar` sha256 `ce250df2...abf715`,
 `mezz_config-1.20.1-fabric-0.7.6.jar` sha256 `f6c84b0b...7bd8b`, JEI depends on

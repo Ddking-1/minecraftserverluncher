@@ -1,3 +1,36 @@
+### Offhand No Place client mod (2026-12-29)
+
+- New client-side Fabric mod `offhand-no-place` 0.1.0 (Minecraft 1.20.1,
+  Fabric Loader 0.16.10, Fabric API 0.92.13+1.20.1, Java 17 toolchain,
+  Yarn `1.20.1+build.10:v2`, Loom 1.19.7). It blocks placing blocks from the
+  offhand: `OffhandPlacementMixin` cancels `interactBlock` and `interactItem`
+  at HEAD with `ActionResult.PASS` when the hand is `OFF_HAND` and the held
+  stack is a `BlockItem`, so no placement packet is sent; the main hand is
+  unaffected.
+- Adds one toggle button (176x20) to the pause menu (Esc, bottom-left), the
+  survival inventory (E, directly below the 176 px panel) and the creative
+  inventory (E in creative mode, bottom-left). Labels are translatable:
+  `hu_hu` "Offhand lerakás: TILTVA/ENGEDVE", `en_us` "Offhand placing:
+  BLOCKED/ALLOWED". State is persisted in
+  `config/offhand-no-place.properties` (`block_offhand_placement`, default
+  true). `Screen.addDrawableChild` is protected, so `ScreenAccessor` (invoker
+  mixin) adds the button from the Fabric screen event.
+- Unit tests: 7/7 green (`OffhandPlacementPolicyTest`,
+  `OffhandNoPlaceConfigTest`). Real client verification (temporary dev self
+  test in `runClient`, removed before the final build; local creative server):
+  offhand stone placement while enabled returned `PASS` and placed nothing;
+  after toggling off through the pause button it returned `SUCCESS` and the
+  stone appeared; the config file changed to `block_offhand_placement=false`
+  and back; pause, creative inventory and (in a separate survival run)
+  survival inventory buttons were at the expected coordinates and toggled the
+  shared state/label.
+- Final jar `offhand-no-place-0.1.0.jar` (11 154 bytes, SHA-256
+  `253cda027215f370c840f5e1d1f7b2c6ae15054b4e970bc9b79841722e52045b`)
+  deployed to LXC 141 `/opt/mc-launcher-lite/instance/mods/`
+  (`mclauncher:mclauncher` 644, SHA-256 verified). Live manifest revision is
+  now `22dd0457caf2e78a` (199 files, 82 mods) and lists the jar; launchers
+  download it on their next start.
+
 ### Modpack: JEI + MezzConfig in the served instance, unlock-all-recipes datapack (2026-12-29)
 
 - Added the two new `full01` mods to the served instance on LXC 141
@@ -16,7 +49,8 @@
   `world/datapacks/unlock_all_recipes_1.0.0.zip` on the Minecraft server
   (owner `pterodactyl:pterodactyl` 644). It runs `recipe give @a *` every 200
   ticks, so it unlocks modded recipes too and picks up new players/recipes.
-  Takes effect on the next `/reload` or server restart (not yet activated).
+  Takes effect on the next `/reload` or server restart (the user reloaded
+  afterwards, so it is active).
 
 ### Join-ticket TTL 15 minutes + slim web skin viewer fix (2026-12-29)
 
